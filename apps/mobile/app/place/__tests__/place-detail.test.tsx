@@ -135,7 +135,7 @@ it('opens the native share sheet with the deep link', async () => {
 
   render(<PlaceDetailScreen />, { wrapper: Providers });
 
-  fireEvent.press(await screen.findByLabelText('Share'));
+  fireEvent.press(await screen.findByRole('button', { name: 'Share' }));
   expect(Share.share).toHaveBeenCalledWith(
     expect.objectContaining({ url: 'reelmap://place/1921-restaurant-ljunrd' }),
   );
@@ -155,7 +155,7 @@ it('opens directions in the maps app', async () => {
 
   render(<PlaceDetailScreen />, { wrapper: Providers });
 
-  fireEvent.press(await screen.findByLabelText('Directions'));
+  fireEvent.press(await screen.findByRole('button', { name: 'Directions' }));
   // Default Platform.OS in jest-expo is 'ios' → Apple Maps URL.
   expect(Linking.openURL).toHaveBeenCalledWith(expect.stringContaining('maps.apple.com'));
 });
@@ -875,4 +875,29 @@ describe('open/closed cue (T-155)', () => {
 
     expect(visibleText(screen.getByTestId('place-hours-weekly'))).toEqual(LA_DIECISIETE);
   });
+});
+
+it('puts what you came to do first: actions, then the facts, then everything else', async () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, {
+    data: { ...PLACE, discounts: [{ card: 'BROU', terms: '20%', percent: 20 }] },
+  });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByRole('button', { name: 'Directions' });
+
+  const page = JSON.stringify(screen.toJSON());
+  const order = ['"Directions"', PLACE.address!, '"Report"', '"Card discounts"', '"View menu"', '"My tags"'].map((s) =>
+    page.indexOf(s),
+  );
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+it('keeps the report control on the page for a guest, who has no edit row beside it', async () => {
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: PLACE });
+  useSessionStore.setState({ user: null, status: 'guest' });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+
+  expect(await screen.findByTestId('place-report')).toBeOnTheScreen();
+  expect(screen.queryByTestId('place-suggest-edit')).toBeNull();
 });

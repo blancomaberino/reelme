@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 
@@ -86,4 +86,18 @@ it('routes a verified operator to what people are proposing about their venues',
   fireEvent.press(screen.getByTestId('profile-suggestions'));
 
   expect(mockRouter.push).toHaveBeenCalledWith('/restaurant/suggestions');
+});
+
+it('shows a guest the way in and Settings, no account rows, and asks the API for nothing', async () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
+
+  render(<ProfileScreen />, { wrapper });
+
+  expect(screen.getByText('Create account')).toBeOnTheScreen();
+  expect(screen.queryByText('Log out')).toBeNull();
+  fireEvent.press(screen.getByTestId('profile-settings'));
+  expect(mockRouter.push).toHaveBeenCalledWith('/settings');
+  // `/notifications` would 401, and the client answers a 401 by leaving.
+  await act(async () => {});
+  expect(mock.history.get).toHaveLength(0);
 });

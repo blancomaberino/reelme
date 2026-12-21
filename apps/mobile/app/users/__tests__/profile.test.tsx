@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
@@ -143,6 +143,17 @@ it('opens their map from the "View on map" button', async () => {
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/users/[username]/map', params: { username: 'alice' } });
 });
 
+/** Open the "…" menu and return what it offers. `Alert` renders nothing in jest. */
+function menuButtons() {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  fireEvent.press(screen.getByTestId('profile-menu'));
+  const buttons = alert.mock.calls[0][2] ?? [];
+  alert.mockRestore();
+  return buttons;
+}
+const menuOptions = () => menuButtons().map((b) => b.text);
+const pressInMenu = (text: string) => act(() => menuButtons().find((b) => b.text === text)?.onPress?.());
+
 it('lets you report a profile, and files against the user', async () => {
   mock.onGet('/users/alice').reply(200, profileResponse({ following: false, follow_id: null }));
   mock.onPost('/reports').reply(201, { data: { report: { id: '1' } }, meta: {} });
@@ -152,7 +163,7 @@ it('lets you report a profile, and files against the user', async () => {
 
   // Apple's UGC requirements cover profiles, not just content. Pressing the
   // real control on the real screen is the only evidence anyone can reach it.
-  fireEvent.press(screen.getByTestId('profile-report'));
+  pressInMenu('Report');
   fireEvent.press(await screen.findByTestId('report-reason-inappropriate'));
   fireEvent.press(screen.getByTestId('report-submit'));
 
@@ -174,7 +185,7 @@ it('blocks the account and leaves the screen it just 404’d', async () => {
   // destructive path is otherwise untestable and the test would only prove the
   // dialog was requested.
   const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _b, buttons) => {
-    buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+    buttons?.find((b) => b.text === 'Block')?.onPress?.();
   });
 
   render(<UserProfileScreen />, { wrapper: Providers });
@@ -183,7 +194,9 @@ it('blocks the account and leaves the screen it just 404’d', async () => {
   // Apple 1.2 asks for reporting AND blocking, and the store review looks for
   // the CONTROL. Pressing the real one on the real screen is the only evidence
   // anybody can reach it.
-  fireEvent.press(screen.getByTestId('profile-block'));
+  fireEvent.press(screen.getByTestId('profile-menu'));
+  // The menu, then the confirmation: one tap must never block anybody.
+  expect(alert).toHaveBeenCalledTimes(2);
 
   await waitFor(() => expect(mock.history.post).toHaveLength(1));
   expect(mock.history.post[0].url).toBe('/me/blocks/alice');
@@ -204,17 +217,15 @@ it('never offers to block yourself', async () => {
 
   // A self-block would empty your own feed and 404 your own profile. The API
   // refuses it and the DB forbids it; the control should not be there at all.
-  expect(screen.queryByTestId('profile-block')).toBeNull();
+  expect(screen.queryByTestId('profile-menu')).toBeNull();
 });
 
-it('never offers to report yourself', async () => {
-  useSessionStore.setState({ user: me('alice'), status: 'authed' }); // self
+it('offers a guest reporting but not blocking, which needs an account', async () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
   mock.onGet('/users/alice').reply(200, profileResponse({ following: false, follow_id: null }));
 
   render(<UserProfileScreen />, { wrapper: Providers });
   await screen.findByText('Alice');
 
-  // Reporting yourself is noise in the queue, and a control that cannot apply
-  // reads as a bug.
-  expect(screen.queryByTestId('profile-report')).toBeNull();
+  expect(menuOptions()).toEqual(['Report', 'Cancel']);
 });

@@ -6,7 +6,7 @@ import type MapView from 'react-native-maps';
 
 import { useT } from '@/i18n';
 import type { Region } from '@/lib/geo';
-import { DEFAULT_REGION, locateUser } from '@/lib/initial-region';
+import { locateUser } from '@/lib/initial-region';
 import { openLocationSettings } from '@/lib/location';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
@@ -15,8 +15,7 @@ import { radius, space, type } from '@/theme/tokens';
  * The camera every Reelmap map is driven by (T-047).
  *
  * Extracted from the home map so the offers map is not a second, worse map.
- * Two maps that both let you zoom but disagree about how far, or about where
- * "reset" goes, teach the user that the controls mean different things
+ * Two maps that both let you zoom but disagree about how far teach the user that the controls mean different things
  * depending on the screen — which is the same as having no controls.
  *
  * The MapView stays UNCONTROLLED (it reads `initialRegion` once); every move
@@ -26,8 +25,6 @@ import { radius, space, type } from '@/theme/tokens';
  */
 export function useMapCamera(input: {
   initialRegion: Region;
-  /** The position resolved at startup, if it was the user's own. */
-  initialUserRegion?: Region | null;
   /** Called on every programmatic move, so a screen can persist the viewport. */
   onInteraction?: () => void;
   /**
@@ -42,10 +39,6 @@ export function useMapCamera(input: {
   const t = useT();
   const mapRef = useRef<MapView>(null);
   const regionRef = useRef<Region>(input.initialRegion);
-  // Where "locate me" last put us. Null until it is tapped — the caller's own
-  // fix is the other source, consulted at call time below.
-  const userRegionRef = useRef<Region | null>(null);
-
   const [locating, setLocating] = useState(false);
   const [locateBlocked, setLocateBlocked] = useState(false);
 
@@ -83,21 +76,6 @@ export function useMapCamera(input: {
     [moveMap],
   );
 
-  /*
-   * "Home" is the user's own position when we have one this session, and only
-   * otherwise the seed city — resetting to a city the user has never visited is
-   * not a reset.
-   *
-   * Both sources are read AT CALL TIME rather than captured at mount: the
-   * caller's fix is a query that often resolves after the first render, and a
-   * snapshot left "reset" pointing at the seed city for the whole session. A
-   * tap on "locate me" is the fresher answer, so it wins.
-   */
-  const initialUserRegion = input.initialUserRegion ?? null;
-  const resetView = useCallback(() => {
-    moveMap(userRegionRef.current ?? initialUserRegion ?? DEFAULT_REGION, 350);
-  }, [moveMap, initialUserRegion]);
-
   /**
    * "Locate me". Prompts on first tap, flies to the user on success, and
    * explains itself on every failure — a permanently-denied permission offers
@@ -109,7 +87,6 @@ export function useMapCamera(input: {
     try {
       const result = await locateUser();
       if (result.ok) {
-        userRegionRef.current = result.region;
         moveMap(result.region, 350);
         setLocateBlocked(false);
         onLocated?.();
@@ -156,10 +133,8 @@ export function useMapCamera(input: {
   return {
     mapRef,
     regionRef,
-    userRegionRef,
     moveMap,
     zoomBy,
-    resetView,
     locate,
     locating,
     locateBlocked,
@@ -209,7 +184,10 @@ export function useMapSelection<T>() {
 const MARKER_PRESS_GRACE_MS = 350;
 
 /**
- * The control stack, bottom-right: locate · reset · zoom in · zoom out.
+ * The control stack, bottom-right: locate · zoom in · zoom out.
+ *
+ * There was a fourth, "reset view", which also went to your own position: two
+ * neighbouring icons for one destination, told apart only by trying both.
  *
  * Apple Maps ships no zoom buttons of its own, and a map with pins the user is
  * meant to compare is a map they will want to step through a level at a time
@@ -240,17 +218,6 @@ export function MapControls({ camera }: { camera: MapCamera }) {
           ) : (
             <Ionicons name="locate" size={20} color={c.text} />
           )}
-        </Pressable>
-        <View style={styles.divider} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('map.resetViewLabel')}
-          accessibilityHint={t('map.resetViewLabel.hint')}
-          onPress={camera.resetView}
-          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
-          testID="map-reset"
-        >
-          <Ionicons name="scan-outline" size={20} color={c.text} />
         </Pressable>
         <View style={styles.divider} />
         <Pressable

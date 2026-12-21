@@ -38,12 +38,18 @@ appId: pet.one.reelmap
 # --- Block from the profile --------------------------------------------------
 - openLink: reelmap:///users/jacey.langysjv
 - extendedWaitUntil:
-    visible: "Bloquear"
+    visible:
+      id: "profile-menu"
     timeout: 30000
 - takeScreenshot: build/maestro/block-1-profile
 
+# Report and Block live together behind the header's "…".
 - tapOn:
-    id: "profile-block"
+    id: "profile-menu"
+- extendedWaitUntil:
+    visible: "Bloquear"
+    timeout: 15000
+- tapOn: "Bloquear"
 # The system confirm. Blocking is undoable, so a plain alert — the typed-word
 # gate is reserved for account deletion, which is not.
 - extendedWaitUntil:

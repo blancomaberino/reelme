@@ -60,7 +60,7 @@ describe('formErrors', () => {
 
     expect(generalError).toBe('common.error.offline');
     expect(translate('en', generalError!)).toBe('No connection. Check your network and try again.');
-    expect(translate('es', generalError!)).toBe('Sin conexión. Revisa tu red e inténtalo de nuevo.');
+    expect(translate('es', generalError!)).toBe('Sin conexión. Revisá tu red y probá de nuevo.');
   });
 
   it('falls back to the generic message for anything else', () => {

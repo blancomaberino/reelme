@@ -48,12 +48,67 @@ export default function UserProfileScreen() {
     }
   };
 
+  const confirmBlock = () => {
+    if (!profile) return;
+    // A plain alert rather than a typed word (that is reserved for the
+    // irreversible account deletion): this is undoable from Settings, and the
+    // copy says so.
+    Alert.alert(t('block.confirmTitle', { name: profile.username }), t('block.confirmBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('block.action'),
+        style: 'destructive',
+        onPress: () =>
+          block.mutate(profile.username, {
+            // Back to where they came from: this profile is a 404 for them now,
+            // so staying on it would show an error screen as the result of a
+            // successful action.
+            onSuccess: () => (router.canGoBack() ? router.back() : router.replace('/(main)/map')),
+            onError: () => Alert.alert(t('block.failedTitle'), t('block.failedBody')),
+          }),
+      },
+    ]);
+  };
+
+  // Report and block, together and one tap away. They answer different
+  // questions — a report is a REQUEST to a moderator, a block takes effect now —
+  // and Apple 1.2 wants both, but as two full-width buttons they sat above
+  // everything the profile is actually for. Blocking is authed-only: a guest has
+  // no account to block from.
+  const openMenu = () => {
+    if (!profile) return;
+    Alert.alert(`@${profile.username}`, undefined, [
+      { text: t('report.action'), onPress: () => setReportOpen(true) },
+      ...(authed ? [{ text: t('block.action'), style: 'destructive' as const, onPress: confirmBlock }] : []),
+      { text: t('common.cancel'), style: 'cancel' as const },
+    ]);
+  };
+
   const initial = (profile?.name ?? profile?.username ?? '?').charAt(0).toUpperCase();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScreenHeader title={profile ? `@${profile.username}` : ''} />
+      <ScreenHeader
+        title={profile ? `@${profile.username}` : ''}
+        // Never on your own profile — reporting yourself is noise in the queue,
+        // and a self-block would empty your own feed.
+        right={
+          profile && !isSelf ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('profileUser.more')}
+              accessibilityHint={t('profileUser.more.hint')}
+              onPress={openMenu}
+              disabled={block.isPending}
+              hitSlop={12}
+              testID="profile-menu"
+            >
+              <Ionicons name="ellipsis-horizontal" size={24} color={c.text} />
+            </Pressable>
+          ) : undefined
+        }
+      />
 
       {isLoading ? (
         <ActivityIndicator color={c.primary} style={styles.loading} />
@@ -91,59 +146,6 @@ export default function UserProfileScreen() {
               variant={viewer.following ? 'secondary' : 'primary'}
               onPress={onToggleFollow}
               loading={busy}
-            />
-          ) : null}
-
-          {/* Never on your own profile — reporting yourself is noise in the
-              queue, and the control reads as a bug where it cannot apply. */}
-          {!isSelf ? (
-            <Button
-              title={t('report.action')}
-              variant="secondary"
-              size="sm"
-              onPress={() => setReportOpen(true)}
-              testID="profile-report"
-            />
-          ) : null}
-
-          {/* Blocking sits beside reporting because they answer different
-              questions: a report is a REQUEST to a moderator, a block is a
-              decision that takes effect now. Apple 1.2 wants both, and a person
-              being harassed should not have to wait on a queue.
-
-              Authed-only — a guest has no account to block from. Confirmed with
-              a plain alert rather than a typed word (that is reserved for the
-              irreversible account deletion): this is undoable from Settings,
-              and the copy says so. */}
-          {!isSelf && authed ? (
-            <Button
-              title={t('block.action')}
-              variant="secondary"
-              size="sm"
-              loading={block.isPending}
-              testID="profile-block"
-              onPress={() =>
-                Alert.alert(
-                  t('block.confirmTitle', { name: profile.username }),
-                  t('block.confirmBody'),
-                  [
-                    { text: t('common.cancel'), style: 'cancel' },
-                    {
-                      text: t('block.action'),
-                      style: 'destructive',
-                      onPress: () =>
-                        block.mutate(profile.username, {
-                          // Back to where they came from: this profile is a 404
-                          // for them now, so staying on it would show an error
-                          // screen as the result of a successful action.
-                          onSuccess: () =>
-                            router.canGoBack() ? router.back() : router.replace('/(main)/map'),
-                          onError: () => Alert.alert(t('block.failedTitle'), t('block.failedBody')),
-                        }),
-                    },
-                  ],
-                )
-              }
             />
           ) : null}
 

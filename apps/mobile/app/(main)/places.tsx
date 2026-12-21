@@ -9,6 +9,7 @@ import { useMyPlaces, useMyPlacesFacets } from '@/api/hooks/useMyPlaces';
 import { useRemoveFromMap } from '@/api/hooks/useRemoveFromMap';
 import type { MyPlacesFilters as Filters } from '@/api/keys';
 import type { PlaceSummary } from '@/api/places';
+import { GuestPrompt } from '@/components/guest-prompt';
 import { MyPlaceCard, MyPlaceCardSkeleton } from '@/components/place/my-place-card';
 import { MyPlacesFilters } from '@/components/place/my-places-filters';
 import { SkeletonGroup } from '@/components/skeleton';
@@ -81,18 +82,10 @@ export default function MyPlacesScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>{t('myPlaces.title')}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('myPlaces.search')}
-          onPress={() => router.push('/search')}
-          hitSlop={10}
-        >
-          <Ionicons name="search" size={22} color={c.text} />
-        </Pressable>
       </View>
 
       {!authed ? (
-        <SignInPrompt styles={styles} c={c} t={t} />
+        <GuestPrompt icon="bookmark-outline" title={t('myPlaces.guest.title')} body={t('myPlaces.guest.body')} />
       ) : offline ? (
         <OfflineState styles={styles} c={c} t={t} />
       ) : isError ? (
@@ -170,19 +163,6 @@ function EmptyState({ styles, c, t, filtered }: { styles: Styles; c: Palette; t:
       <Ionicons name={filtered ? 'filter-outline' : 'bookmark-outline'} size={40} color={c.muted} />
       <Text style={styles.emptyTitle}>{t(filtered ? 'myPlaces.empty.filteredTitle' : 'myPlaces.empty.title')}</Text>
       <Text style={styles.emptyBody}>{t(filtered ? 'myPlaces.empty.filteredBody' : 'myPlaces.empty.body')}</Text>
-    </View>
-  );
-}
-
-function SignInPrompt({ styles, c, t }: { styles: Styles; c: Palette; t: T }) {
-  return (
-    <View style={styles.empty}>
-      <Ionicons name="bookmark-outline" size={40} color={c.muted} />
-      <Text style={styles.emptyTitle}>{t('myPlaces.guest.title')}</Text>
-      <Text style={styles.emptyBody}>{t('myPlaces.guest.body')}</Text>
-      <Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={styles.retry}>
-        <Text style={styles.retryText}>{t('myPlaces.guest.cta')}</Text>
-      </Pressable>
     </View>
   );
 }

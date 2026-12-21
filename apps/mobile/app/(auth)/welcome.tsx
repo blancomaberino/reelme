@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,6 +28,14 @@ export default function WelcomeScreen() {
         <Link href="/(auth)/login" asChild>
           <Button title={t('auth.welcome.login')} variant="secondary" />
         </Link>
+        {/* Everything on the public map works without an account; the app asks
+            for one when you add or save, not before you have seen it. */}
+        <Button
+          title={t('auth.welcome.explore')}
+          variant="ghost"
+          onPress={() => router.replace('/(main)/map')}
+          testID="welcome-explore"
+        />
         <Text style={styles.legal}>{t('auth.welcome.legal')}</Text>
       </View>
     </SafeAreaView>

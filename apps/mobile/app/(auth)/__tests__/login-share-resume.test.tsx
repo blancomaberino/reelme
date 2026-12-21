@@ -74,6 +74,7 @@ it('resumes on the ingest screen after registration (a first-time sharer has no 
   fireEvent.changeText(screen.getByLabelText('Username'), 'ada');
   fireEvent.changeText(screen.getByLabelText('Email'), 'a@example.com');
   fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
+  fireEvent.changeText(screen.getByTestId('register-date-of-birth'), '20/05/1990');
   fireEvent.press(screen.getByText('Create account'));
 
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/share'));

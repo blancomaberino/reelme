@@ -12,6 +12,7 @@ export const en = {
   'common.loading': 'Loading',
   'common.error.general': 'Something went wrong. Please try again.',
   'common.error.offline': 'No connection. Check your network and try again.',
+  'common.dateIncomplete': 'Type the full date: day, month and year.',
 
   // Connection states (T-103). `offline` is the network being gone; `rateLimited`
   // is a 429 from the API. Both say "not your fault, not right now".
@@ -48,14 +49,16 @@ export const en = {
   'tonight.dish.label': 'Dish',
   // Direction, not mood: each says what to do next.
   'tonight.needsLocation': 'Tonight needs your location to find places near you.',
-  'tonight.empty': 'Nothing matches yet. Try a wider zone, or turn off “Open now”.',
+  'tonight.empty': 'We found nothing like that near you.',
+  'tonight.relax.zone': 'Widen to {{km}} km',
+  'tonight.relax.closed': 'Include closed places',
+  'tonight.relax.dish': 'Without “{{dish}}”',
   'tabs.map': 'Map',
   'tabs.myPlaces': 'My places',
   'tabs.search': 'Search',
   'tabs.profile': 'Profile',
 
   'myPlaces.title': 'My places',
-  'myPlaces.search': 'Search',
   'myPlaces.saved': 'Saved',
   'myPlaces.remove': 'Remove',
   'myPlaces.remove.hide': 'Hide from map',
@@ -70,7 +73,6 @@ export const en = {
   'myPlaces.empty.filteredBody': 'No places match these filters.',
   'myPlaces.guest.title': 'Your collection lives here',
   'myPlaces.guest.body': 'Sign in to build your personal map and list.',
-  'myPlaces.guest.cta': 'Sign in',
   'myPlaces.error.title': 'Couldn’t load your places',
   'myPlaces.offline.title': 'You’re offline',
   'myPlaces.offline.body': 'We’ll load your places as soon as you’re back online.',
@@ -196,7 +198,6 @@ export const en = {
   'search.section.people': 'People',
   'search.section.tags': 'Tags',
 
-  'map.search': 'Search',
   'map.zoomIn': 'Zoom in for more places',
   'map.error': 'Couldn’t load places',
   'map.empty.title': 'Your map is still empty',
@@ -206,18 +207,16 @@ export const en = {
   'map.empty.elsewhereCta': 'See my places',
   'map.zoomInLabel': 'Zoom in',
   'map.zoomOutLabel': 'Zoom out',
-  'map.resetViewLabel': 'Reset map view',
   // accessibilityHints (T-101) — only where the label names the control but not
   // what it DOES. VoiceOver reads a hint after a pause, so hinting the obvious
   // ("Zoom in") is noise, not help.
   'map.quickAdd.hint': 'Paste a post link to add its places to your map',
-  'map.search.hint': 'Find places by name, cuisine or tag',
   'map.locateLabel.hint': 'Asks for location permission the first time',
-  'map.resetViewLabel.hint': 'Returns to your location, or the default area if it is unknown',
   'map.clearList': 'Clear list filter',
   'map.offers': 'Offers near you',
   'map.offers.hint': 'Browse offers you can redeem nearby',
   'map.quickAdd': 'Add from a link',
+  'map.quickAdd.short': 'Add',
   'map.removeFromList': 'Remove from list',
   'map.removeFromList.confirm.title': 'Remove from “{{name}}”?',
   'map.removeFromList.confirm.message': 'This removes it from this list only — it stays anywhere else you saved it.',
@@ -265,6 +264,8 @@ export const en = {
   'quickShare.canClose': 'You can close this. We’ll let you know when it’s ready.',
 
   'profile.title': 'Profile',
+  'profile.guest.title': 'You’re exploring without an account',
+  'profile.guest.body': 'With an account you can save places, build lists and add the ones you find in videos.',
   'profile.settings': 'Settings',
   'profile.edit': 'Edit profile',
   'profile.lists': 'My lists',
@@ -326,7 +327,7 @@ export const en = {
   'editProfile.bio': 'Bio',
   'editProfile.bioPlaceholder': 'A line about you',
   'editProfile.birthdate': 'Date of birth',
-  'editProfile.birthdatePlaceholder': 'YYYY-MM-DD',
+  'editProfile.birthdatePlaceholder': 'DD/MM/YYYY',
   'editProfile.age': '{{age}} years old',
   'editProfile.country': 'Country',
   'editProfile.countryPlaceholder': 'Choose a country',
@@ -397,6 +398,7 @@ export const en = {
   'auth.welcome.tagline': 'Share a food video. Pin the place. Discover where the internet eats.',
   'auth.welcome.createAccount': 'Create account',
   'auth.welcome.login': 'Log in',
+  'auth.welcome.explore': 'Explore without an account',
   'auth.welcome.legal': 'By continuing you agree to our Terms & Privacy Policy.',
 
   'auth.field.name': 'Name',
@@ -420,7 +422,7 @@ export const en = {
   // because the two document names are tappable links inside the sentence —
   // one interpolated string cannot carry a pressable span.
   'auth.field.dateOfBirth': 'Date of birth',
-  'auth.field.dateOfBirthPlaceholder': 'YYYY-MM-DD',
+  'auth.field.dateOfBirthPlaceholder': 'DD/MM/YYYY',
   // The neutral age screen (T-113). Says plainly that the date is not kept —
   // asking for a birthday is exactly the moment someone wonders why.
   'auth.register.dateOfBirthHint': 'We only use this to check your age. It is not saved.',
@@ -446,6 +448,8 @@ export const en = {
   'profileUser.following': 'Following',
   'profileUser.shares': 'Shares',
   'profileUser.viewMap': 'View on map',
+  'profileUser.more': 'More options',
+  'profileUser.more.hint': 'Report or block this account',
   'profileUser.places': 'Places',
   'profileUser.lists': 'Lists',
   'profileUser.noPlaces': 'No places yet.',

@@ -232,24 +232,30 @@ function MapCanvas({
     [activeList, removeFromList, select, t],
   );
 
+  // Adding needs an account (the API 401s, and the client would then throw a
+  // browsing guest out to sign-in mid-paste) — so ask before the form, not after.
+  const openQuickAdd = useCallback(() => {
+    if (authed) setQuickOpen(true);
+    else router.push('/(auth)/login');
+  }, [authed]);
+
   const markInteraction = useCallback(() => {
     interacted.current = true;
   }, []);
 
   /**
    * The single way this screen moves the map. Every caller is downstream of a
-   * user action (zoom control, reset, locate, cluster tap, post-publish fly-to),
+   * user action (zoom control, locate, cluster tap, post-publish fly-to),
    * so each one counts as an interaction — routing them all through here is what
    * stops a future move from forgetting to mark itself.
    */
   /*
    * The camera is shared with the offers map (T-047). It owns the ref, the
-   * clamped zoom steps, "reset to home", and the locate flow — so the two maps
-   * cannot drift into disagreeing about what a zoom step or a reset means.
+   * clamped zoom steps and the locate flow — so the two maps cannot drift into
+   * disagreeing about what a zoom step means.
    */
   const camera = useMapCamera({
     initialRegion,
-    initialUserRegion: initial.source === 'user' ? initial.region : null,
     onInteraction: markInteraction,
     onLocated: refreshViewer,
   });
@@ -538,28 +544,23 @@ function MapCanvas({
             accessibilityLabel={t('map.offers')}
             accessibilityHint={t('map.offers.hint')}
             onPress={() => router.push('/offers')}
-            style={styles.searchButton}
+            style={styles.iconButton}
             testID="map-offers"
           >
             <Ionicons name="pricetag-outline" size={20} color={c.primary} />
           </Pressable>
+          {/* The app's one move, so it carries a word and not just a "+". No
+              search button beside it: Buscar is a tab, one thumb away. */}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('map.quickAdd')}
             accessibilityHint={t('map.quickAdd.hint')}
-            onPress={() => setQuickOpen(true)}
-            style={styles.searchButton}
+            onPress={openQuickAdd}
+            style={styles.addPill}
+            testID="map-quick-add"
           >
-            <Ionicons name="add" size={24} color={c.primary} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('map.search')}
-            accessibilityHint={t('map.search.hint')}
-            onPress={() => router.push('/search')}
-            style={styles.searchButton}
-          >
-            <Ionicons name="search" size={20} color={c.primary} />
+            <Ionicons name="add" size={20} color={c.onPrimary} />
+            <Text style={styles.addPillText}>{t('map.quickAdd.short')}</Text>
           </Pressable>
         </View>
         {activeList ? (
@@ -594,7 +595,7 @@ function MapCanvas({
             <Text style={styles.zoomChipText}>{t('map.zoomIn')}</Text>
           </View>
         ) : showEmptyHint ? (
-          <EmptyMapHint onAdd={() => setQuickOpen(true)} />
+          <EmptyMapHint onAdd={openQuickAdd} />
         ) : null}
 
         {/* Location is permanently denied — the only fix is the OS settings
@@ -689,7 +690,7 @@ const makeStyles = (c: Palette) =>
       shadowRadius: 4,
       elevation: 2,
     },
-    searchButton: {
+    iconButton: {
       backgroundColor: c.surface,
       width: 44,
       height: 44,
@@ -701,6 +702,21 @@ const makeStyles = (c: Palette) =>
       shadowRadius: 4,
       elevation: 2,
     },
+    addPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      height: 44,
+      paddingLeft: 12,
+      paddingRight: 16,
+      borderRadius: 22,
+      backgroundColor: c.primary,
+      shadowColor: '#000',
+      shadowOpacity: 0.15,
+      shadowRadius: 4,
+      elevation: 2,
+    },
+    addPillText: { color: c.onPrimary, fontSize: 15, fontWeight: '700' },
     zoomChip: {
       alignSelf: 'center',
       marginTop: 8,

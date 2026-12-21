@@ -305,27 +305,25 @@ it('shows the "zoom in for more" chip when the response is truncated', () => {
   expect(screen.getByText(/Zoom in for more/)).toBeOnTheScreen();
 });
 
-it('routes to search from the header search button', () => {
+it('has one way to search (the tab) and one way back to me, not two of each', () => {
   render(<MapScreen />);
-  fireEvent.press(screen.getByLabelText('Search'));
-  expect(mockRouter.push).toHaveBeenCalledWith('/search');
+  expect(screen.queryByLabelText('Search')).toBeNull();
+  expect(screen.queryByTestId('map-reset')).toBeNull();
+  expect(screen.getByTestId('map-locate')).toBeOnTheScreen();
 });
 
-// T-078: the reset control snaps the viewport back to the default city view.
-it('resets the viewport to the default region on reset button press', () => {
-  render(<MapScreen />);
-  animateToRegion.mockClear(); // ignore any mount-time moves
+it('says "Add" on the add button, and asks a guest to sign in instead of opening a form that would fail', () => {
+  render(<MapScreen />); // guest, per beforeEach
+  expect(screen.getByText('Add')).toBeOnTheScreen();
 
-  fireEvent.press(screen.getByLabelText('Reset map view'));
+  fireEvent.press(screen.getByTestId('map-quick-add'));
 
-  expect(animateToRegion).toHaveBeenCalledTimes(1);
-  expect(animateToRegion).toHaveBeenCalledWith(
-    { latitude: -34.9, longitude: -56.16, latitudeDelta: 0.15, longitudeDelta: 0.15 },
-    expect.any(Number),
-  );
+  expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
+  expect(screen.queryByText('quick-share-open')).toBeNull();
 });
 
 it('opens the quick-add popup from the header "+" button', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
   render(<MapScreen />);
   expect(screen.queryByText('quick-share-open')).toBeNull();
   fireEvent.press(screen.getByLabelText('Add from a link'));
@@ -334,6 +332,7 @@ it('opens the quick-add popup from the header "+" button', () => {
 
 // T-076: publishing from the map quick-add opens the new place's detail.
 it('opens the new place detail after a quick-add publish', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
   render(<MapScreen />);
   fireEvent.press(screen.getByLabelText('Add from a link'));
   fireEvent.press(screen.getByLabelText('stub-publish'));

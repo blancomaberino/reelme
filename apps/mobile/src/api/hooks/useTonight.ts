@@ -27,7 +27,10 @@ export type TonightQuery = {
   openNow: boolean;
 };
 
-async function fetchPage(q: TonightQuery, cursor: string | null): Promise<Paginated<PlaceSummary>> {
+/** A page of results plus when it was fetched, so its open/closed cues can age out. */
+type TonightPage = Paginated<PlaceSummary> & { fetchedAt: number };
+
+async function fetchPage(q: TonightQuery, cursor: string | null): Promise<TonightPage> {
   const params: Record<string, string | number> = {
     radius_m: q.radiusM,
     // Distance, not recency: the screen's question is "here, now", and a place
@@ -56,7 +59,7 @@ async function fetchPage(q: TonightQuery, cursor: string | null): Promise<Pagina
   if (q.openNow) params.open_now = 1;
 
   const { data } = await api.get<Paginated<PlaceSummary>>('/places', { params });
-  return data;
+  return { ...data, fetchedAt: Date.now() };
 }
 
 /** The API's floor on `?dish=`; below it the filter is dropped rather than sent. */

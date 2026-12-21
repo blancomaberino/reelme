@@ -12,7 +12,7 @@ import type { PlaceSummary } from '@/api/places';
 import { Button } from '@/components/button';
 import { OptionPill } from '@/components/filters/option-pill';
 import { Chip } from '@/components/place/chip';
-import { MyPlaceCard } from '@/components/place/my-place-card';
+import { NearbyPlaceCard } from '@/components/place/nearby-place-card';
 import { type MessageKey, useT } from '@/i18n';
 import { useDebounced } from '@/lib/use-debounced';
 import { useFormat } from '@/lib/use-format';
@@ -51,8 +51,8 @@ const REFUSAL_COPY = {
  * it changes as you tap, which is what makes the controls legible without a
  * label above each one.
  *
- * Sibling-first throughout: the rows are {@link MyPlaceCard} (the list twin of a
- * map pin, minus the swipe-to-remove that only makes sense on my own places),
+ * Sibling-first throughout: the rows are {@link NearbyPlaceCard} (the list twin
+ * of a map pin, plus how far it is and until when it is open),
  * the pills are {@link Chip}, the position is {@link locateUser}, on the same
  * query key the map and the offers browse use, so arriving from either costs no
  * second prompt. Nothing here is a
@@ -83,7 +83,12 @@ export default function TonightScreen() {
   const { fix, at, blocked } = useDeviceLocation();
 
   const list = useTonight({ at, radiusM: zone, dish: debouncedDish, openNow });
-  const places = useMemo(() => list.data?.pages.flatMap((p) => p.data) ?? [], [list.data]);
+  // Each row keeps the age of the PAGE it came from: the query's own timestamp
+  // moves every time another page loads, which would call the first page fresh.
+  const places = useMemo<Row[]>(
+    () => list.data?.pages.flatMap((p) => p.data.map((place) => ({ place, fetchedAt: p.fetchedAt }))) ?? [],
+    [list.data],
+  );
 
   // Dish suggestions come from the tag catalog the app already loads, filtered
   // to the dish vocabulary — so the chips are the shared, translatable facet
@@ -120,6 +125,17 @@ export default function TonightScreen() {
         list.isPending || list.isPlaceholderData
         ? t('tonight.answer.looking')
         : t(answerKey, { count: places.length, km: zone / 1000 });
+
+  // An empty answer hands back the dials that emptied it, each as one tap —
+  // only those that are actually narrowing something.
+  const widerZone = ZONES_M.find((m) => m > zone);
+  const relax = [
+    ...(widerZone
+      ? [{ label: t('tonight.relax.zone', { km: widerZone / 1000 }), onPress: () => setZone(widerZone) }]
+      : []),
+    ...(openNow ? [{ label: t('tonight.relax.closed'), onPress: () => setOpenNow(false) }] : []),
+    ...(dish.trim() ? [{ label: t('tonight.relax.dish', { dish: dish.trim() }), onPress: () => setDish('') }] : []),
+  ];
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -176,6 +192,7 @@ export default function TonightScreen() {
         blocked={blocked}
         list={list}
         places={places}
+        relax={relax}
         onRetryLocation={() => void fix.refetch()}
         onOpenSettings={() => void openLocationSettings()}
         styles={styles}
@@ -193,18 +210,23 @@ export default function TonightScreen() {
  * person ends up widening a search that never ran.
  */
 /**
- * Hoisted, not inline. `MyPlaceCard` is `memo`'d, and an arrow rebuilt on every
+ * Hoisted, not inline. The card is `memo`'d, and an arrow rebuilt on every
  * render defeats that — so each keystroke re-rendered every mounted card even
  * though the debounce correctly suppressed the request.
  */
 const openPlace = (slug: string) => router.push({ pathname: '/place/[slug]', params: { slug } });
 
-const renderCard = ({ item }: { item: PlaceSummary }) => <MyPlaceCard place={item} onPress={openPlace} />;
+type Row = { place: PlaceSummary; fetchedAt: number };
+
+const renderCard = ({ item }: { item: Row }) => (
+  <NearbyPlaceCard place={item.place} fetchedAt={item.fetchedAt} onPress={openPlace} />
+);
 
 function TonightBody({
   blocked,
   list,
   places,
+  relax,
   onRetryLocation,
   onOpenSettings,
   styles,
@@ -212,7 +234,9 @@ function TonightBody({
 }: {
   blocked: RefusalReason | null;
   list: ReturnType<typeof useTonight>;
-  places: PlaceSummary[];
+  places: Row[];
+  /** Ways out of an empty answer, most useful first. */
+  relax: { label: string; onPress: () => void }[];
   onRetryLocation: () => void;
   onOpenSettings: () => void;
   styles: Styles;
@@ -256,6 +280,9 @@ function TonightBody({
     return (
       <View style={styles.state} testID="tonight-empty">
         <Text style={styles.stateText}>{t('tonight.empty')}</Text>
+        {relax.map(({ label, onPress }, i) => (
+          <Button key={label} title={label} variant={i === 0 ? 'primary' : 'secondary'} size="sm" onPress={onPress} />
+        ))}
       </View>
     );
   }
@@ -263,7 +290,7 @@ function TonightBody({
   return (
     <FlashList
       data={places}
-      keyExtractor={(place) => place.id}
+      keyExtractor={({ place }) => place.id}
       contentContainerStyle={styles.list}
       renderItem={renderCard}
       onEndReachedThreshold={0.5}

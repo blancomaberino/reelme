@@ -279,3 +279,41 @@ it('states an exact count when there is no page behind it', async () => {
 
   await waitFor(() => expect(screen.getByTestId('tonight-answer').props.children).toMatch(/^1 place open/));
 });
+
+it('says how far each place is and until when it is open, in the row and in its spoken name', async () => {
+  mock.onGet('/places').reply(200, {
+    data: [place({ distance_m: 450, open_state: { open_now: true, closes_at: '23:00', opens_at: null } as never })],
+    meta: { pagination: { next_cursor: null, prev_cursor: null, limit: 20 } },
+  });
+  await renderTonight();
+
+  expect(await screen.findByText('450 m')).toBeTruthy();
+  expect(screen.getByTestId('my-place-card').props.accessibilityLabel).toMatch(/^Ganache, .*23:00, 450 m$/);
+});
+
+it('claims nothing about a place whose distance and hours the server did not send', async () => {
+  await renderTonight();
+
+  await screen.findByText('Ganache');
+  expect(screen.queryByTestId('place-card-status')).toBeNull();
+});
+
+it('an empty answer offers each dial that is narrowing it, and each one re-asks', async () => {
+  mock.onGet('/places').reply(200, {
+    data: [],
+    meta: { pagination: { next_cursor: null, prev_cursor: null, limit: 20 } },
+  });
+  await renderTonight();
+
+  fireEvent.press(await screen.findByText('Widen to 5 km'));
+  await waitFor(() => expect(requests().at(-1)).toMatchObject({ radius_m: '5000', open_now: '1' }));
+
+  // At the widest zone there is nothing left to widen — only the other dial.
+  fireEvent.press(await screen.findByText('Include closed places'));
+  expect(screen.queryByText(/^Widen/)).toBeNull();
+  await waitFor(() => expect(requests().at(-1)).not.toHaveProperty('open_now'));
+
+  // And with every dial open, no button that would do nothing.
+  await waitFor(() => expect(screen.getByTestId('tonight-empty')).toBeTruthy());
+  expect(screen.queryByText('Include closed places')).toBeNull();
+});

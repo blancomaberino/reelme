@@ -135,7 +135,7 @@ it('keeps the typed date after a failure so it need not be retyped', async () =>
   await fillAndSubmit('1990-04-04');
 
   await waitFor(() => expect(screen.getByText('Taken.')).toBeTruthy());
-  expect(screen.getByTestId('register-date-of-birth').props.value).toBe('1990-04-04');
+  expect(screen.getByTestId('register-date-of-birth').props.value).toBe('04/04/1990');
 });
 
 it('never tells anyone they must be at least 0', async () => {
@@ -157,4 +157,38 @@ it('never tells anyone they must be at least 0', async () => {
   await waitFor(() => expect(mock.history.post).toHaveLength(1));
   expect(screen.queryByText(/at least 0/)).toBeNull();
   expect(screen.queryByText('raw server text that must never reach the screen')).toBeNull();
+});
+
+it('takes the date as digits, day first, and sends it as ISO', async () => {
+  mock.onPost('/auth/register').reply(422, ageRestricted());
+
+  render(<RegisterScreen />, { wrapper: Providers });
+  fireEvent.changeText(screen.getByTestId('register-date-of-birth'), '20051990');
+  expect(screen.getByTestId('register-date-of-birth').props.value).toBe('20/05/1990');
+  await act(async () => {
+    fireEvent.press(screen.getByText('Create account'));
+  });
+
+  await waitFor(() => expect(mock.history.post).toHaveLength(1));
+  expect(JSON.parse(mock.history.post[0].data)).toMatchObject({ date_of_birth: '1990-05-20' });
+});
+
+it.each(['', '20/05', '31/02/1990'])('does not submit with the date %p, and says why', async (typed) => {
+  render(<RegisterScreen />, { wrapper: Providers });
+  await fillAndSubmit(typed);
+
+  expect(screen.getByText('Type the full date: day, month and year.')).toBeTruthy();
+  expect(mock.history.post).toHaveLength(0);
+});
+
+it('suggests a username from the name until one is typed', () => {
+  render(<RegisterScreen />, { wrapper: Providers });
+  const username = () => screen.getByLabelText('Username').props.value;
+
+  fireEvent.changeText(screen.getByLabelText('Name'), 'María Núñez');
+  expect(username()).toBe('marianunez');
+
+  fireEvent.changeText(screen.getByLabelText('Username'), 'mery');
+  fireEvent.changeText(screen.getByLabelText('Name'), 'María N');
+  expect(username()).toBe('mery');
 });

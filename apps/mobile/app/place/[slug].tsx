@@ -186,52 +186,11 @@ function PlaceBody({
         ) : null}
       </View>
 
-      {/* My tags — private, owner-only annotations (T-064) */}
-      {authed ? <MyTags slug={place.slug} tags={place.my_tags ?? []} /> : null}
-
-      {/* Live Reelmap offers (T-047). Placed directly ABOVE the card discounts
-          so the two "what you can save here" blocks read as one idea, with the
-          actionable, time-boxed one first — a card discount is a standing fact,
-          an offer is a thing you claim before you walk in. Only ever `active`
-          ones: the API filters the embed, so this section cannot advertise a
-          promotion the till would refuse. */}
-      {place.offers && place.offers.length > 0 ? (
-        <View style={styles.block} testID="place-offers">
-          <Text style={styles.sectionTitle}>{t('place.offers')}</Text>
-          {place.offers.map((offer) => (
-            <OfferCard
-              key={offer.id}
-              offer={offer}
-              // No venue name — you are standing on the venue's page.
-              onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
-              actions={
-                <Button
-                  title={t('offers.browse.getCode')}
-                  size="sm"
-                  onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
-                  testID={`place-offer-cta-${offer.id}`}
-                />
-              }
-            />
-          ))}
-        </View>
-      ) : null}
-
-      {/* Card/bank/wallet payment discounts mentioned in the reels (T-079) */}
-      {place.discounts.length > 0 ? (
-        <View style={styles.block}>
-          <Text style={styles.sectionTitle}>{t('place.discounts')}</Text>
-          <View style={styles.chips}>
-            {place.discounts.map((d) => (
-              <View key={`${d.card}-${d.terms}`} style={styles.discount}>
-                <Text style={styles.discountText}>
-                  💳 {d.card} · {d.terms}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      ) : null}
+      {/* The two things people open this page to do, before anything to read. */}
+      <View style={styles.actions}>
+        <Button title={t('place.directions')} icon="navigate" onPress={openDirections} style={styles.action} />
+        <Button title={t('place.share')} icon="share-outline" variant="secondary" onPress={share} style={styles.action} />
+      </View>
 
       {/* Info: address / hours / phone / website */}
       <View style={styles.block}>
@@ -380,29 +339,67 @@ function PlaceBody({
             <Ionicons name="chevron-forward" size={16} color={c.muted} />
           </Pressable>
         ) : null}
-      </View>
 
-      {/* Mini-map */}
-      <View style={styles.block}>
-        <MiniMap place={place} onPress={openMap} />
-      </View>
-
-      {/* Actions */}
-      <View style={styles.actions}>
-        <ActionButton icon="navigate" label={t('place.directions')} onPress={openDirections} c={c} styles={styles} />
-        <ActionButton icon="share-outline" label={t('place.share')} onPress={share} c={c} styles={styles} />
-        {/* Report sits in the primary action row, not behind an overflow menu:
-            Apple 1.2 reviewers look for a VISIBLE report path on user-generated
-            content, and a control nobody can find is one that does not exist. */}
-        <ActionButton
-          icon="flag-outline"
-          label={t('report.action')}
+        {/* Visible, but not a peer of "Directions". Apple 1.2 reviewers look for
+            a report path on user-generated content, so it stays on the page and
+            never behind an overflow menu; it is still about the listing being
+            wrong, which is what this row's neighbour is about too. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('report.action')}
           onPress={() => setReportOpen(true)}
-          c={c}
-          styles={styles}
           testID="place-report"
-        />
+          style={({ pressed }) => [styles.suggestRow, pressed && styles.suggestRowPressed]}
+        >
+          <Ionicons name="flag-outline" size={17} color={c.muted} />
+          <Text style={styles.suggestText}>{t('report.action')}</Text>
+          <Ionicons name="chevron-forward" size={16} color={c.muted} />
+        </Pressable>
       </View>
+
+      {/* Live Reelmap offers (T-047). Placed directly ABOVE the card discounts
+          so the two "what you can save here" blocks read as one idea, with the
+          actionable, time-boxed one first — a card discount is a standing fact,
+          an offer is a thing you claim before you walk in. Only ever `active`
+          ones: the API filters the embed, so this section cannot advertise a
+          promotion the till would refuse. */}
+      {place.offers && place.offers.length > 0 ? (
+        <View style={styles.block} testID="place-offers">
+          <Text style={styles.sectionTitle}>{t('place.offers')}</Text>
+          {place.offers.map((offer) => (
+            <OfferCard
+              key={offer.id}
+              offer={offer}
+              // No venue name — you are standing on the venue's page.
+              onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
+              actions={
+                <Button
+                  title={t('offers.browse.getCode')}
+                  size="sm"
+                  onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
+                  testID={`place-offer-cta-${offer.id}`}
+                />
+              }
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {/* Card/bank/wallet payment discounts mentioned in the reels (T-079) */}
+      {place.discounts.length > 0 ? (
+        <View style={styles.block}>
+          <Text style={styles.sectionTitle}>{t('place.discounts')}</Text>
+          <View style={styles.chips}>
+            {place.discounts.map((d) => (
+              <View key={`${d.card}-${d.terms}`} style={styles.discount}>
+                <Text style={styles.discountText}>
+                  💳 {d.card} · {d.terms}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
 
       {/* Menu — a button into the full dish/price list + its source & date */}
       {place.dishes.length > 0 ? (
@@ -420,6 +417,14 @@ function PlaceBody({
           </Pressable>
         </View>
       ) : null}
+
+      {/* Mini-map */}
+      <View style={styles.block}>
+        <MiniMap place={place} onPress={openMap} />
+      </View>
+
+      {/* My tags — private, owner-only annotations (T-064) */}
+      {authed ? <MyTags slug={place.slug} tags={place.my_tags ?? []} /> : null}
 
       {/* Sources */}
       {place.sources && place.sources.length > 0 ? (
@@ -549,35 +554,6 @@ function Row({
   );
 }
 
-function ActionButton({
-  icon,
-  label,
-  onPress,
-  c,
-  styles,
-  testID,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-  c: Palette;
-  styles: Styles;
-  testID?: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      testID={testID}
-      style={({ pressed }) => [styles.action, pressed ? styles.actionPressed : null]}
-    >
-      <Ionicons name={icon} size={20} color={c.onPrimary} />
-      <Text style={styles.actionLabel}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function ReviewRow({
   name,
   suffix,
@@ -627,7 +603,7 @@ function ReviewRow({
           accessibilityLabel={reportLabel}
           onPress={onReport}
           hitSlop={10}
-          style={({ pressed }) => [styles.reviewReport, pressed ? styles.actionPressed : null]}
+          style={({ pressed }) => [styles.reviewReport, pressed && styles.suggestRowPressed]}
         >
           <Ionicons name="flag-outline" size={15} color={c.muted} />
         </Pressable>
@@ -639,8 +615,8 @@ function ReviewRow({
 /**
  * Stands in for {@link PlaceBody} above the fold (T-108). Every block matches
  * the real element's height, so landing content settles in place instead of
- * shoving the page around: hero 190, title 27pt, three info rows at 33, the
- * 160pt mini-map, and the 48pt action pair.
+ * shoving the page around: hero 190, title 27pt, the 50pt action pair,
+ * three info rows at 33, and the 160pt mini-map.
  *
  * `authed` is not decoration: the my-tags block only renders for a signed-in
  * viewer, and leaving it out shifted everything below the chips by ~90pt on the
@@ -668,14 +644,10 @@ function PlaceSkeleton({ styles, authed }: { styles: Styles; authed: boolean }) 
           </View>
         </View>
 
-        {/* My tags: heading, hint, and the add-a-tag field */}
-        {authed ? (
-          <View style={styles.block}>
-            <Skeleton height={20} width="42%" />
-            <Skeleton height={14} width="62%" />
-            <Skeleton height={44} shape="block" />
-          </View>
-        ) : null}
+        <View style={styles.actions}>
+          <Skeleton height={50} shape="block" style={styles.skelAction} />
+          <Skeleton height={50} shape="block" style={styles.skelAction} />
+        </View>
 
         {/* Address / hours / phone — icon plus its line */}
         <View style={styles.block}>
@@ -689,10 +661,14 @@ function PlaceSkeleton({ styles, authed }: { styles: Styles; authed: boolean }) 
 
         <Skeleton height={160} shape="block" />
 
-        <View style={styles.actions}>
-          <Skeleton height={48} shape="block" style={styles.skelAction} />
-          <Skeleton height={48} shape="block" style={styles.skelAction} />
-        </View>
+        {/* My tags: heading, hint, and the add-a-tag field */}
+        {authed ? (
+          <View style={styles.block}>
+            <Skeleton height={20} width="42%" />
+            <Skeleton height={14} width="62%" />
+            <Skeleton height={44} shape="block" />
+          </View>
+        ) : null}
       </SkeletonGroup>
     </ScrollView>
   );
@@ -780,18 +756,7 @@ const makeStyles = (c: Palette) =>
     suggestRowPressed: { opacity: 0.6 },
     suggestText: { flex: 1, fontSize: 14, color: c.muted, fontWeight: '600' },
     actions: { flexDirection: 'row', gap: 12 },
-    action: {
-      flex: 1,
-      flexDirection: 'row',
-      gap: 8,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.primary,
-      borderRadius: 14,
-      paddingVertical: 14,
-    },
-    actionPressed: { backgroundColor: c.primaryPressed },
-    actionLabel: { color: c.onPrimary, fontSize: 15, fontWeight: '600' },
+    action: { flex: 1, paddingHorizontal: 12 },
     hero: { width: '100%', height: 190, borderRadius: 16, marginBottom: 4 },
     sectionTitle: { fontFamily: fonts.display, fontSize: 19, fontWeight: '700', color: c.text, letterSpacing: -0.2 },
     updatedAt: { fontSize: 12, color: c.muted, marginTop: 6 },

@@ -1,5 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
+import { useSessionStore } from '@/stores/session';
+
 import { api } from '../client';
 import { queryKeys } from '../keys';
 import type { NotificationRow, NotificationsPage } from '../notifications';
@@ -36,7 +38,9 @@ export function useNotifications(opts?: { enabled?: boolean }) {
  * from it — showing a badge for a notification already visible and read.
  */
 export function useUnreadCount(): number {
-  const { data } = useNotifications();
+  // Never for a guest: the 401 would throw them out to the sign-in screen.
+  const authed = useSessionStore((s) => s.status === 'authed');
+  const { data } = useNotifications({ enabled: authed });
 
   return data?.pages[0]?.meta.unread_count ?? 0;
 }

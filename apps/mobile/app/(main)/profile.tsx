@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLogout } from '@/api/hooks/useAuth';
 import { useProfile } from '@/api/hooks/useProfile';
 import { Button } from '@/components/button';
+import { GuestPrompt } from '@/components/guest-prompt';
 import { ProfileCounters } from '@/components/profile/profile-counters';
 import { VerifyEmailBanner } from '@/components/verify-email-banner';
 import { useT } from '@/i18n';
@@ -14,12 +15,51 @@ import { useUnreadCount } from '@/api/hooks/useNotifications';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
 
+/** Account rows mean nothing without an account — a guest gets the way in, and Settings. */
 export default function ProfileScreen() {
+  const authed = useSessionStore((s) => s.status === 'authed');
+  return authed ? <AccountScreen /> : <GuestScreen />;
+}
+
+function GuestScreen() {
+  const c = useColors();
+  const t = useT();
+  const styles = useMemo(() => makeStyles(c), [c]);
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <GuestPrompt icon="person-outline" title={t('profile.guest.title')} body={t('profile.guest.body')} />
+      <SettingsRow styles={styles} c={c} />
+    </SafeAreaView>
+  );
+}
+
+function SettingsRow({ styles, c }: { styles: ReturnType<typeof makeStyles>; c: Palette }) {
+  const t = useT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('profile.settings')}
+      onPress={() => router.push('/settings')}
+      style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
+      // Matched by id in the Maestro flows, not by label: these rows render
+      // before the profile counters resolve, so the list reflows underneath
+      // a text-matched tap and lands on the neighbouring row. Seen once —
+      // "Ajustes" opened "Invitar amigos".
+      testID="profile-settings"
+    >
+      <Ionicons name="settings-outline" size={20} color={c.text} />
+      <Text style={styles.settingsLabel}>{t('profile.settings')}</Text>
+      <Ionicons name="chevron-forward" size={18} color={c.muted} />
+    </Pressable>
+  );
+}
+
+function AccountScreen() {
   const c = useColors();
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
   const user = useSessionStore((s) => s.user);
-  const authed = useSessionStore((s) => s.status === 'authed');
   const unread = useUnreadCount();
   const logout = useLogout();
 
@@ -51,27 +91,25 @@ export default function ProfileScreen() {
         </View>
         <Text style={styles.name}>{user?.name ?? t('profile.title')}</Text>
         {user ? <Text style={styles.username}>@{user.username}</Text> : null}
-        {authed ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              unread > 0 ? `${t('notifications.title')} (${unread})` : t('notifications.title')
-            }
-            onPress={() => router.push('/notifications')}
-            hitSlop={12}
-            style={styles.bell}
-            testID="notifications-bell"
-          >
-            <Ionicons name="notifications-outline" size={24} color={c.text} />
-            {unread > 0 ? (
-              <View style={styles.badge} testID="notifications-badge">
-                {/* Capped: a three-digit badge stops being a number and starts
-                    being noise, and it would blow the pill's width. */}
-                <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
-              </View>
-            ) : null}
-          </Pressable>
-        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            unread > 0 ? `${t('notifications.title')} (${unread})` : t('notifications.title')
+          }
+          onPress={() => router.push('/notifications')}
+          hitSlop={12}
+          style={styles.bell}
+          testID="notifications-bell"
+        >
+          <Ionicons name="notifications-outline" size={24} color={c.text} />
+          {unread > 0 ? (
+            <View style={styles.badge} testID="notifications-badge">
+              {/* Capped: a three-digit badge stops being a number and starts
+                  being noise, and it would blow the pill's width. */}
+              <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
       {/* Rendered only once the numbers are in: a counter row that flashes 0 → 12
           reads as "you lost your followers" for the frame it is wrong. */}
@@ -168,21 +206,7 @@ export default function ProfileScreen() {
           <Text style={styles.settingsLabel}>{t('profile.invite')}</Text>
           <Ionicons name="chevron-forward" size={18} color={c.muted} />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('profile.settings')}
-          onPress={() => router.push('/settings')}
-          style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
-          // Matched by id in the Maestro flows, not by label: these rows render
-          // before the profile counters resolve, so the list reflows underneath
-          // a text-matched tap and lands on the neighbouring row. Seen once —
-          // "Ajustes" opened "Invitar amigos".
-          testID="profile-settings"
-        >
-          <Ionicons name="settings-outline" size={20} color={c.text} />
-          <Text style={styles.settingsLabel}>{t('profile.settings')}</Text>
-          <Ionicons name="chevron-forward" size={18} color={c.muted} />
-        </Pressable>
+        <SettingsRow styles={styles} c={c} />
       </View>
       <View style={styles.footer}>
         <Button title={t('profile.logout')} variant="secondary" onPress={onLogout} loading={logout.isPending} />
