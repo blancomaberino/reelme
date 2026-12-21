@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 
 import RootLayout from '../_layout';
@@ -138,6 +138,31 @@ it('keeps the session, and the cards, when the API is down', async () => {
   expect(await getToken()).toBe('tok_1');
   expect(useSettingsStore.getState().myCards).toEqual(['Visa']);
   useSettingsStore.setState({ myCards: [] });
+});
+
+it('still has the profile to restore after a long session', async () => {
+  await setToken('tok_1');
+  mock.onGet('/me').reply(200, { data: { user: CACHED_USER } });
+  jest.useFakeTimers();
+
+  render(<RootLayout />);
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
+  act(() => jest.advanceTimersByTime(60 * 60_000));
+  jest.useRealTimers();
+
+  expect(queryClient.getQueryData(['me'])).toMatchObject({ username: 'ada' });
+});
+
+it('shows a guest nothing the account had saved when there is no profile to restore', async () => {
+  await setToken('tok_1');
+  queryClient.setQueryData(['me', 'places'], ['private']);
+  mock.onGet('/me').reply(503);
+
+  render(<RootLayout />);
+
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
+  expect(queryClient.getQueryData(['me', 'places'])).toBeUndefined();
+  expect(await getToken()).toBe('tok_1');
 });
 
 it('leaves nothing of the account for the next one when the API refuses it', async () => {

@@ -1,5 +1,5 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { useIsRestoring } from '@tanstack/react-query';
+import { QueryObserver, useIsRestoring } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { isAxiosError } from 'axios';
 import { router, Stack } from 'expo-router';
@@ -198,7 +198,7 @@ function AuthBootstrap() {
         // user's own map.
         //
         // The restored profile stays as it was until the next launch — nothing
-        // subscribes to ['me'], so there is no query to resume. That is on
+        // fetches ['me'] again, so there is no query to resume. That is on
         // purpose: the fields it carries are cosmetic, and the one case that
         // matters — a token revoked while we were offline — self-heals, because
         // the next real request 401s and the interceptor above ends the session.
@@ -209,6 +209,9 @@ function AuthBootstrap() {
             setUser(cached);
             return;
           }
+          // Shown as a guest: what this account had saved is not for whoever signs
+          // in next.
+          queryClient.clear();
         } else {
           // A genuine rejection (401 — the interceptor has already cleared the
           // session — or a malformed response) ends it, and what it had restored
@@ -222,6 +225,13 @@ function AuthBootstrap() {
       active = false;
     };
   }, [clear, restoring, setUser]);
+
+  // No screen reads ['me'], and a query nobody watches is dropped after five
+  // minutes, from the disk too: the launch above would find nothing to restore.
+  useEffect(() => {
+    if (status !== 'authed') return;
+    return new QueryObserver(queryClient, { queryKey: queryKeys.me, enabled: false }).subscribe(() => {});
+  }, [status]);
 
   useEffect(() => {
     if (status !== 'loading') {
