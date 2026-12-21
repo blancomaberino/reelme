@@ -57,7 +57,7 @@ it('says it in Spanish for a Spanish user (the default locale)', async () => {
 
   submitLogin({ email: 'Correo', password: 'Contraseña', submit: 'Iniciar sesión' });
 
-  await waitFor(() => expect(screen.getByText('Sin conexión. Revisa tu red e inténtalo de nuevo.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Sin conexión. Revisá tu red y probá de nuevo.')).toBeTruthy());
 });
 
 it('still shows the generic message when the server itself fails', async () => {

@@ -1,12 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../client';
-import { deviceName } from './useAuth';
+import { deviceName, onAuthenticated } from './useAuth';
 import { queryKeys } from '../keys';
 import type { RecoveryCodes, TwoFactorSetup, TwoFactorStatus } from '../two-factor';
-import { setToken } from '../token';
 import type { AuthResponse } from '../types';
-import { useSessionStore } from '@/stores/session';
 
 /**
  * Two-factor authentication (T-068).
@@ -96,11 +94,8 @@ export type ChallengeInput = { challenge_token: string; code?: string; recovery_
  * The second half of a 2FA login (T-068): trade the challenge token for a real
  * session.
  *
- * This is the one place outside `useAuth` that establishes a session, so it
- * performs the same three writes — token, session store, `me` cache — that
- * `onAuthenticated` does. Skipping the `me` write would leave the app signed in
- * but with an empty profile until the next fetch, and would break the offline
- * cold start (T-103), which restores from exactly that entry.
+ * It ends where every sign-in does. The `me` write there is what the offline
+ * cold start (T-103) restores from.
  */
 export function useTwoFactorChallenge() {
   const qc = useQueryClient();
@@ -113,10 +108,6 @@ export function useTwoFactorChallenge() {
       });
       return data.data;
     },
-    onSuccess: async ({ token, user }) => {
-      await setToken(token);
-      useSessionStore.getState().setUser(user);
-      qc.setQueryData(queryKeys.me, user);
-    },
+    onSuccess: (session) => onAuthenticated(qc, session),
   });
 }

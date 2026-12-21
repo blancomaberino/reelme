@@ -162,6 +162,15 @@ it('publishes a reachable moderation and privacy contact on every page', functio
     $this->get($path)->assertOk()->assertSee(LEGAL_CONTACT, false);
 })->with(['/privacy/es', '/privacy/en', '/terms/es', '/terms/en']);
 
+it('ends every page with the contact, not with the code that prints it', function (string $path, string $line) {
+    $this->get($path)->assertSee("<span>{$line}: ".LEGAL_CONTACT.'</span>', false);
+})->with([
+    ['/privacy/es', 'Consultas sobre privacidad'],
+    ['/privacy/en', 'Privacy enquiries'],
+    ['/terms/es', 'Contacto y moderación'],
+    ['/terms/en', 'Contact and moderation'],
+]);
+
 it('names the configured party as the responsible one, in both documents', function (string $path) {
     $this->get($path)->assertOk()
         ->assertSee(LEGAL_CONTROLLER, false)
@@ -373,6 +382,27 @@ it('keeps the legal-basis table a real table, in a reachable scroll region', fun
 
     expect($html)->toMatch('/<div class="table-wrap" tabindex="0" role="region" aria-label="[^"]+">\s*<table>/');
 })->with(['/privacy/es', '/privacy/en']);
+
+it('says which cards are kept, where, for how long and that never a number', function () {
+    $days = (int) config('logging.channels.daily.days');
+
+    $this->get('/privacy/es')->assertOk()
+        ->assertSee('<strong>solo los nombres</strong>', false)
+        ->assertSee('se guardan en tu cuenta', false)
+        ->assertSee("registros del servidor durante {$days} días", false)
+        ->assertSee('Nombres de los bancos, tarjetas y billeteras que marcás', false)
+        ->assertSee('las tarjetas que marcaste', false)
+        // It would contradict the section above.
+        ->assertDontSee('No guardamos datos de tarjetas', false);
+
+    $this->get('/privacy/en')->assertOk()
+        ->assertSee('<strong>only the names</strong>', false)
+        ->assertSee('saved in your account', false)
+        ->assertSee("server logs for {$days} days", false)
+        ->assertSee('Names of the banks, cards and wallets you check', false)
+        ->assertSee('the cards you checked', false)
+        ->assertDontSee('We do not store card details', false);
+});
 
 it('renders the effective date in a human and a machine readable form', function () {
     $this->get('/privacy/es')->assertOk()

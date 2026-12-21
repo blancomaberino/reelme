@@ -5,7 +5,7 @@
 @section('updated-label', 'Vigente desde el')
 @section('toc-label', 'Contenido')
 @section('other-doc', '← Política de privacidad')
-@section('footer-contact', 'Contacto y moderación: {{ $contact }}')
+@section('footer-contact', 'Contacto y moderación: '.$contact)
 
 @section('toc')
   <li><a href="#aceptacion">Aceptación de estos términos</a></li>

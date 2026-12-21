@@ -24,7 +24,7 @@ What the Reelmap API needs to run, and the order to build it in (T-055,
 | **Postgres 16+ with PostGIS** | The first migration runs `CREATE EXTENSION postgis` (plus `pg_trgm`, `unaccent`, `citext`) | A plain Postgres image fails on migration 1. Managed Postgres must have PostGIS available |
 | **Redis** | Queue, cache, **and the scheduler's locks** | Not optional — see §4 |
 | **Meilisearch** | Federated search (T-031) | The app falls back to the collection driver, so a missing Meilisearch degrades search rather than breaking the app |
-| **ffmpeg** + **yt-dlp** | Media download and keyframe extraction, on the **worker** | Not app-server dependencies. A worker box without them fails every share with `ffmpeg_error` / `download_failed` |
+| **ffmpeg** (>= 5.1) + **yt-dlp** | Media download and keyframe extraction, on the **worker** | Not app-server dependencies. A worker box without them, or with an older ffmpeg (Ubuntu 22.04 ships 4.4), fails every share with `ffmpeg_error` / `download_failed` |
 | **Ollama host** | Local inference: the free step of the chain, before Opus | See §5 — the cost consequence of getting this wrong is silent |
 | **Object storage** (Cloudflare R2 or S3) | Media, two private buckets | See §6 |
 

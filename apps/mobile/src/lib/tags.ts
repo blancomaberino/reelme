@@ -187,9 +187,15 @@ const TAGS_ES: Record<string, string> = {
   kebab: 'Kebab',
 };
 
+/** The dictionary entry for a tag, written with spaces or as a hyphenated slug. */
+function spanishTag(raw: string): string | undefined {
+  const key = raw.trim().toLowerCase();
+  return TAGS_ES[key] ?? TAGS_ES[key.replace(/-/g, ' ')];
+}
+
 /** Whether a tag has an explicit Spanish entry (vs the title-case fallback). */
 export function hasSpanishTag(raw: string): boolean {
-  return raw.trim().toLowerCase() in TAGS_ES;
+  return spanishTag(raw) !== undefined;
 }
 
 /**
@@ -225,13 +231,25 @@ function titleCase(raw: string): string {
 }
 
 /**
+ * A slug someone typed as a tag ("baby-beef-jugoso") back into words. A term the
+ * dictionary itself spells with a hyphen ("gluten-free") is one word and keeps it.
+ */
+function unslug(raw: string): string {
+  return raw.toLowerCase() in TAGS_ES ? raw : raw.replace(/-+/g, ' ').trim();
+}
+
+/** Spanish capitalizes a phrase once, like every entry in the dictionary above. */
+function sentenceCase(raw: string): string {
+  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+}
+
+/**
  * Localize a category/cuisine/tag label. Spanish maps known tags via the
- * dictionary; everything else (and all English) is title-cased so casing is
+ * dictionary; everything else (and all English) is re-cased so casing is
  * consistent regardless of how the API cased it.
  */
 export function localizeTag(raw: string | null | undefined, locale: Locale): string {
   if (!raw) return '';
-  const key = raw.trim().toLowerCase();
-  if (locale === 'es' && TAGS_ES[key]) return TAGS_ES[key];
-  return titleCase(raw.trim());
+  const words = unslug(raw.trim());
+  return locale === 'es' ? (spanishTag(raw) ?? sentenceCase(words)) : titleCase(words);
 }

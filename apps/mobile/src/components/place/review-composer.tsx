@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -36,6 +37,7 @@ export function ReviewComposer({ placeId, slug, own }: Props) {
     return (
       <View style={styles.signIn}>
         <Text style={styles.signInText}>{t('review.signInPrompt')}</Text>
+        <Button title={t('auth.welcome.login')} variant="secondary" onPress={() => router.push('/(auth)/login')} testID="review-sign-in" />
       </View>
     );
   }
@@ -137,6 +139,7 @@ const makeStyles = (c: Palette) =>
     actions: { flexDirection: 'row', gap: 10, alignItems: 'center' },
     grow: { flex: 1 },
     signIn: {
+      gap: 12,
       backgroundColor: c.surface,
       borderRadius: 16,
       borderWidth: StyleSheet.hairlineWidth,

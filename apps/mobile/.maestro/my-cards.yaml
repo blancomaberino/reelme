@@ -1,0 +1,53 @@
+# "Con mis tarjetas": choose a card, see its places on the map, take the filter off,
+# and find the same filter in "Esta noche".
+#
+# PRECONDITIONS
+#   - Dev client installed and the API reachable (./scripts/dev.sh run).
+#   - At least one place with a card discount: `php artisan reelmap:discounts:sync`.
+#   - Signed out or in; no card chosen yet. Locale es (the default).
+#
+# Which places come back is Pest's to say (CardDiscountsTest). This is the walk.
+#
+# Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/my-cards.yaml
+
+appId: pet.one.reelmap
+---
+- launchApp
+- runFlow:
+    when:
+      visible: "Explorar sin cuenta"
+    commands:
+      - tapOn: "Explorar sin cuenta"
+- extendedWaitUntil:
+    visible: "Filtros"
+    timeout: 90000
+- tapOn: "Filtros"
+- tapOn: "Elegir mis tarjetas"
+- extendedWaitUntil:
+    visible: ".*, [0-9]+ lugares?"
+    timeout: 30000
+- tapOn:
+    text: ".*, [0-9]+ lugares?"
+    index: 0
+- tapOn:
+    id: "cards-show-on-map"
+- extendedWaitUntil:
+    visible: "Quitar filtro Con mis tarjetas"
+    timeout: 30000
+- takeScreenshot: build/maestro/my-cards-map
+- tapOn: "Quitar filtro Con mis tarjetas"
+- assertNotVisible: "Quitar filtro Con mis tarjetas"
+
+- tapOn: ".*Esta noche, tab.*"
+- extendedWaitUntil:
+    visible: "Con mis tarjetas"
+    timeout: 30000
+
+# Leave no card chosen, so the flow can run again.
+- tapOn: ".*Perfil, tab.*"
+- tapOn: "Mis tarjetas"
+- tapOn:
+    text: ".*, [0-9]+ lugares?"
+    index: 0
+- assertNotVisible:
+    id: "cards-show-on-map"

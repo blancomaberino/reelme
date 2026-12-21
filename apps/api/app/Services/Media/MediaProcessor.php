@@ -27,6 +27,16 @@ class MediaProcessor
     /** How far in (at most) the opening / closing frames are taken. */
     private const EDGE_OFFSET_MS = 500;
 
+    /**
+     * JPEG encoder options for every still we write. The explicit full-range
+     * pixel format is required by newer FFmpeg (7.1 and 8.0 fail without it, 6.1
+     * does not): the mjpeg encoder refuses limited-range YUV, and when scene
+     * detection selects no frames it opens the encoder with the source's limited
+     * range and fails instead of writing nothing (which is what lets the
+     * uniform-sampling fallback run).
+     */
+    private const JPEG_OUT = ['-pix_fmt', 'yuvj420p', '-q:v', '3'];
+
     public function __construct(private readonly FfmpegRunner $ffmpeg) {}
 
     public function process(string $inPath, string $outDir, MediaProbe $probe): ProcessedMedia
@@ -70,9 +80,7 @@ class MediaProcessor
         $stderr = $this->ffmpeg->run([
             '-i', $inPath,
             '-vf', "select='gt(scene,{$threshold})',showinfo,".self::fitWithin($edge),
-            // Full range: ffmpeg 7 refuses to open the JPEG encoder on limited-range
-            // video when no scene frame arrives, failing every clip without cuts.
-            '-pix_fmt', 'yuvj420p', '-vsync', 'vfr', '-q:v', '3', "{$sceneDir}/frame_%03d.jpg",
+            '-fps_mode', 'vfr', ...self::JPEG_OUT, "{$sceneDir}/frame_%03d.jpg",
         ]);
 
         $files = glob("{$sceneDir}/frame_*.jpg") ?: [];
@@ -190,7 +198,7 @@ class MediaProcessor
         try {
             $this->ffmpeg->run([
                 '-ss', sprintf('%.3f', $ms / 1000), '-i', $inPath,
-                '-frames:v', '1', '-vf', self::fitWithin($edge), '-q:v', '3', $outPath,
+                '-frames:v', '1', '-vf', self::fitWithin($edge), ...self::JPEG_OUT, $outPath,
             ]);
         } catch (MediaProcessingException) {
             return false;
@@ -251,7 +259,7 @@ class MediaProcessor
 
         $this->ffmpeg->run([
             '-i', $candidates[0]->path,
-            '-vf', "scale='min({$edge},iw)':-2", '-q:v', '3', $outPath,
+            '-vf', "scale='min({$edge},iw)':-2", ...self::JPEG_OUT, $outPath,
         ]);
 
         return $outPath;

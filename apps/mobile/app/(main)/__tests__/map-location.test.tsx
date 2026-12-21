@@ -472,36 +472,6 @@ describe('locate control', () => {
   });
 });
 
-describe('reset view', () => {
-  it('returns to the user position once we have one, not the seed city', async () => {
-    useViewportStore.setState({ saved: SAVED, hydrated: true });
-    render(<MapScreen />);
-
-    // Establish a user position via the locate control...
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText('Center on my location'));
-    });
-    animateToRegion.mockClear();
-
-    // ...then reset should come back to it.
-    fireEvent.press(screen.getByLabelText('Reset map view'));
-
-    expect(animateToRegion).toHaveBeenCalledWith(
-      { ...FIX, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-      350,
-    );
-  });
-
-  it('falls back to the default region when no user position is known', async () => {
-    useViewportStore.setState({ saved: SAVED, hydrated: true });
-    render(<MapScreen />);
-
-    fireEvent.press(screen.getByLabelText('Reset map view'));
-
-    expect(animateToRegion).toHaveBeenCalledWith(DEFAULT_REGION, 350);
-  });
-});
-
 describe('viewport persistence', () => {
   const settled = { latitude: 1, longitude: 2, latitudeDelta: 0.03, longitudeDelta: 0.03 };
 

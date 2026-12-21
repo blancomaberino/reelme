@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { registerForPush, unregisterPush } from '@/notifications/push';
 
 import { api } from '../client';
-import { clearLocalSession } from './useAuth';
+import { clearLocalSession } from '../local-session';
 
 /**
  * The two GDPR rights the app exposes (T-039 privacy screen, 05 screen #16).

@@ -6,6 +6,8 @@ import * as SecureStore from 'expo-secure-store';
 
 import type { Region } from './geo';
 
+import { createWriteQueue } from './write-queue';
+
 const VIEWPORT_KEY = 'map_viewport';
 
 /**
@@ -64,15 +66,7 @@ export async function loadSavedViewport(): Promise<Region | null> {
  * enqueued before a clear reads the pre-clear value either way. The store's
  * generation guard is what makes a late-arriving hydrate lose to a clear.
  */
-let queue: Promise<unknown> = Promise.resolve();
-
-function enqueue<T>(op: () => Promise<T>): Promise<T> {
-  const run = queue.then(op);
-  // The tail is always a RESOLVED promise, so one failed keychain call can
-  // never wedge every later write behind it.
-  queue = run.catch(() => undefined);
-  return run;
-}
+const enqueue = createWriteQueue();
 
 /**
  * Persist a settled viewport. Fire-and-forget: this runs on every map settle,

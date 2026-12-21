@@ -38,21 +38,25 @@ appId: pet.one.reelmap
 # --- Block from the profile --------------------------------------------------
 - openLink: reelmap:///users/jacey.langysjv
 - extendedWaitUntil:
-    visible: "Bloquear"
+    visible:
+      id: "profile-menu"
     timeout: 30000
 - takeScreenshot: build/maestro/block-1-profile
 
+# Report and Block live together behind the header's "…".
 - tapOn:
-    id: "profile-block"
+    id: "profile-menu"
+- extendedWaitUntil:
+    visible: "Bloquear"
+    timeout: 15000
+- tapOn: "Bloquear"
 # The system confirm. Blocking is undoable, so a plain alert — the typed-word
 # gate is reserved for account deletion, which is not.
 - extendedWaitUntil:
     visible: ".*Bloquear a.*"
     timeout: 15000
 - takeScreenshot: build/maestro/block-2-confirm
-- tapOn:
-    text: "Bloquear"
-    index: 1
+- tapOn: "Bloquear"
 
 # It navigates away: that profile is a 404 for this viewer now, so staying would
 # turn a successful action into an error screen.
@@ -63,20 +67,15 @@ appId: pet.one.reelmap
 # --- The undo lives in Settings ---------------------------------------------
 - tapOn: ".*Perfil, tab.*"
 
-# Waited on by id, tapped by POINT — the same workaround privacy-entry-points.yaml
-# documents: `tapOn: id: profile-settings` and `tapOn: "Ajustes"` BOTH land on
-# "Invitar amigos", the row above, reproducibly. The element is found correctly
-# and the TAP is what misses; 69% is the centre of its real bounds. The WAIT
-# stays id-based so this fails loudly if the row ever moves.
+# The rows shift while the counters load, so wait for the screen to settle and
+# then tap by label (see privacy-entry-points.yaml).
 - extendedWaitUntil:
     visible:
       id: "profile-settings"
     timeout: 30000
-- tapOn:
-    point: "50%,69%"
-- extendedWaitUntil:
-    visible: "Seguridad"
-    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "Ajustes"
 - scrollUntilVisible:
     element:
       id: "settings-blocked"

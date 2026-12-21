@@ -28,7 +28,7 @@ export default function LoginScreen() {
     login.mutate(
       { email: email.trim(), password },
       {
-        onSuccess: () => router.replace(pendingShare ? '/(main)/share' : '/(main)/map'),
+        onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map'),
         onError: (err) => {
           setPassword('');
           // Unconfirmed account → send them to the verify flow prefilled. Reset

@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\InviteController;
 use App\Http\Controllers\Api\V1\MapController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MePlacesController;
+use App\Http\Controllers\Api\V1\MyCardsController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OfferController;
 use App\Http\Controllers\Api\V1\PlaceClaimController;
@@ -162,6 +163,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', [MeController::class, 'show']);
         Route::patch('/me', [MeController::class, 'update']);
+        Route::patch('/me/cards', MyCardsController::class);
 
         // Reporting content (T-049, 03 §2.16). The ONLY moderation REST route:
         // triage and takedown are Filament-only, deliberately. Shares the

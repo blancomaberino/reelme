@@ -164,6 +164,7 @@ class UserDataExporter
             'age_verified_at' => $user->age_verified_at?->toIso8601String(),
             'favorite_topics' => $user->favorite_topics,
             'favorite_foods' => $user->favorite_foods,
+            'payment_cards' => $user->payment_cards,
             'locale' => $user->locale,
             'country_code' => $user->country_code,
             'is_public' => $user->is_public,

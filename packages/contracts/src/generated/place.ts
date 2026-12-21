@@ -121,7 +121,7 @@ export interface PlaceDetail {
     }[];
   }[];
   /**
-   * Card/bank/wallet payment discounts mentioned across the place's sources (T-079), aggregated + deduped. `card` is the display label (resolved issuer, else scheme, else @handle); filter the map/index by it via ?card=.
+   * Card/bank/wallet payment discounts: the ones from the imported Divicuenta list that run today, then those mentioned across the place's sources (T-079) for other cards. `card` is the display label (resolved issuer, else scheme, else @handle); filter the map/index by it via ?card=.
    */
   discounts: {
     /**
@@ -133,6 +133,10 @@ export interface PlaceDetail {
      */
     terms: string;
     percent: number | null;
+    /**
+     * Whether `percent` is the best of several rates ("up to 25%"); the terms say which of the issuer's cards get it.
+     */
+    up_to: boolean;
   }[];
   sources?: PlaceSource[];
   /**

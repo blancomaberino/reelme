@@ -45,6 +45,9 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="MEDIA_VERIFY_IMAGE_HOST" value="false"/>
         <env name="PLACES_ENRICH_AUTO" value="false"/>
+        <!-- Off so a place factory does not match against the discount list on
+             every insert; its own suite turns it on with a faked list. -->
+        <env name="PLACES_DISCOUNT_CATALOG_ENABLED" value="false"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

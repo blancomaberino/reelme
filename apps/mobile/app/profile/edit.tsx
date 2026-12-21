@@ -11,6 +11,7 @@ import { CountryPicker } from '@/components/country-picker';
 import { PickerField, TextField } from '@/components/text-field';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
+import { dateProblem, displayToIso, isoToDisplay, maskDate } from '@/lib/date-input';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
 
@@ -23,7 +24,7 @@ export default function EditProfileScreen() {
 
   const [name, setName] = useState(user?.name ?? '');
   const [bio, setBio] = useState(user?.bio ?? '');
-  const [birthdate, setBirthdate] = useState(user?.birthdate ?? '');
+  const [birthdate, setBirthdate] = useState(isoToDisplay(user?.birthdate));
   const [topics, setTopics] = useState<string[]>(user?.favorite_topics ?? []);
   const [foods, setFoods] = useState<string[]>(user?.favorite_foods ?? []);
   const [isPublic, setIsPublic] = useState(user?.is_public ?? true);
@@ -39,16 +40,22 @@ export default function EditProfileScreen() {
     user?.country_code ? { code: user.country_code, name: user.country_name ?? user.country_code } : null,
   );
   const [pickingCountry, setPickingCountry] = useState(false);
+  const [dateRefused, setDateRefused] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
     setError(null);
     Keyboard.dismiss();
+    // A half-typed date must not be sent as "no date": that erases the stored one.
+    const isoBirthdate = displayToIso(birthdate);
+    const incomplete = birthdate !== '' && isoBirthdate === null;
+    setDateRefused(incomplete);
+    if (incomplete) return;
     update.mutate(
       {
         name: name.trim(),
         bio: bio.trim() || null,
-        birthdate: birthdate.trim() || null,
+        birthdate: isoBirthdate,
         favorite_topics: topics,
         favorite_foods: foods,
         is_public: isPublic,
@@ -81,10 +88,13 @@ export default function EditProfileScreen() {
         <TextField
           label={t('editProfile.birthdate')}
           value={birthdate}
-          onChangeText={setBirthdate}
+          onChangeText={(text) => {
+            setBirthdate(maskDate(text));
+            setDateRefused(false);
+          }}
           placeholder={t('editProfile.birthdatePlaceholder')}
-          keyboardType="numbers-and-punctuation"
-          autoCapitalize="none"
+          keyboardType="number-pad"
+          error={dateRefused ? t(dateProblem(birthdate) ?? 'common.dateIncomplete') : undefined}
         />
         {user?.age != null ? <Text style={styles.hint}>{t('editProfile.age', { age: user.age })}</Text> : null}
 

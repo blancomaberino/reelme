@@ -1,6 +1,7 @@
 <?php
 
 use App\Support\SentryScrubber;
+use Illuminate\Database\QueryException;
 use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\ExceptionDataBag;
@@ -72,6 +73,34 @@ it('redacts a coordinate pair out of an exception MESSAGE', function () {
         // The SQL around it still reads, or the report is worthless.
         ->and($value)->toContain('ST_Distance');
 });
+
+it('redacts what was bound to a failed query, and keeps what the database answered', function () {
+    $error = new QueryException(
+        'pgsql',
+        "select * from places\nwhere lower(card) in (?, ?)",
+        ['santander', "banco d'oro"],
+        new PDOException('SQLSTATE[57014]: canceling statement due to statement timeout'),
+    );
+
+    expect(scrubbed(exceptionMessage: $error->getMessage())->getExceptions()[0]->getValue())
+        ->toBe('SQLSTATE[57014]: canceling statement due to statement timeout (Connection: pgsql, SQL: [redacted]');
+});
+
+it('redacts the row PostgreSQL quotes when it refuses one, and keeps the constraint', function (string $answer, string $kept) {
+    $error = new QueryException('pgsql', 'insert into users (email) values (?)', ['ana@example.com'], new PDOException($answer));
+
+    expect(scrubbed(exceptionMessage: $error->getMessage())->getExceptions()[0]->getValue())
+        ->toBe($kept.' (Connection: pgsql, SQL: [redacted]');
+})->with([
+    'a duplicate' => [
+        "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"\nDETAIL:  Key (email)=(ana@example.com) already exists.",
+        "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"\nDETAIL: [redacted]",
+    ],
+    'a missing value, on two lines' => [
+        "SQLSTATE[23502]: Not null violation: 7 ERROR:  null value in column \"name\"\nDETAIL:  Failing row contains (1, ana@example.com,\nnull).",
+        "SQLSTATE[23502]: Not null violation: 7 ERROR:  null value in column \"name\"\nDETAIL: [redacted]",
+    ],
+]);
 
 it('leaves an ordinary message alone — a redaction that eats everything gets turned off', function () {
     // The positive control for the regex's narrowness. Integers and single
@@ -369,3 +398,10 @@ it('keeps the request BODY out of Sentry entirely, where a float coordinate live
 
     expect($config['max_request_body_size'])->toBe('none');
 });
+
+it('redacts which banks somebody uses, however the list is spelled', function (string $key) {
+    $event = scrubbed(['query_string' => "zoom=15&{$key}=Santander&{$key}=Visa&postcards[]=kept"]);
+
+    expect($event->getRequest()['query_string'])
+        ->toBe("zoom=15&{$key}=[redacted]&{$key}=[redacted]&postcards[]=kept");
+})->with(['card', 'cards[]', 'cards%5B%5D', 'cards[0]', 'cards%5B0%5D']);

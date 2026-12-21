@@ -76,3 +76,18 @@ describe('tagMatchIndex', () => {
     expect(tagMatchIndex('casual', 'casual', '   ', 'es')).toBe(0);
   });
 });
+
+describe('a tag typed as a slug', () => {
+  it('reads as words, not as a slug', () => {
+    expect(localizeTag('Baby-beef-jugoso-obvio-con-fritas', 'es')).toBe('Baby beef jugoso obvio con fritas');
+    expect(localizeTag('baby-beef', 'en')).toBe('Baby Beef');
+  });
+
+  it('still finds its translation', () => {
+    expect(localizeTag('date-night', 'es')).toBe('Para una cita');
+  });
+
+  it('leaves a word that is really hyphenated alone', () => {
+    expect(localizeTag('gluten-free', 'en')).toBe('Gluten-free');
+  });
+});

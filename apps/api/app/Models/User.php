@@ -34,6 +34,7 @@ use Laravel\Scout\Searchable;
  * @property Carbon|null $birthdate
  * @property Carbon|null $age_verified_at
  * @property list<string>|null $favorite_topics
+ * @property list<string>|null $payment_cards
  * @property list<string>|null $favorite_foods
  * @property string|null $avatar_path
  * @property bool $is_public
@@ -51,7 +52,7 @@ use Laravel\Scout\Searchable;
  * @property int|null $two_factor_last_used_ts
  */
 #[Fillable(['name', 'username', 'email', 'password', 'avatar_path', 'bio', 'birthdate', 'favorite_topics', 'favorite_foods', 'is_public', 'country_code'])]
-#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'payment_cards'])]
 class User extends Authenticatable implements FilamentUser, HasLocalePreference, MustVerifyEmailContract
 {
     /**
@@ -346,6 +347,9 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
             'age_verified_at' => 'datetime',
             'favorite_topics' => 'array',
             'favorite_foods' => 'array',
+            // Not fillable, and hidden: private to its owner, through /me/cards only.
+            // Encrypted so a failed query cannot print which banks somebody uses.
+            'payment_cards' => 'encrypted:array',
             'is_influencer' => 'boolean',
             'is_restaurant_owner' => 'boolean',
             'is_admin' => 'boolean',

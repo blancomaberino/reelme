@@ -44,13 +44,26 @@ class SentryScrubber
      * URLs carry `?key=`, so a failed geocode put an API key in an error report.
      * A name list is the right instrument for a breadcrumb, where the value
      * cannot be pattern-matched reliably.
+     *
+     * `card` and `cards` say which banks somebody uses.
      */
     private const REDACTED_PARAMS = [
         'near', 'lat', 'lng', 'lon', 'latitude', 'longitude', 'location',
+        'card', 'cards',
         'key', 'api_key', 'apikey', 'token', 'access_token', 'signature',
     ];
 
     private const REDACTED = '[redacted]';
+
+    /**
+     * The statement a `QueryException` ends its message with. The values bound to it
+     * are written in unquoted, so nothing tells them from the SQL: which banks
+     * somebody filters by, an email. What the database answered comes before it.
+     */
+    private const QUERY_WITH_BINDINGS = '/(\(Connection: [^\n]*?, SQL: ).*/s';
+
+    /** Where PostgreSQL quotes the row it refused: `DETAIL:  Key (email)=(…) already exists.` */
+    private const REFUSED_ROW = '/\b(DETAIL|CONTEXT):.*?(?=\(Connection: |\z)/s';
 
     /**
      * A bare coordinate pair, for the one carrier a query-string scrub misses.
@@ -296,7 +309,9 @@ class SentryScrubber
                 continue;
             }
 
-            $pairs[] = in_array(strtolower(rawurldecode($key)), self::REDACTED_PARAMS, true)
+            // A list is one parameter however it is spelled: `cards[]`, `cards[0]`.
+            $name = strtolower(explode('[', rawurldecode($key), 2)[0]);
+            $pairs[] = in_array($name, self::REDACTED_PARAMS, true)
                 ? $key.'='.self::REDACTED
                 : $key.'='.self::scrubText($value);
         }
@@ -320,6 +335,9 @@ class SentryScrubber
         // `?? $text` and not a cast: a PCRE failure returns null, and casting
         // that to a string blanks the field instead of leaving it — erasing the
         // message an operator needed, quietly, in the failure case.
+        $text = preg_replace(self::REFUSED_ROW, '$1: '.self::REDACTED.' ', $text) ?? $text;
+        $text = preg_replace(self::QUERY_WITH_BINDINGS, '$1'.self::REDACTED, $text) ?? $text;
+
         return preg_replace(self::COORD_PAIR, self::REDACTED, $text) ?? $text;
     }
 }

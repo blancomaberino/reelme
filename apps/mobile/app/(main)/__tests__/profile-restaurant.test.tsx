@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import * as SecureStore from 'expo-secure-store';
 import type { ReactNode } from 'react';
 
 import ProfileScreen from '../profile';
@@ -86,4 +87,46 @@ it('routes a verified operator to what people are proposing about their venues',
   fireEvent.press(screen.getByTestId('profile-suggestions'));
 
   expect(mockRouter.push).toHaveBeenCalledWith('/restaurant/suggestions');
+});
+
+it('shows a guest the way in and Settings, no account rows, and asks the API for nothing', async () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
+
+  render(<ProfileScreen />, { wrapper });
+
+  expect(screen.getByText('Create account')).toBeOnTheScreen();
+  expect(screen.queryByText('Log out')).toBeNull();
+  fireEvent.press(screen.getByTestId('profile-settings'));
+  expect(mockRouter.push).toHaveBeenCalledWith('/settings');
+  // `/notifications` would 401, and the client answers a 401 by leaving.
+  await act(async () => {});
+  expect(mock.history.get).toHaveLength(0);
+});
+
+it.each(['authed', 'guest'] as const)('leads to My cards, %s, since cards need no account', (status) => {
+  useSessionStore.setState({ user: status === 'authed' ? me() : null, status });
+
+  render(<ProfileScreen />, { wrapper });
+  fireEvent.press(screen.getByTestId('profile-cards'));
+
+  expect(mockRouter.push).toHaveBeenCalledWith('/cards');
+});
+
+it('takes someone who signs out to the welcome screen', async () => {
+  mockRouter.replace.mockClear();
+  mock.onPost('/auth/logout').reply(204);
+  useSessionStore.setState({ user: me(), status: 'authed' });
+  render(<ProfileScreen />, { wrapper });
+
+  // The device takes a moment to forget the account, and the session ends first:
+  // the screen with the button is gone by the time signing out is done.
+  let forgotten = () => {};
+  (SecureStore.deleteItemAsync as jest.Mock).mockImplementationOnce(() => new Promise<void>((done) => (forgotten = done)));
+
+  fireEvent.press(screen.getByText('Log out'));
+  await screen.findByTestId('guest-prompt');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  await act(async () => forgotten());
+
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/welcome'));
 });

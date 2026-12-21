@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\ParsesNearPoint;
 use App\Models\Dish;
+use App\Repositories\Contracts\PaymentCardRepository;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -39,6 +40,9 @@ class PlaceIndexRequest extends FormRequest
             'tags' => ['nullable', 'array', 'max:10'],
             'tags.*' => ['string', 'max:96'],
             'card' => ['nullable', 'string', 'max:64'],
+            // Any of these: "with my cards" sends the ones the person chose.
+            'cards' => ['nullable', 'array', 'max:'.PaymentCardRepository::MAX],
+            'cards.*' => ['string', 'max:64'],
             // "…that do pasta" (T-157). The minimum gives the caller a 422
             // instead of a silently empty page; the REAL floor is
             // `Dish::MIN_QUERY` on the normalized needle in

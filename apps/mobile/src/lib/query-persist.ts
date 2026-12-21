@@ -165,7 +165,9 @@ export function isPersistableKey(key: readonly unknown[]): boolean {
 /** True when a map query key's filters scope it to the viewer's own places. */
 function isOwnMapScope(filters: unknown): boolean {
   if (typeof filters !== 'object' || filters === null) return false;
-  const { filter, list } = filters as { filter?: unknown; list?: unknown };
+  const { filter, list, cards } = filters as { filter?: unknown; list?: unknown; cards?: unknown };
+  // Which banks somebody uses stays in SecureStore, out of this plaintext copy.
+  if (Array.isArray(cards) && cards.length > 0) return false;
   return filter === 'mine' || (typeof list === 'object' && list !== null);
 }
 

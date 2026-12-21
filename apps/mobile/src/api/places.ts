@@ -58,6 +58,8 @@ export type Discount = {
   /** The benefit as stated, e.g. "20% off". */
   terms: string;
   percent: number | null;
+  /** `percent` is the best of several rates; the terms say who gets it. */
+  up_to: boolean;
 };
 
 /** A Google-cached review snippet (place detail `google_reviews`). */
@@ -202,7 +204,7 @@ export type PlaceDetail = {
    * present on the live API; optional here so older cached payloads still type.
    */
   review_sources?: ReviewSourceSummary[];
-  /** Card/bank/wallet payment discounts across the place's sources (T-079). */
+  /** Card/bank/wallet payment discounts: the imported list first, then what its videos said. */
   discounts: Discount[];
   google_reviews?: GoogleReview[];
   reviews?: ContractPlaceDetail['reviews'];

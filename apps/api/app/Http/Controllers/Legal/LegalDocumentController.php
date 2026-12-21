@@ -60,7 +60,7 @@ final class LegalDocumentController extends Controller
      * same commit as the wording.
      */
     private const UPDATED = [
-        // 2026-12-21: analysis moved to Claude (Anthropic) — a new processor.
+        // 2026-12-21: analysis moved to Claude (Anthropic) — a new processor; saved cards.
         'privacy' => '2026-12-21',
         'terms' => '2026-08-13',
     ];
