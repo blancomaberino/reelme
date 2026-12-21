@@ -10,6 +10,7 @@ import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
 import { sameCard } from '@/lib/my-cards';
 import { useMapStore } from '@/stores/map';
+import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
@@ -24,7 +25,7 @@ export default function MyCardsScreen() {
   const styles = useMemo(() => makeStyles(c), [c]);
   const myCards = useSettingsStore((s) => s.myCards);
   const toggleMyCard = useSettingsStore((s) => s.toggleMyCard);
-  const setWithMyCards = useMapStore((s) => s.setWithMyCards);
+  const authed = useSessionStore((s) => s.status === 'authed');
   const { data: cards, isError, isFetching, isPaused, refetch } = usePaymentCards();
 
   // A chosen card stays listed when no place carries it today, or nobody could
@@ -97,10 +98,14 @@ export default function MyCardsScreen() {
 
         {myCards.length > 0 ? (
           <Button
-            title={t('cards.showOnMap')}
+            // An account's map is its own places, not all the ones counted above.
+            title={t(authed ? 'cards.showOnMyMap' : 'cards.showOnMap')}
             icon="map-outline"
             onPress={() => {
-              setWithMyCards(true);
+              const map = useMapStore.getState();
+              // Whatever narrowed the map before would hide some of what this promises.
+              map.clearFilters();
+              map.setWithMyCards(true);
               router.dismissTo('/(main)/map');
             }}
             testID="cards-show-on-map"

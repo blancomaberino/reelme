@@ -129,3 +129,14 @@ it('degrades to a no-op when the SDK itself throws on init', () => {
 
   warn.mockRestore();
 });
+
+it('leaves the query string out of the requests a report lists', () => {
+  process.env.EXPO_PUBLIC_SENTRY_DSN = 'https://public@example.test/1';
+  initCrashReporting();
+  const { beforeBreadcrumb } = mockSentry.init.mock.calls[0][0];
+
+  expect(
+    beforeBreadcrumb({ category: 'xhr', data: { method: 'GET', url: 'https://api.test/places?near=-34.9,-56.1&cards[]=Visa' } }),
+  ).toEqual({ category: 'xhr', data: { method: 'GET', url: 'https://api.test/places' } });
+  expect(beforeBreadcrumb({ category: 'console' })).toEqual({ category: 'console' });
+});

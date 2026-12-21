@@ -173,5 +173,7 @@ it('knows the town of a shop without a point from the city of the place', functi
 
     expect(matchesFor('Rex', $list, region: 'Maldonado', city: 'La Barra'))->toBe([1])
         ->and(matchesFor('Rex', $list, region: 'Maldonado', city: 'Punta del Este'))->toBe([])
-        ->and(matchesFor('Rex', $list, region: 'Maldonado'))->toBe([]);
+        ->and(matchesFor('Rex', $list, region: 'Maldonado'))->toBe([])
+        // A name that says where it is wins over the city it was filed under.
+        ->and(matchesFor('Rex Manantiales', $list, region: 'Maldonado', city: 'La Barra'))->toBe([]);
 });

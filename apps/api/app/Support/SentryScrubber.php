@@ -44,9 +44,12 @@ class SentryScrubber
      * URLs carry `?key=`, so a failed geocode put an API key in an error report.
      * A name list is the right instrument for a breadcrumb, where the value
      * cannot be pattern-matched reliably.
+     *
+     * `card` and `cards` say which banks somebody uses.
      */
     private const REDACTED_PARAMS = [
         'near', 'lat', 'lng', 'lon', 'latitude', 'longitude', 'location',
+        'card', 'cards',
         'key', 'api_key', 'apikey', 'token', 'access_token', 'signature',
     ];
 
@@ -296,7 +299,9 @@ class SentryScrubber
                 continue;
             }
 
-            $pairs[] = in_array(strtolower(rawurldecode($key)), self::REDACTED_PARAMS, true)
+            // A list is one parameter however it is spelled: `cards[]`, `cards[0]`.
+            $name = strtolower(explode('[', rawurldecode($key), 2)[0]);
+            $pairs[] = in_array($name, self::REDACTED_PARAMS, true)
                 ? $key.'='.self::REDACTED
                 : $key.'='.self::scrubText($value);
         }

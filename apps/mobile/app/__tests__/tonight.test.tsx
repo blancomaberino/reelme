@@ -369,17 +369,17 @@ describe('with my cards', () => {
     fireEvent.press(screen.getByText('With my cards'));
     await waitFor(() => expect(mock.history.get.at(-1)?.params['cards[]']).toEqual(['Santander', 'Itaú']));
 
-    fireEvent.press(await screen.findByText('Include places with no discount for my cards'));
+    fireEvent.press(await screen.findByText('With any card or none'));
     await waitFor(() => expect(requests().at(-1)).not.toHaveProperty('cards[]'));
   });
 
   it('sends someone who has chosen none to choose them', async () => {
     await renderTonight();
-    const before = requests().length;
-
     fireEvent.press(screen.getByText('Choose my cards'));
-
     expect(mockRouter.push).toHaveBeenCalledWith('/cards');
-    expect(requests()).toHaveLength(before);
+
+    fireEvent.press(screen.getByText('5 km'));
+    await waitFor(() => expect(requests().at(-1)).toMatchObject({ radius_m: '5000' }));
+    expect(requests().at(-1)).not.toHaveProperty('cards[]');
   });
 });

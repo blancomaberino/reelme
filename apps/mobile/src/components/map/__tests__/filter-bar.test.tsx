@@ -117,6 +117,15 @@ describe('with my cards', () => {
     expect(useMapStore.getState().withMyCards).toBe(false);
   });
 
+  it('is there when the list of cards could not be loaded', async () => {
+    mock.onGet('/places/payment-cards').reply(500);
+    useSettingsStore.setState({ myCards: ['Visa'] });
+    render(<FilterBar />, { wrapper: Providers });
+    fireEvent.press(screen.getByLabelText('Filters'));
+
+    expect(await screen.findByText('With my cards')).toBeOnTheScreen();
+  });
+
   it('sends someone who has chosen none to choose them, and filters nothing', async () => {
     useSettingsStore.setState({ myCards: [] });
     useMapStore.getState().setWithMyCards(true);

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import type { MapFilters } from '@/api/keys';
 import type { MapPin } from '@/api/places';
+import { useSettingsStore } from '@/stores/settings';
 
 // Map-screen transient state (T-032). Kept out of React state so the MapView
 // subtree never re-renders on selection/sheet changes; components subscribe
@@ -12,7 +13,6 @@ type MapState = {
   withMyCards: boolean;
   /** The pin backing the open bottom sheet, or null when dismissed. */
   selected: MapPin | null;
-  setFilters: (filters: MapFilters) => void;
   toggleCuisine: (cuisine: string) => void;
   togglePrice: (price: number) => void;
   toggleCard: (card: string) => void;
@@ -32,7 +32,6 @@ export const useMapStore = create<MapState>((set) => ({
   filters: EMPTY,
   withMyCards: false,
   selected: null,
-  setFilters: (filters) => set({ filters, selected: null }),
   // Changing a filter refetches; clear the selection so the open sheet can't
   // show a place that's been filtered out of the new results.
   toggleCuisine: (cuisine) =>
@@ -70,3 +69,11 @@ export const useMapStore = create<MapState>((set) => ({
     set((s) => ({ filters: { ...EMPTY, list: s.filters.list, filter: s.filters.filter }, withMyCards: false, selected: null })),
   select: (selected) => set({ selected }),
 }));
+
+// Changing the cards changes this filter too: the open pin may no longer match, and
+// taking the last one off turns it off rather than leaving it to come back.
+useSettingsStore.subscribe(({ myCards }, previous) => {
+  if (myCards !== previous.myCards && useMapStore.getState().withMyCards) {
+    useMapStore.setState({ withMyCards: myCards.length > 0, selected: null });
+  }
+});

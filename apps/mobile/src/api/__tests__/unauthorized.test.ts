@@ -1,4 +1,5 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
+import * as SecureStore from 'expo-secure-store';
 
 import { api } from '@/api/client';
 import { queryClient } from '@/api/query-client';
@@ -85,4 +86,63 @@ it('ends a session it could not ask about at launch, once the API refuses its to
   expect(await getToken()).toBeNull();
   expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
   expect(useMapStore.getState().filters.list).toBeNull();
+});
+
+it("does not end a session because of the previous one's token", async () => {
+  await setToken('old');
+  useSessionStore.setState({ status: 'authed' });
+  mock.reset();
+  mock.onGet('/me/quotas').reply(async () => {
+    await setToken('fresh');
+    return [401, { error: { code: 'unauthenticated', message: 'no' } }];
+  });
+
+  await expect(api.get('/me/quotas')).rejects.toBeTruthy();
+
+  expect(await getToken()).toBe('fresh');
+  expect(useSessionStore.getState().status).toBe('authed');
+  await clearToken();
+});
+
+it('leaves a guest alone when the session they left answers late, even to a write', async () => {
+  await setToken('old');
+  useSessionStore.setState({ status: 'authed' });
+  mock.reset();
+  mock.onPost('/me/lists').reply(async () => {
+    await clearToken();
+    useSessionStore.setState({ user: null, status: 'guest' });
+    useSettingsStore.setState({ myCards: ['Visa'] });
+    return [401, { error: { code: 'unauthenticated', message: 'no' } }];
+  });
+
+  await expect(api.post('/me/lists', {})).rejects.toBeTruthy();
+
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+  expect(useSettingsStore.getState().myCards).toEqual(['Visa']);
+  useSettingsStore.setState({ myCards: [] });
+});
+
+it('ends a session that lost its token', async () => {
+  await clearToken();
+  useSessionStore.setState({ status: 'authed' });
+
+  await expect(api.get('/me/lists')).rejects.toBeTruthy();
+
+  expect(useSessionStore.getState().status).toBe('guest');
+  expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
+});
+
+it('forgets what the session had cached even when the Keychain fails', async () => {
+  await setToken('expired');
+  useSessionStore.setState({ status: 'authed' });
+  queryClient.setQueryData(['lists'], ['private']);
+  const failing = jest.spyOn(SecureStore, 'deleteItemAsync').mockRejectedValue(new Error('keychain'));
+
+  await expect(api.get('/me/lists')).rejects.toBeTruthy();
+  failing.mockRestore();
+
+  expect(useSessionStore.getState().status).toBe('guest');
+  expect(queryClient.getQueryData(['lists'])).toBeUndefined();
+  expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
 });

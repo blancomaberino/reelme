@@ -3,14 +3,13 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { router } from 'expo-router';
 
-import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
-import { useViewportStore } from '@/stores/viewport';
 
-import { resetClientCache } from './query-client';
-import { clearToken, getToken } from './token';
+import { clearLocalSession } from './local-session';
+import { queryClient } from './query-client';
+import { getToken } from './token';
 import { AgeRestrictedError, EmailNotVerifiedError, NetworkError, ValidationError, type FieldErrors } from './types';
 
 type ApiErrorEnvelope = {
@@ -54,10 +53,10 @@ api.interceptors.response.use(
   async (error: AxiosError<ApiErrorEnvelope>) => {
     // Scrub the bearer token from the error so it can never travel to a logger
     // or crash reporter attached later (the error object outlives this handler).
-    let sentToken = false;
+    let sent: string | null = null;
     if (error.config?.headers) {
       const headers = AxiosHeaders.from(error.config.headers);
-      sentToken = headers.has('Authorization');
+      sent = headers.get('Authorization')?.toString() ?? null;
       headers.delete('Authorization');
       error.config.headers = headers;
     }
@@ -68,36 +67,25 @@ api.interceptors.response.use(
 
     const unauthorized = status === 401 && !isAuthPath;
 
-    // Asked by what the request carried, not by who is signed in now: a cold start
-    // may hold a token it could not check yet, and a guest's request may come back
-    // after they signed in. A session that lost its token is over too.
-    const sessionEnded = sentToken || (useSessionStore.getState().status !== 'guest' && !(await getToken()));
-    if (unauthorized && !sessionEnded) {
-      // No session ended, so there is nothing to tear down. Doing something that
-      // needs an account asks for one; reading something that does must not throw
-      // a guest out of the screen they were looking at.
-      if ((error.config?.method ?? 'get').toLowerCase() !== 'get') {
+    if (unauthorized) {
+      // Only the token held now can end the session held now. The answer may come
+      // back late, after they signed out or in again, and says nothing about that.
+      // With no token held, somebody still signed in has lost theirs.
+      const token = await getToken();
+      const { status: session } = useSessionStore.getState();
+      const sessionEnded = token ? sent === `Bearer ${token}` : session !== 'guest';
+
+      if (sessionEnded) {
+        await clearLocalSession(queryClient);
+        // During bootstrap the root-layout gate + index own navigation; redirecting
+        // here would race them (login vs welcome). Only redirect a live session.
+        if (session !== 'loading') {
+          router.replace('/(auth)/login');
+        }
+      } else if (!sent && (error.config?.method ?? 'get').toLowerCase() !== 'get') {
+        // Doing something that needs an account asks for one; reading something that
+        // does must not throw a guest out of the screen they were looking at.
         router.push('/(auth)/login');
-      }
-    } else if (unauthorized) {
-      // Capture before clear() flips the status to 'guest'.
-      const bootstrapping = useSessionStore.getState().status === 'loading';
-      await clearToken();
-      useSessionStore.getState().clear();
-      // A list of that account must not stay as the guest map's scope.
-      useMapStore.getState().clearFilters();
-      // Nor their banks and last map position, as when they sign out. Each on its
-      // own: storage that fails must not keep the cache below from being wiped.
-      await useSettingsStore.getState().clearMyCards().catch(() => undefined);
-      await useViewportStore.getState().clear().catch(() => undefined);
-      // The cache holds this account's private collection (T-103) — a revoked
-      // session must not leave it in memory for the next user to see, nor on
-      // disk for the next launch to rehydrate.
-      await resetClientCache();
-      // During bootstrap the root-layout gate + index own navigation; redirecting
-      // here would race them (login vs welcome). Only redirect a live session.
-      if (!bootstrapping) {
-        router.replace('/(auth)/login');
       }
     }
 

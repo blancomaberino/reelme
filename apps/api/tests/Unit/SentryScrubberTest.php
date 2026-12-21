@@ -369,3 +369,10 @@ it('keeps the request BODY out of Sentry entirely, where a float coordinate live
 
     expect($config['max_request_body_size'])->toBe('none');
 });
+
+it('redacts which banks somebody uses, however the list is spelled', function (string $key) {
+    $event = scrubbed(['query_string' => "zoom=15&{$key}=Santander&{$key}=Visa&postcards[]=kept"]);
+
+    expect($event->getRequest()['query_string'])
+        ->toBe("zoom=15&{$key}=[redacted]&{$key}=[redacted]&postcards[]=kept");
+})->with(['card', 'cards[]', 'cards%5B%5D', 'cards[0]', 'cards%5B0%5D']);

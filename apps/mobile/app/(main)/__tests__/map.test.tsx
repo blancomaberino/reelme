@@ -186,6 +186,28 @@ it('drops the personal scope while a saved list is the active view', () => {
   expect(mockFiltersSeen.current?.list?.id).toBe('7');
 });
 
+it('asks for the cards chosen today, and closes a pin they may have left out', () => {
+  useSettingsStore.setState({ myCards: ['Santander'] });
+  useMapStore.getState().setWithMyCards(true);
+  render(<MapScreen />);
+  expect(mockFiltersSeen.current?.cards).toEqual(['Santander']);
+
+  act(() => {
+    useMapStore.getState().select(pin('1'));
+    useSettingsStore.getState().toggleMyCard('Visa');
+  });
+  expect(mockFiltersSeen.current?.cards).toEqual(['Santander', 'Visa']);
+  expect(useMapStore.getState().selected).toBeNull();
+
+  act(() => {
+    useSettingsStore.getState().toggleMyCard('Visa');
+    useSettingsStore.getState().toggleMyCard('Santander');
+  });
+  expect(mockFiltersSeen.current?.cards).toBeUndefined();
+  // Off, not waiting for the next card to be chosen.
+  expect(useMapStore.getState().withMyCards).toBe(false);
+});
+
 it('renders a marker per pin', () => {
   render(<MapScreen />);
   expect(screen.getByLabelText('Place 1')).toBeOnTheScreen();

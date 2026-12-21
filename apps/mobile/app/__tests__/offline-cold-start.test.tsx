@@ -124,3 +124,15 @@ it('still ends the session when the API rejects the token', async () => {
   expect(queryClient.getQueryData(['me'])).toBeUndefined();
   expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
 });
+
+it('leaves nothing of the account for the next one when the API fails and the session is dropped', async () => {
+  await setToken('tok_1');
+  seedPersistedMe();
+  mock.onGet('/me').reply(500);
+
+  render(<RootLayout />);
+
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
+  await waitFor(() => expect(mockAsyncStorage.store.has(CACHE_KEY)).toBe(false));
+  expect(queryClient.getQueryData(['me'])).toBeUndefined();
+});

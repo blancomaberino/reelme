@@ -211,3 +211,14 @@ it('refuses a list of cards it cannot read', function (string $url) {
     $this->getJson("{$url}cards=visa")->assertStatus(422)->assertJsonPath('error.details.cards.0', fn ($m) => is_string($m));
     $this->getJson($url.http_build_query(['cards' => array_fill(0, 51, 'visa')]))->assertStatus(422);
 })->with(['/api/v1/places?', '/api/v1/map/places?bbox=-0.20,51.45,-0.05,51.55&zoom=16&']);
+
+it('does not list a card the filter would refuse', function () {
+    placeWithDiscounts([
+        ['issuer' => str_repeat('b', 65), 'terms' => '20% off', 'percent' => 20],
+        ['issuer' => str_repeat('c', 64), 'terms' => '20% off', 'percent' => 20],
+    ], 51.5117, -0.1300, 'Long Bar');
+
+    expect(array_column($this->getJson('/api/v1/places/payment-cards')->assertOk()->json('data'), 'card'))
+        ->toBe([str_repeat('c', 64)]);
+    $this->getJson('/api/v1/places?cards[]='.str_repeat('c', 64))->assertOk()->assertJsonPath('data.0.name', 'Long Bar');
+});

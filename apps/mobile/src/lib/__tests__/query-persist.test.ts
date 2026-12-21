@@ -50,6 +50,7 @@ describe('isPersistableKey', () => {
     ['payment cards', queryKeys.paymentCards()],
     ['share status', queryKeys.share('42')],
     ['the public map', queryKeys.mapPlaces('bbox', 12, publicScope)],
+    ['my map, by my banks', queryKeys.mapPlaces('bbox', 12, { ...mine, cards: ['Itaú'] })],
     ['the idle map placeholder', ['places', 'map', 'idle']],
     // T-158. The one that got through: it sits under the `places` head, is not
     // a slug, and carries the viewer's ~11 m coordinate as a key segment — so

@@ -56,6 +56,12 @@ export function initCrashReporting(): void {
       // from a mobile client costs battery and quota for data nothing here
       // reads yet.
       tracesSampleRate: 0,
+      // The SDK notes every request with its whole URL, and ours say where somebody
+      // is and which banks they use.
+      beforeBreadcrumb: (crumb: { data?: Record<string, unknown> }) =>
+        typeof crumb.data?.url === 'string'
+          ? { ...crumb, data: { ...crumb.data, url: crumb.data.url.split('?')[0] } }
+          : crumb,
       /*
        * Release tagging (T-052). Without it every regression reads as "always
        * been broken", and "did the last update cause this" — the first question

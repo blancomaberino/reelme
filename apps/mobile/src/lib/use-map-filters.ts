@@ -6,7 +6,7 @@ import { useSettingsStore } from '@/stores/settings';
 
 /**
  * The map's filters with "with my cards" turned into the cards chosen today, so
- * changing them in "Mis tarjetas" changes the map, and having none turns it off.
+ * changing them in "Mis tarjetas" changes the map.
  */
 export function useMapFilters(): MapFilters {
   const filters = useMapStore((s) => s.filters);

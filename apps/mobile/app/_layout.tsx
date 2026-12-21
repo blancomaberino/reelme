@@ -11,9 +11,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { fetchMe } from '@/api/hooks/useMe';
 import { queryKeys } from '@/api/keys';
+import { clearLocalSession } from '@/api/local-session';
 import { queryClient } from '@/api/query-client';
 import { extractUrl } from '@/api/shares';
-import { clearToken, getToken } from '@/api/token';
+import { getToken } from '@/api/token';
 import { type Me, NetworkError } from '@/api/types';
 import { ConnectionBanner } from '@/components/connection-banner';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -207,8 +208,9 @@ function AuthBootstrap() {
           }
         } else {
           // A genuine rejection (401 — the interceptor has already cleared the
-          // token — or a malformed response) ends the session.
-          await clearToken();
+          // session — or a malformed response) ends it, and what it had restored
+          // must not wait here for whoever signs in next.
+          await clearLocalSession(queryClient);
         }
         if (active) clear();
       }

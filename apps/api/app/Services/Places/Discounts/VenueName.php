@@ -93,12 +93,15 @@ final readonly class VenueName
     }
 
     /**
-     * This one, in this city, is in every neighbourhood the other names. Without a
-     * point that is all there is to tell "Rex La Barra" from the Rex of another town.
+     * This one is in every neighbourhood the other names. Without a point that is
+     * all there is to tell "Rex La Barra" from the Rex of another town. The city says
+     * it only for a name that does not: "Rex La Barra" is not in Punta del Este.
      */
     public function isInAreasOf(self $other, ?string $city): bool
     {
-        return array_diff($other->areas, $this->areas, self::of((string) $city)->areas) === [];
+        $areas = $this->areas !== [] ? $this->areas : self::of((string) $city)->areas;
+
+        return array_diff($other->areas, $areas) === [];
     }
 
     /** Both say what they are and they disagree: "Alison Café" and "Alison Pizza". */

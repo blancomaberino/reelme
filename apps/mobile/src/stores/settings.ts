@@ -24,8 +24,10 @@ type SettingsState = {
   locale: Locale;
   currency: Currency;
   /**
-   * The cards this person pays with, as the labels the API lists. On the device
-   * only: which banks somebody uses is theirs, and nothing here needs an account.
+   * The cards this person pays with, as the labels the API lists. Stored on the
+   * device only: which banks somebody uses is theirs, and nothing here needs an
+   * account. "With my cards" sends them as a filter, so they stay out of the crash
+   * reports and the persisted query cache.
    */
   myCards: string[];
   /** Persist + apply a new locale (subscribers re-render via the store). */

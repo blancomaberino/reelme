@@ -57,7 +57,7 @@ export function MapFilterSheet({ visible, onClose }: { visible: boolean; onClose
         ))}
       </FilterGroup>
 
-      {orderedCards.length > 0 ? (
+      {orderedCards.length > 0 || myCards.length > 0 ? (
         <FilterGroup label={t('filters.cards')}>
           <MyCardsPill selected={!!filters.cards} onChange={setWithMyCards} onLeave={onClose} />
           {orderedCards.map((card) => (

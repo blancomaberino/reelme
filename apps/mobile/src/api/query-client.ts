@@ -1,7 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
 
-import { clearPersistedQueryCache } from '@/lib/query-persist';
-
 /**
  * The app's one QueryClient.
  *
@@ -31,21 +29,3 @@ export const queryClient = new QueryClient({
     },
   },
 });
-
-/**
- * End-of-session teardown: drop the cached data in memory AND on disk.
- *
- * Both halves, in this order, or neither works. Clearing only the disk copy
- * leaves the previous account's places in the live cache, and the persister —
- * which is subscribed to that cache — writes them straight back on the next
- * change. Clearing only memory leaves them readable on disk after sign-out.
- *
- * `useLogout` does the same pair inline against its *context* client (the
- * idiomatic form inside a hook) — it is not a duplicate to be unified away.
- * This entry point exists for callers with no React context, i.e. the axios
- * 401 interceptor.
- */
-export async function resetClientCache(): Promise<void> {
-  queryClient.clear();
-  await clearPersistedQueryCache();
-}

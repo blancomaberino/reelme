@@ -168,7 +168,9 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
 
         return DB::query()
             ->fromSub($mentioned->unionAll($imported), 't')
-            ->whereRaw("card IS NOT NULL AND card <> ''")
+            // A video's label has no limit; the filter refuses one over 64, and with it
+            // every other card it was sent with.
+            ->whereRaw("card IS NOT NULL AND card <> '' AND char_length(card) <= 64")
             // Any case is one card, as it is for the filter; the imported list's
             // spelling is the one shown.
             ->groupByRaw('lower(card)')

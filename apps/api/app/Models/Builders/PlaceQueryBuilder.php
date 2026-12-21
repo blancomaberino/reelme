@@ -156,13 +156,6 @@ class PlaceQueryBuilder extends Builder
     }
 
     /**
-     * Places offering a payment discount for the given card/bank/wallet (T-079).
-     * Matches a place_source snapshot whose `discounts[]` carries the token as its
-     * resolved issuer, scheme, or `@handle` — the SAME label
-     * `PlaceAggregations::discountCard()` computes for display, so the map/index
-     * filter and the shown chips agree. Case-insensitive; a blank token is a no-op.
-     */
-    /**
      * Select `has_active_offer` — whether the place has something redeemable
      * RIGHT NOW (T-042 badge, T-047 filter).
      *
@@ -386,6 +379,10 @@ class PlaceQueryBuilder extends Builder
             ->notSoldOut();
     }
 
+    /**
+     * Places with a discount for this card, bank or wallet (T-079), by the same
+     * label they are shown with. Case-insensitive; blank is a no-op.
+     */
     public function withPaymentCard(string $card): self
     {
         return $this->withAnyPaymentCard([$card]);
