@@ -148,9 +148,8 @@ it('sends frames as base64 image blocks in order, a cached system prompt, adapti
             'content' => [
                 ['type' => 'text', 'text' => 'frame 0 @ 00:00'],
                 ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => 'QUJD']],
-                // the last block carries the second breakpoint, so a repair
-                // re-send reads the frames from cache
-                ['type' => 'text', 'text' => 'CAPTION: hoy en @labarra', 'cache_control' => ['type' => 'ephemeral']],
+                // no breakpoint on the frames: every video would pay the write
+                ['type' => 'text', 'text' => 'CAPTION: hoy en @labarra'],
             ],
         ]])
         // Current models reject sampling parameters, and the extraction schema is
@@ -169,6 +168,14 @@ it('opts into the server-side refusal fallback, and can be turned off', function
     config()->set('ai.anthropic.refusal_fallback', false);
     $history = [];
     claude([claudeMessage()], $history)->generate(claudeRequest());
+
+    expect(sentBody($history))->not->toHaveKey('fallbacks')
+        ->and($history[0]['request']->getHeaderLine('anthropic-beta'))->not->toContain('server-side-fallback');
+});
+
+it('leaves the refusal fallback out for Haiku, which has none (excluded case)', function () {
+    $history = [];
+    claude([claudeMessage(['model' => 'claude-haiku-5-5'])], $history)->generate(claudeRequest(), 'claude-haiku-5-5');
 
     expect(sentBody($history))->not->toHaveKey('fallbacks')
         ->and($history[0]['request']->getHeaderLine('anthropic-beta'))->not->toContain('server-side-fallback');
@@ -200,8 +207,8 @@ it('returns only the text blocks, the served model, all input tokens and the pri
         'cache_read_input_tokens' => 4_000,
     ])])->generate(claudeRequest());
 
-    // Opus 5.5: $4 in / $20 out per Mtok; cache write 1.25×, cache read 0.1×.
-    $expected = (10_000 * 4 + 1_000 * 4 * 1.25 + 4_000 * 4 * 0.1 + 2_000 * 20) / 1_000_000;
+    // Opus 5.5: $4 in / $20 out per Mtok; cache write 1.25×, cache read 0.05×.
+    $expected = (10_000 * 4 + 1_000 * 4 * 1.25 + 4_000 * 4 * 0.05 + 2_000 * 20) / 1_000_000;
 
     expect($result->rawText)->toBe('{"places":[]}')
         ->and($result->model)->toBe('claude-opus-5-5')
@@ -263,6 +270,19 @@ it('prices each billed hop of a refusal fallback at its own model', function () 
 
     // $4 (Opus hop) + $2 (Sonnet hop), not 2M tokens at either single rate
     expect($result->costUsd)->toBe(6.0);
+});
+
+it('prices a hop served by an uncurated fallback model at the requested rate, never at zero', function () {
+    $result = claude([claudeMessage(['model' => 'claude-opus-4-8'], [
+        'input_tokens' => 2_000_000,
+        'output_tokens' => 0,
+        'iterations' => [
+            ['type' => 'message', 'model' => 'claude-opus-5-5', 'input_tokens' => 1_000_000, 'output_tokens' => 0, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 0],
+            ['type' => 'fallback_message', 'model' => 'claude-opus-4-8', 'input_tokens' => 1_000_000, 'output_tokens' => 0, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 0],
+        ],
+    ])])->generate(claudeRequest());
+
+    expect($result->costUsd)->toBe(8.0); // $4 + $4: a free hop would dodge the daily budget
 });
 
 it('carries the billed cost on a failure that happened after billing', function () {

@@ -1,4 +1,4 @@
-import type { InfluencerClaim, InfluencerProfile } from '@reelmap/contracts';
+import type { AnalysisModel, InfluencerClaim, InfluencerProfile } from '@reelmap/contracts';
 
 /**
  * Influencer profile + claim shapes (T-039), derived from the JSON Schemas in
@@ -15,10 +15,5 @@ export type InfluencerResponse = {
   meta: { viewer: InfluencerViewer };
 };
 
-/** One selectable analysis model (GET /analysis/models). */
-export type AnalysisModel = {
-  id: string;
-  label: string;
-  provider: string;
-  available: boolean;
-};
+/** One selectable analysis model (GET /analysis/models), from the same contracts. */
+export type { AnalysisModel };

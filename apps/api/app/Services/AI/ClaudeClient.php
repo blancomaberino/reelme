@@ -25,22 +25,20 @@ use App\Services\AI\Exceptions\GenerationFailed;
  *
  * - Keyframes go as base64 image blocks, each after its `frame i @ mm:ss` label.
  * - The system prompt is a cached block: it is byte-identical across shares, so
- *   every run after the first pays the cache-read rate for it.
+ *   every run after the first pays the cache-read rate for it. The frames are
+ *   not cached: only a repair would read them back, and writing them costs
+ *   every video 25% more input than it saves unless over ~28% need a repair.
  * - Adaptive thinking at the configured effort; no `temperature` (current
  *   models reject sampling parameters).
  * - No `output_config.format`: the extraction schema has more nullable fields
  *   than structured outputs compile (16 union-typed parameters), so the schema
  *   travels in the prompt and the caller's validator + repair loop enforce it.
  * - The API reports tokens, not dollars: cost is priced from the curated list,
- *   cache writes at 1.25× and cache reads at 0.1× the input price.
+ *   cache writes and reads included (CuratedModels::cost()).
  */
 class ClaudeClient implements AnalysisEngine
 {
     private const REFUSAL_FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-
-    private const CACHE_WRITE_MULTIPLIER = 1.25;
-
-    private const CACHE_READ_MULTIPLIER = 0.1;
 
     /** Stop reasons that mean the model finished its answer. */
     private const FINISHED = ['end_turn', 'stop_sequence'];
@@ -69,6 +67,7 @@ class ClaudeClient implements AnalysisEngine
             throw new EngineUnavailable('Anthropic API key is not configured.');
         }
 
+        $fallback = $this->refusalFallback($model);
         $started = hrtime(true);
 
         try {
@@ -76,7 +75,7 @@ class ClaudeClient implements AnalysisEngine
                 maxTokens: $request->maxTokens ?? (int) config('ai.anthropic.max_tokens', 10000),
                 messages: [['role' => 'user', 'content' => $this->userContent($request)]],
                 model: $model,
-                fallbacks: $this->refusalFallback() ? 'default' : null,
+                fallbacks: $fallback ? 'default' : null,
                 outputConfig: ['effort' => $request->effort ?? (string) config('ai.anthropic.effort', 'high')],
                 system: [[
                     'type' => 'text',
@@ -84,7 +83,7 @@ class ClaudeClient implements AnalysisEngine
                     'cacheControl' => ['type' => 'ephemeral'],
                 ]],
                 thinking: ['type' => 'adaptive'],
-                betas: $this->refusalFallback() ? [self::REFUSAL_FALLBACK_BETA] : null,
+                betas: $fallback ? [self::REFUSAL_FALLBACK_BETA] : null,
                 workspaceID: $this->workspaceId(),
             );
         } catch (AuthenticationException|PermissionDeniedException $e) {
@@ -100,12 +99,10 @@ class ClaudeClient implements AnalysisEngine
         $usage = $message->usage;
         $servedModel = $message->model !== '' ? $message->model : $model;
         $inputTokens = $usage->inputTokens + (int) $usage->cacheCreationInputTokens + (int) $usage->cacheReadInputTokens;
-        $cost = $this->cost($this->curated->has($servedModel) ? $servedModel : $model, $usage);
-
-        $this->assertUsable($message, $cost, $inputTokens, $usage->outputTokens);
+        $cost = $this->cost($model, $servedModel, $usage);
 
         return new GenerationResult(
-            rawText: $this->text($message),
+            rawText: $this->usableText($message, $cost, $inputTokens, $usage->outputTokens),
             model: $servedModel,
             inputTokens: $inputTokens,
             outputTokens: $usage->outputTokens,
@@ -120,7 +117,7 @@ class ClaudeClient implements AnalysisEngine
      * a paused turn would reach the validator as broken JSON. These calls were
      * billed, so the failure carries their cost for the router to book.
      */
-    private function assertUsable(BetaMessage $message, float $cost, int $inputTokens, int $outputTokens): void
+    private function usableText(BetaMessage $message, float $cost, int $inputTokens, int $outputTokens): string
     {
         $fail = fn (string $why) => new GenerationFailed($why, $cost, $inputTokens, $outputTokens);
 
@@ -134,9 +131,12 @@ class ClaudeClient implements AnalysisEngine
             throw $fail("Anthropic stopped before finishing the answer ({$message->stopReason}).");
         }
 
-        if ($this->text($message) === '') {
+        $text = $this->text($message);
+        if ($text === '') {
             throw $fail('Anthropic returned no text.');
         }
+
+        return $text;
     }
 
     /**
@@ -163,7 +163,6 @@ class ClaudeClient implements AnalysisEngine
     /**
      * Claude content blocks: a text block per text part, a base64 image block
      * per keyframe, in the request's order (labels stay next to their frame).
-     * Two cache breakpoints in all (system + last user block), under the API's four.
      *
      * @return list<array<string, mixed>>
      */
@@ -172,13 +171,6 @@ class ClaudeClient implements AnalysisEngine
         $blocks = [];
         foreach ($request->userParts as $part) {
             $blocks[] = $part->isImage() ? $this->imageBlock($part) : ['type' => 'text', 'text' => (string) $part->text];
-        }
-
-        // A repair re-send repeats every frame and appends one text part: a
-        // breakpoint on the last block lets that re-send read the frames from
-        // cache (0.1x) instead of paying for them again.
-        if ($blocks !== []) {
-            $blocks[array_key_last($blocks)]['cacheControl'] = ['type' => 'ephemeral'];
         }
 
         return $blocks;
@@ -202,9 +194,11 @@ class ClaudeClient implements AnalysisEngine
     /**
      * USD for the call, from the curated per-Mtok prices. With a server-side
      * fallback, `usage.iterations` lists every billed hop with the model that
-     * served it — each hop is priced at its own model. Unknown model → 0.
+     * served it — each hop is priced at its own model. The API may pick a fallback
+     * outside the curated list: that hop is priced at the requested model, never
+     * at 0, or its spend would miss the daily budget.
      */
-    private function cost(string $model, BetaUsage $usage): float
+    private function cost(string $requested, string $served, BetaUsage $usage): float
     {
         $hops = array_filter(
             $usage->iterations ?? [],
@@ -212,37 +206,32 @@ class ClaudeClient implements AnalysisEngine
         );
 
         if ($hops === []) {
-            $usd = $this->price($model, $usage->inputTokens, (int) $usage->cacheCreationInputTokens, (int) $usage->cacheReadInputTokens, $usage->outputTokens);
+            $usd = $this->curated->cost($this->pricedAs($served, $requested), $usage->inputTokens, $usage->outputTokens, (int) $usage->cacheCreationInputTokens, (int) $usage->cacheReadInputTokens);
         } else {
             $usd = 0.0;
             foreach ($hops as $hop) {
-                $usd += $this->price($hop->model ?? $model, $hop->inputTokens, $hop->cacheCreationInputTokens, $hop->cacheReadInputTokens, $hop->outputTokens);
+                $usd += $this->curated->cost($this->pricedAs($hop->model, $requested), $hop->inputTokens, $hop->outputTokens, $hop->cacheCreationInputTokens, $hop->cacheReadInputTokens);
             }
         }
 
-        return round($usd / 1_000_000, 6);
+        return round($usd, 6);
     }
 
-    /** Micro-dollars for one hop (tokens × per-Mtok price). */
-    private function price(string $model, int $input, int $cacheWrite, int $cacheRead, int $output): float
+    /** The model a hop is priced at: the one that served it if curated, else the requested one. */
+    private function pricedAs(?string $served, string $requested): string
     {
-        $entry = $this->curated->find($model);
-        if ($entry === null) {
-            return 0.0;
-        }
-
-        $in = (float) ($entry['price_prompt_per_mtok'] ?? 0);
-        $out = (float) ($entry['price_completion_per_mtok'] ?? 0);
-
-        return $input * $in
-            + $cacheWrite * $in * self::CACHE_WRITE_MULTIPLIER
-            + $cacheRead * $in * self::CACHE_READ_MULTIPLIER
-            + $output * $out;
+        return $served !== null && $this->curated->has($served) ? $served : $requested;
     }
 
-    private function refusalFallback(): bool
+    /**
+     * Opt into the server-side refusal fallback only for a model that has one
+     * (curated `refusal_fallback`; Haiku 5.5 has none). An uncurated id is left
+     * out rather than risk a rejected request.
+     */
+    private function refusalFallback(string $model): bool
     {
-        return (bool) config('ai.anthropic.refusal_fallback', true);
+        return (bool) config('ai.anthropic.refusal_fallback', true)
+            && (bool) ($this->curated->find($model)['refusal_fallback'] ?? false);
     }
 
     private function apiKey(): string

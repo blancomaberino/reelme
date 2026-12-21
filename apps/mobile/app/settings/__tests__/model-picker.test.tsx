@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import SettingsScreen from '../index';
 import { api } from '@/api/client';
+import type { AnalysisModel } from '@/api/influencers';
 import type { Me } from '@/api/types';
 import { useSessionStore } from '@/stores/session';
 import { makeMe } from '@/test/me-fixture';
@@ -14,18 +15,41 @@ import { makeMe } from '@/test/me-fixture';
  *
  * Unlike language and currency — which are device state in a zustand store —
  * this is *account* state on the server, so it is authed-only and a tap is a
- * network write. The interesting rules are which models are offered and which
- * are selectable.
+ * network write.
+ *
+ * MODELS is typed from `@reelmap/contracts`, and ModelCatalogApiTest validates
+ * the live response against the same schema. An earlier version of this file
+ * invented its own payload (`label`, `provider`, `available`) and stayed green
+ * while every real row was unlabeled and disabled.
  */
 
 let mock: AxiosMockAdapter;
 let qc: QueryClient;
 
-const MODELS = [
-  { id: 'auto', label: 'Auto', provider: 'reelmap', available: true },
-  { id: 'llava:13b', label: 'LLaVA 13B', provider: 'ollama', available: true },
-  { id: 'gpt-4o-mini', label: 'GPT-4o mini', provider: 'openrouter', available: false },
+const MODELS: AnalysisModel[] = [
+  { id: 'auto', display_name: 'Auto (recommended)', engine: 'auto', cost_class: 'cheap', default: true },
+  { id: 'qwen2.5-vl:7b', display_name: 'qwen2.5-vl:7b', engine: 'local', cost_class: 'free', default: false },
+  {
+    id: 'claude-opus-5-5',
+    display_name: 'Claude Opus 5.5',
+    engine: 'anthropic',
+    cost_class: 'premium',
+    price_prompt_per_mtok: 4,
+    price_completion_per_mtok: 20,
+    default: false,
+  },
+  {
+    id: 'claude-sonnet-5-5',
+    display_name: 'Claude Sonnet 5.5',
+    engine: 'anthropic',
+    cost_class: 'standard',
+    price_prompt_per_mtok: 2,
+    price_completion_per_mtok: 10,
+    default: false,
+  },
 ];
+
+const row = (id: string) => screen.findByTestId(`settings-model-${id}`);
 
 function me(over: Partial<Me> = {}): Me {
   return makeMe({ name: 'Ada', username: 'ada', email: 'ada@example.com', ...over });
@@ -47,12 +71,32 @@ afterEach(() => {
   qc.clear();
 });
 
-it('lists the catalog with each model’s provider', async () => {
+it('names every model, says where it runs and what it costs', async () => {
   render(<SettingsScreen />, { wrapper: Providers });
 
-  expect(await screen.findByText('Auto')).toBeTruthy();
-  expect(screen.getByText('LLaVA 13B')).toBeTruthy();
-  expect(screen.getByText('ollama')).toBeTruthy();
+  // The whole label at once: a row that lost any part of it reads as broken.
+  expect((await row('auto')).props.accessibilityLabel).toBe(
+    'Automatic, Starts with the cheapest and moves up only if needed, Low cost',
+  );
+  expect((await row('qwen2.5-vl:7b')).props.accessibilityLabel).toBe(
+    'qwen2.5-vl:7b, Runs on Reelmap’s own server, Free',
+  );
+  expect((await row('claude-sonnet-5-5')).props.accessibilityLabel).toBe('Claude Sonnet 5.5, Anthropic, Medium cost');
+  expect((await row('claude-opus-5-5')).props.accessibilityLabel).toBe('Claude Opus 5.5, Anthropic, High cost');
+
+  // …and on screen, not only for a screen reader.
+  expect(screen.getByText('Claude Opus 5.5')).toBeTruthy();
+  expect(screen.getByText('High cost')).toBeTruthy();
+});
+
+it('offers every listed model as selectable', async () => {
+  render(<SettingsScreen />, { wrapper: Providers });
+  await row('auto');
+
+  for (const m of MODELS) {
+    expect((await row(m.id)).props.accessibilityState).toMatchObject({ disabled: false });
+  }
+  expect(screen.queryByText('Unavailable right now')).toBeNull();
 });
 
 it('defaults the selection to auto when nothing is stored', async () => {
@@ -60,46 +104,57 @@ it('defaults the selection to auto when nothing is stored', async () => {
 
   // `preferred_analysis_model: null` means auto — the picker must show that as
   // a positive choice, not as "nothing selected".
-  const auto = await screen.findByLabelText('Auto');
-  expect(auto.props.accessibilityState).toMatchObject({ selected: true });
+  expect((await row('auto')).props.accessibilityState).toMatchObject({ selected: true });
+  expect((await row('claude-opus-5-5')).props.accessibilityState).toMatchObject({ selected: false });
 });
 
 it('marks the stored model as selected', async () => {
+  useSessionStore.setState({ user: me({ preferred_analysis_model: 'claude-sonnet-5-5' }), status: 'authed' });
+
+  render(<SettingsScreen />, { wrapper: Providers });
+
+  expect((await row('claude-sonnet-5-5')).props.accessibilityState).toMatchObject({ selected: true });
+  expect((await row('auto')).props.accessibilityState).toMatchObject({ selected: false });
+  expect(screen.queryByTestId('settings-model-missing')).toBeNull();
+});
+
+it('keeps a stored model that left the catalog on screen, unselectable', async () => {
   useSessionStore.setState({ user: me({ preferred_analysis_model: 'llava:13b' }), status: 'authed' });
 
   render(<SettingsScreen />, { wrapper: Providers });
 
-  expect((await screen.findByLabelText('LLaVA 13B')).props.accessibilityState).toMatchObject({ selected: true });
-  expect(screen.getByLabelText('Auto').props.accessibilityState).toMatchObject({ selected: false });
-});
+  const missing = await screen.findByTestId('settings-model-missing');
+  expect(missing.props.accessibilityLabel).toBe('llava:13b, Unavailable right now');
+  expect(missing.props.accessibilityState).toMatchObject({ selected: true, disabled: true });
 
-/**
- * An unavailable model is SHOWN but not selectable. Hiding it would make a
- * model the user picked yesterday silently vanish today, with no explanation
- * for why their analyses moved.
- */
-it('shows an unavailable model, greyed and unselectable', async () => {
-  render(<SettingsScreen />, { wrapper: Providers });
-
-  const unavailable = await screen.findByLabelText('GPT-4o mini');
-  expect(unavailable.props.accessibilityState).toMatchObject({ disabled: true });
-  expect(screen.getByText('Unavailable right now')).toBeTruthy();
-
-  fireEvent.press(unavailable);
+  fireEvent.press(missing);
   expect(mock.history.put).toHaveLength(0);
 });
 
-it('persists a pick and updates the session so the checkmark moves', async () => {
-  mock.onPut('/me/analysis-preference').reply(200, { data: { user: me({ preferred_analysis_model: 'llava:13b' }) } });
+it('says the catalog failed to load, and does not call the stored model unavailable', async () => {
+  useSessionStore.setState({ user: me({ preferred_analysis_model: 'claude-sonnet-5-5' }), status: 'authed' });
+  mock.onGet('/analysis/models').reply(500);
 
   render(<SettingsScreen />, { wrapper: Providers });
-  fireEvent.press(await screen.findByLabelText('LLaVA 13B'));
+
+  expect(await screen.findByText('Something went wrong. Please try again.')).toBeTruthy();
+  expect(screen.queryByTestId('settings-model-missing')).toBeNull();
+});
+
+it('persists a pick and updates the session so the checkmark moves', async () => {
+  mock
+    .onPut('/me/analysis-preference')
+    .reply(200, { data: { user: me({ preferred_analysis_model: 'claude-sonnet-5-5' }) } });
+
+  render(<SettingsScreen />, { wrapper: Providers });
+  fireEvent.press(await row('claude-sonnet-5-5'));
 
   await waitFor(() => expect(mock.history.put).toHaveLength(1));
-  expect(JSON.parse(mock.history.put[0].data)).toEqual({ model: 'llava:13b' });
-  await waitFor(() =>
-    expect(useSessionStore.getState().user?.preferred_analysis_model).toBe('llava:13b'),
+  expect(JSON.parse(mock.history.put[0].data)).toEqual({ model: 'claude-sonnet-5-5' });
+  await waitFor(async () =>
+    expect((await row('claude-sonnet-5-5')).props.accessibilityState).toMatchObject({ selected: true }),
   );
+  expect((await row('auto')).props.accessibilityState).toMatchObject({ selected: false });
 });
 
 it('is hidden from a guest, and does not fetch the catalog', async () => {

@@ -557,7 +557,14 @@ export const es: Record<MessageKey, string> = {
   'influencer.claim.backToProfile': 'Volver al perfil',
 
   'settings.model': 'Modelo de análisis',
-  'settings.modelHint': 'Qué IA lee tus posts compartidos. Automático elige el mejor disponible.',
+  'settings.modelHint': 'Qué IA lee tus posts compartidos.',
+  'settings.modelAuto': 'Automático',
+  'settings.modelAutoHint': 'Empieza por el más económico y solo sube si hace falta',
+  'settings.modelLocal': 'Corre en el servidor de Reelmap',
+  'settings.modelCost.free': 'Gratis',
+  'settings.modelCost.cheap': 'Costo bajo',
+  'settings.modelCost.standard': 'Costo medio',
+  'settings.modelCost.premium': 'Costo alto',
   'settings.modelUnavailable': 'No disponible ahora',
 
   'notifications.title': 'Notificaciones',

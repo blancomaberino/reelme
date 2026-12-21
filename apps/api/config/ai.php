@@ -22,8 +22,8 @@ return [
     | Local engine — Ollama
     |--------------------------------------------------------------------------
     |
-    | The pipeline is local-first (ADR-005): every extraction attempts Ollama
-    | before falling back to a hosted model. `url` is reachable from the queue
+    | One step of the `auto` chain (see `anthropic.chain`), or the first one when
+    | `local_first` is on (ADR-005). `url` is reachable from the queue
     | workers — inside Sail that is host.docker.internal, not localhost.
     */
 
@@ -55,9 +55,9 @@ return [
     |
     | `remote_driver` picks the hosted engine behind the AnalysisEngine seam:
     | `anthropic` (Claude, the default) or `openrouter` (the T-020 engine, kept
-    | so a rollback is an env change). `local_first` restores ADR-005's order
-    | (Ollama, then the hosted engine); off by default, so `auto` runs Claude
-    | first and only falls back to Ollama when Claude cannot serve the share.
+    | so a rollback is an env change). `auto` walks the driver's `chain`
+    | (Claude: Haiku → Sonnet → local Ollama → Opus, cheapest first).
+    | `local_first` restores ADR-005's order: Ollama, then the default model.
     |
     | Switching `remote_driver` changes who receives users' frames, transcript
     | and caption: the privacy policy names the active processor, so update
@@ -87,7 +87,12 @@ return [
         'workspace_id' => env('ANTHROPIC_WORKSPACE_ID'),
         // Env-only (never user input): the API key is sent to this host.
         'base_url' => env('ANTHROPIC_BASE_URL'),
-        'default_model' => env('ANTHROPIC_DEFAULT_MODEL', 'claude-opus-5-5'),
+        // Used for a remote run nothing else names (local_first's second step).
+        'default_model' => env('ANTHROPIC_DEFAULT_MODEL', 'claude-haiku-5-5'),
+        // `auto` routing, cheapest first: a step is tried only when the one
+        // before it failed or was unsure (min_confidence); `local` is Ollama.
+        // Comma-separated in env, e.g. "claude-haiku-5-5,local".
+        'chain' => env('AI_ENGINE_CHAIN', 'claude-haiku-5-5,claude-sonnet-5-5,local,claude-opus-5-5'),
         'effort' => env('ANTHROPIC_EFFORT', 'high'),
         // Room for adaptive thinking plus the JSON answer (thinking counts here).
         // Also the cost ceiling of one call: 10k output tokens on Opus 5.5 is $0.20.
@@ -103,22 +108,28 @@ return [
         'curated_models' => [
             [
                 'id' => 'claude-opus-5-5',
+                'refusal_fallback' => true,
                 'display_name' => 'Claude Opus 5.5',
                 'supports_json_schema' => false,
                 'price_prompt_per_mtok' => 4.00,
+                'cache_read_multiplier' => 0.05, // of the prompt price; 0.1 when unset
                 'price_completion_per_mtok' => 20.00,
                 'cost_class' => 'premium',
             ],
             [
                 'id' => 'claude-sonnet-5-5',
+                'refusal_fallback' => true,
                 'display_name' => 'Claude Sonnet 5.5',
                 'supports_json_schema' => false,
                 'price_prompt_per_mtok' => 2.00,
+                'cache_read_multiplier' => 0.05, // of the prompt price; 0.1 when unset
                 'price_completion_per_mtok' => 10.00,
                 'cost_class' => 'standard',
             ],
             [
                 'id' => 'claude-haiku-5-5',
+                // Server-side refusal fallback (beta) — Haiku 5.5 has none.
+                'refusal_fallback' => false,
                 'display_name' => 'Claude Haiku 5.5',
                 'supports_json_schema' => false,
                 'price_prompt_per_mtok' => 0.10,
@@ -138,6 +149,8 @@ return [
         'api_key' => env('OPENROUTER_API_KEY'),
         'url' => env('OPENROUTER_URL', 'https://openrouter.ai/api/v1'),
         'default_model' => env('OPENROUTER_DEFAULT_MODEL', 'google/gemini-2.0-flash-001'),
+        // `auto` routing (see anthropic.chain): the default model, then Ollama.
+        'chain' => env('OPENROUTER_DEFAULT_MODEL', 'google/gemini-2.0-flash-001').',local',
         'timeout' => (int) env('OPENROUTER_TIMEOUT', 180),
         // OpenRouter attribution headers (their convention for app ranking).
         'referer' => env('OPENROUTER_REFERER', env('APP_URL', 'https://reelmap.app')),
@@ -190,11 +203,15 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    // Sized for Claude Opus 5.5 at `high` effort with 12 keyframes at 1568 px
-    // (~$0.15-0.25 a share). A run estimated above the cap is downgraded to the
-    // cheapest curated model, so a cap set too low silently swaps the model.
-    'max_cost_per_run' => (float) env('AI_MAX_COST_PER_RUN', 0.40),
-    'daily_user_budget' => (float) env('AI_DAILY_USER_BUDGET', 2.00),
+    // Per hosted call sequence of ONE model (first call + repairs). Haiku costs
+    // ~$0.004 a video, Sonnet ~$0.07; the cap is sized so the last resort, Opus
+    // with 12 keyframes at 1568 px, still fits (~$0.23 estimated, ~$0.33 at
+    // max_tokens). An `auto` step over the cap is skipped; a pinned model is
+    // downgraded to the cheapest curated one.
+    'max_cost_per_run' => (float) env('AI_MAX_COST_PER_RUN', 0.35),
+    // Per user and day: 100+ videos on Haiku, or one full escalation to Opus.
+    // A hosted call only starts if its estimate still fits.
+    'daily_user_budget' => (float) env('AI_DAILY_USER_BUDGET', 0.50),
 
     // Pre-flight estimate of the tokens a run writes (thinking included) and of
     // what one keyframe costs as input. The real cost comes from the usage the
@@ -202,7 +219,7 @@ return [
     'estimated_completion_tokens' => (int) env('AI_ESTIMATED_COMPLETION_TOKENS', 6000),
     'estimated_image_tokens' => (int) env('AI_ESTIMATED_IMAGE_TOKENS', 1800),
 
-    // Confidence below this escalates a local result to the remote engine (04 §3).
+    // Confidence below this sends the share to the next step of the chain (04 §3).
     'min_confidence' => (float) env('AI_MIN_CONFIDENCE', 0.5),
 
     // A valid extraction whose overall confidence is below this is parked for

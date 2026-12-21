@@ -24,7 +24,10 @@ class ShareResource extends JsonResource
     public function toArray(Request $request): array
     {
         $post = $this->sourcePost;
-        $run = $this->analysisRuns->sortByDesc('id')->first();
+        // The run the pipeline chose, not the newest one: the chain may record a
+        // failed step (engine down, over budget) after the answer it kept.
+        $run = $this->analysisRuns->firstWhere('id', $this->analysis_run_id)
+            ?? $this->analysisRuns->sortByDesc('id')->first();
 
         return [
             'id' => (string) $this->id,

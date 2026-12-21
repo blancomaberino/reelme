@@ -18,8 +18,8 @@ it('binds Claude as the remote engine by default', function () {
     app()->forgetInstance(AnalysisEngine::class);
 
     expect(app(AnalysisEngine::class))->toBeInstanceOf(ClaudeClient::class)
-        ->and(app(CuratedModels::class)->defaultModel())->toBe('claude-opus-5-5')
-        ->and(app(CuratedModels::class)->has('claude-opus-5-5'))->toBeTrue()
+        ->and(app(CuratedModels::class)->defaultModel())->toBe('claude-haiku-5-5')
+        ->and(app(CuratedModels::class)->has('claude-haiku-5-5'))->toBeTrue()
         ->and(app(CuratedModels::class)->has('google/gemini-2.0-flash-001'))->toBeFalse();
 });
 

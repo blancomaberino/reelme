@@ -19,6 +19,7 @@ to the TS type generated from it (`src/generated/`, re-exported from `src/index.
 | `influencer-summary.json` | `InfluencerSummaryResource` | embedded influencer attribution |
 | `influencer-profile.json` | `InfluencerResource` | `GET /influencers/{handle}` |
 | `influencer-claim.json` | `InfluencerClaimResource` | `POST /influencers/{handle}/claim` |
+| `analysis-model.json` | `ModelCatalog` (service, no Resource) | `GET /analysis/models` |
 
 Conventions:
 

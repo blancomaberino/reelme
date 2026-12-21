@@ -10,11 +10,13 @@ use App\Models\MediaAsset;
 use App\Models\Share;
 use App\Services\AI\CuratedModels;
 use App\Services\AI\Exceptions\AllEnginesFailed;
+use App\Services\AI\Exceptions\GenerationFailed;
 use App\Services\AI\LocalEngine;
 use App\Services\AI\ModelRouter;
 use App\Services\AI\OllamaClient;
 use App\Services\AI\SpendTracker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -249,6 +251,72 @@ it('salvages a low-confidence extraction to review when both engines stay under 
     expect($rows)->toHaveCount(2)
         ->and($rows->every(fn ($r) => $r->status === AnalysisStatus::Failed))->toBeTrue()
         ->and($share->analysisRun->result_json['places'][0]['name'])->toBe('Lanzhou Beef Noodle House');
+});
+
+/** The Claude chain with a per-model answer; Ollama answers `$local` (null: it is down). */
+function bindClaudeChain(array $rawByModel, ?string $local, float $cost = 0.004): FakeRemoteEngine
+{
+    config()->set('ai.local_first', false);
+    config()->set('ai.remote_driver', 'anthropic');
+    $local === null
+        ? Http::fake(fn () => throw new ConnectionException('down'))
+        : Http::fake([
+            '*/api/tags' => Http::response(['models' => []]),
+            '*/api/chat' => Http::response(ollamaChat($local)),
+        ]);
+
+    $remote = new FakeRemoteEngine(rawText: 'not json', engine: AnalysisEngineEnum::Anthropic, costUsd: $cost);
+    $remote->rawByModel = $rawByModel;
+    bindExtractionRouter($remote);
+
+    return $remote;
+}
+
+it('salvages the surest unsure answer, not the latest one', function () {
+    bindClaudeChain([
+        'claude-haiku-5-5' => extraction(['confidence.overall' => 0.2]),
+        'claude-sonnet-5-5' => extraction(['confidence.overall' => 0.45]),
+    ], local: extraction(['confidence.overall' => 0.3])); // Opus answers garbage
+    $share = analyzableShare();
+
+    (new ExtractPlaceData($share->id))->handle();
+
+    $share->refresh();
+    expect($share->status)->toBe(ShareStatus::Review)
+        ->and($share->analysisRun->model)->toBe('claude-sonnet-5-5');
+});
+
+it('salvages an unsure answer when the daily budget ends the chain', function () {
+    config()->set('ai.daily_user_budget', 0.02); // covers Haiku only
+    bindClaudeChain(['claude-haiku-5-5' => extraction(['confidence.overall' => 0.3])], local: null);
+    $share = analyzableShare();
+
+    (new ExtractPlaceData($share->id))->handle();
+
+    $share->refresh();
+    expect($share->status)->toBe(ShareStatus::Review)
+        ->and($share->review_reason)->toBe('low_confidence')
+        ->and($share->analysisRun->model)->toBe('claude-haiku-5-5');
+});
+
+it('fails on the first pass, without a retry, when the chain was billed and gave nothing usable', function () {
+    bindClaudeChain([], local: null);
+    $share = analyzableShare();
+
+    (new ExtractPlaceData($share->id))->handle(); // does not throw: the queue would pay for the chain again
+
+    $share->refresh();
+    expect($share->status)->toBe(ShareStatus::Failed)
+        ->and($share->failure_reason)->toBe('invalid_model_output');
+});
+
+it('still retries when no engine could answer and nothing was billed (excluded case)', function () {
+    $remote = bindClaudeChain([], local: null);
+    $remote->failOnCall = array_fill(0, 3, new GenerationFailed('Anthropic returned HTTP 529 (overloaded_error).'));
+    $share = analyzableShare();
+
+    expect(fn () => (new ExtractPlaceData($share->id))->handle())->toThrow(AllEnginesFailed::class);
+    expect($share->fresh()->status)->toBe(ShareStatus::Fetching);
 });
 
 it('resolves discount issuers on a salvaged (low-confidence) run too', function () {

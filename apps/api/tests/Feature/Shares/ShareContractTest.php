@@ -252,3 +252,28 @@ it('validates the shares index rows too', function () {
         expect(ApiSchema::errors(ApiSchema::validate($row, 'share')))->toBe([]);
     }
 });
+
+it('serves the run the pipeline chose, not a later failed step of the chain', function () {
+    $owner = User::factory()->create();
+    Sanctum::actingAs($owner);
+    $share = contractShare(ShareStatus::Review, $owner);
+
+    $run = fn (string $model, ?array $result) => AnalysisRun::create([
+        'share_id' => $share->id,
+        'engine' => AnalysisEngine::Anthropic,
+        'model' => $model,
+        'status' => AnalysisStatus::Failed,
+        'overall_confidence' => $result === null ? null : '0.300',
+        'result_json' => $result,
+        'started_at' => now(),
+        'finished_at' => now(),
+    ]);
+    $kept = $run('claude-haiku-5-5', contractExtraction());
+    $run('claude-opus-5-5', null); // cost cap, 529…: no answer
+    $share->forceFill(['analysis_run_id' => $kept->id])->save();
+
+    // Without the extraction the app has nothing to edit and leaves the review screen.
+    $analysis = assertShareContract($share)['analysis'];
+    expect($analysis['run_id'])->toBe((string) $kept->id)
+        ->and($analysis['extraction']['places'][0]['name'])->toBe('Lanzhou Beef Noodle House');
+});

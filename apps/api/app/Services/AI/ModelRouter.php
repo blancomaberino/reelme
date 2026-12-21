@@ -18,14 +18,16 @@ use Closure;
 use Illuminate\Support\Str;
 
 /**
- * The single entry point for extraction LLM calls (04 §3). Remote-first (Claude)
- * with automatic local fallback by default; `ai.local_first` restores the
- * original local-first order. Every attempt — success or failure — is persisted
+ * The single entry point for extraction LLM calls (04 §3). `auto` walks the
+ * routing chain (CuratedModels::chain(): Haiku → Sonnet → local → Opus by
+ * default); `ai.local_first` restores the original local-first order.
+ * Every attempt — success or failure — is persisted
  * as an `analysis_runs` row so all spend and outcomes are queryable without a
  * separate ledger. Stateless and queue-safe: the enclosing job owns retries.
  *
- * Guardrails (T-020): a per-run cost cap downgrades to the cheapest curated model
- * (or fails `cost_cap_exceeded`), and a per-user daily budget forces local-only
+ * Guardrails (T-020): a per-run cost cap downgrades a pinned or local-first
+ * call to the cheapest curated model (or fails `cost_cap_exceeded`) and skips a
+ * chain step that exceeds it, and a per-user daily budget forces local-only
  * once exhausted (parking the share via `QuotaExhausted` when local can't serve).
  */
 class ModelRouter
@@ -35,7 +37,7 @@ class ModelRouter
      * returned: a call only starts if its engine's timeout still fits. Reset at
      * the start of each route(), so the singleton carries nothing between shares.
      */
-    private ?float $deadlineMs = null;
+    private float $deadlineMs = 0.0;
 
     public function __construct(
         private readonly LocalEngine $local,
@@ -54,8 +56,8 @@ class ModelRouter
      * @param  Closure(string, callable): ValidationOutcome  $validate
      *
      * @throws AllEnginesFailed neither engine produced an accepted result
-     * @throws CostCapExceeded the cheapest model still exceeds the per-run cap
-     * @throws QuotaExhausted over daily budget and local could not serve
+     * @throws CostCapExceeded no hosted model fits the per-run cap
+     * @throws QuotaExhausted the daily budget blocked a hosted call and local could not serve
      */
     public function route(
         Share $share,
@@ -84,9 +86,11 @@ class ModelRouter
             ? $preference
             : $this->local->modelFor($request);
 
-        // Over the daily budget: no remote spend is permitted regardless of the
-        // preference — local-only, else park the share for a post-midnight retry.
-        if ($this->overDailyBudget($share)) {
+        // Over the daily budget (or a pin the rest of it can't cover): no remote
+        // spend is permitted — local-only, else park the share for a
+        // post-midnight retry.
+        if ($this->overDailyBudget($share)
+            || ($remotePin !== null && ! $this->fitsDailyBudget($share, $remotePin, $request))) {
             return $this->localOnlyOrPark($share, $request, $validate, $localModel);
         }
 
@@ -114,30 +118,51 @@ class ModelRouter
             throw new AllEnginesFailed("All engines failed for share {$share->id}.");
         }
 
-        // `auto`: the hosted engine (Claude) first, the local engine as fallback.
-        // A remote that is not configured (no API key) is skipped without a
-        // doomed call and without a run row (no engine ran, nothing was spent);
-        // one over the per-run cost cap falls through to local as well.
-        if ($this->remote->isHealthy()) {
-            try {
-                // Under remote-first a low-confidence answer is still the best
-                // one on offer: the fallback is the weaker local model, and the
-                // job's own publish gate parks an unsure result for review.
-                $run = $this->attemptRemote($share, $request, $validate, null, escalateLowConfidence: false);
-                if ($run->status === AnalysisStatus::Succeeded) {
-                    return $run;
+        // `auto`: the routing chain, cheapest first (Haiku → Sonnet → local →
+        // Opus by default). A step is tried only when the ones before it gave
+        // no accepted result; an unsure answer (min_confidence) escalates,
+        // except at the last step, where it is the best answer on offer (the
+        // job's publish gate still parks it for review). A hosted step is
+        // skipped without a call or a row when the engine has no API key or the
+        // user's remaining budget can't cover it, and skipped — not downgraded —
+        // when it would exceed the per-run cap.
+        $steps = $this->curated->chain();
+        $last = array_key_last($steps);
+        $hostedCalled = $overCap = $overBudget = false;
+        foreach ($steps as $i => $step) {
+            $escalate = $i !== $last;
+
+            if ($step === CuratedModels::LOCAL) {
+                $run = $this->attemptLocalOrRecordSkip($share, $request, $validate, $localModel, $escalate);
+            } elseif (! $this->remote->isHealthy()) {
+                continue;
+            } elseif (! $this->fitsDailyBudget($share, $step, $request)) {
+                $overBudget = true;
+
+                continue;
+            } else {
+                try {
+                    $run = $this->attemptRemote($share, $request, $validate, $step, $escalate, downgrade: false);
+                    $hostedCalled = true;
+                } catch (CostCapExceeded) {
+                    $overCap = true;
+
+                    continue; // the blocked run is recorded; try the next step
                 }
-            } catch (CostCapExceeded) {
-                // the blocked run is recorded; the free engine may still serve
+            }
+
+            if ($run !== null && $run->status === AnalysisStatus::Succeeded) {
+                return $run;
             }
         }
 
-        $run = $this->attemptLocalOrRecordSkip($share, $request, $validate, $localModel);
-        if ($run !== null && $run->status === AnalysisStatus::Succeeded) {
-            return $run;
-        }
-
-        throw new AllEnginesFailed("All engines failed for share {$share->id}.");
+        // Say why when a limit, not the models, ended the chain: the job parks
+        // these instead of retrying a decision that can't change in its backoff.
+        throw match (true) {
+            $overBudget => new QuotaExhausted("Daily budget exhausted for user {$share->user_id} before the chain ended."),
+            $overCap && ! $hostedCalled => new CostCapExceeded("No hosted model fits the per-run cap (share {$share->id})."),
+            default => new AllEnginesFailed("All engines failed for share {$share->id}."),
+        };
     }
 
     /**
@@ -163,10 +188,10 @@ class ModelRouter
      *
      * @param  Closure(string, callable): ValidationOutcome  $validate
      */
-    private function attemptLocalOrRecordSkip(Share $share, GenerationRequest $request, Closure $validate, string $localModel): ?AnalysisRun
+    private function attemptLocalOrRecordSkip(Share $share, GenerationRequest $request, Closure $validate, string $localModel, bool $escalateLowConfidence = true): ?AnalysisRun
     {
         if ($this->local->isHealthy()) {
-            return $this->attempt($share, $this->local, $request, $validate, $localModel);
+            return $this->attempt($share, $this->local, $request, $validate, $localModel, $escalateLowConfidence);
         }
 
         $this->recordSkippedLocal($share, $localModel, $request->promptVersion);
@@ -180,9 +205,9 @@ class ModelRouter
      *
      * @param  Closure(string, callable): ValidationOutcome  $validate
      */
-    private function attemptRemote(Share $share, GenerationRequest $request, Closure $validate, ?string $model, bool $escalateLowConfidence = true): AnalysisRun
+    private function attemptRemote(Share $share, GenerationRequest $request, Closure $validate, ?string $model, bool $escalateLowConfidence = true, bool $downgrade = true): AnalysisRun
     {
-        $model = $this->applyCostCap($share, $request, $model ?? $this->curated->defaultModel());
+        $model = $this->applyCostCap($share, $request, $model ?? $this->curated->defaultModel(), $downgrade);
 
         $run = $this->attempt($share, $this->remote, $request, $validate, $model, $escalateLowConfidence);
 
@@ -202,7 +227,7 @@ class ModelRouter
      *
      * @throws CostCapExceeded
      */
-    private function applyCostCap(Share $share, GenerationRequest $request, string $model): string
+    private function applyCostCap(Share $share, GenerationRequest $request, string $model, bool $downgrade = true): string
     {
         $max = (float) config('ai.max_cost_per_run', 0.10);
 
@@ -210,7 +235,8 @@ class ModelRouter
             return $model;
         }
 
-        $cheapest = $this->curated->cheapest();
+        // A chain step is not downgraded: the cheaper models are earlier steps.
+        $cheapest = $downgrade ? $this->curated->cheapest() : null;
         if ($cheapest !== null && $this->estimateCost((string) $cheapest['id'], $request) <= $max) {
             return (string) $cheapest['id'];
         }
@@ -218,7 +244,7 @@ class ModelRouter
         $run = $this->startRun($share, $this->remote->name(), $model, $request->promptVersion);
         $this->fail($run, 'cost_cap_exceeded', 'estimated cost exceeds per-run cap');
 
-        throw new CostCapExceeded("Run cost exceeds cap even on the cheapest model (share {$share->id}).");
+        throw new CostCapExceeded("Estimated cost of {$model} exceeds the per-run cap (share {$share->id}).");
     }
 
     private function estimateCost(string $model, GenerationRequest $request): float
@@ -256,6 +282,17 @@ class ModelRouter
     }
 
     /**
+     * Whether today's spend plus this call's estimate stays inside the user's
+     * daily budget. `$spentOnRun` is spend of the open run not booked yet. An
+     * uncurated model is not priceable and is left to the per-run cap to refuse.
+     */
+    private function fitsDailyBudget(Share $share, string $model, GenerationRequest $request, float $spentOnRun = 0.0): bool
+    {
+        return $this->spend->todaySpendUsd($share->user_id) + $spentOnRun + $this->estimateCost($model, $request)
+            <= (float) config('ai.daily_user_budget', 0.50);
+    }
+
+    /**
      * Run one engine attempt end to end and persist its outcome. Returns the
      * (succeeded or failed) run — the router decides whether to fall back based
      * on its status. Never throws generation errors upward; they become failed
@@ -268,10 +305,10 @@ class ModelRouter
         AnalysisEngine $engine,
         GenerationRequest $request,
         Closure $validate,
-        ?string $model,
+        string $model,
         bool $escalateLowConfidence = true,
     ): AnalysisRun {
-        $run = $this->startRun($share, $engine->name(), $model ?? '(auto)', $request->promptVersion);
+        $run = $this->startRun($share, $engine->name(), $model, $request->promptVersion);
 
         if (! $this->callFits($engine)) {
             return $this->fail($run, 'time_budget', 'no time left in this job for another call');
@@ -388,7 +425,7 @@ class ModelRouter
     /**
      * Seconds the model calls of one route() may take in all — the hosted call,
      * its repairs, the local fallback and its repairs. Callers size their queue
-     * timeout from this (ExtractPlaceData::worstCaseModelSeconds()).
+     * timeout from this (ExtractPlaceData::$timeout).
      */
     public static function timeBudgetSeconds(): int
     {
@@ -398,10 +435,6 @@ class ModelRouter
     /** Whether one more call on `$engine`, run to its HTTP timeout, ends before the deadline. */
     private function callFits(AnalysisEngine $engine): bool
     {
-        if ($this->deadlineMs === null) {
-            return true;
-        }
-
         $timeout = $engine->name() === AnalysisEngineEnum::Local
             ? (int) config('ai.ollama.timeout', 180)
             : (int) config('ai.'.$this->curated->driver().'.timeout', 180);
@@ -417,9 +450,9 @@ class ModelRouter
      * @throws GenerationFailed the re-send is not affordable (the caller's
      *                          repair loop then ends with the invalid result)
      */
-    private function assertRepairAffordable(Share $share, AnalysisEngine $engine, GenerationRequest $next, ?string $model, float $spentOnRun): void
+    private function assertRepairAffordable(Share $share, AnalysisEngine $engine, GenerationRequest $next, string $model, float $spentOnRun): void
     {
-        if ($engine->name() === AnalysisEngineEnum::Local || $model === null) {
+        if ($engine->name() === AnalysisEngineEnum::Local) {
             return; // the local engine is free
         }
 
@@ -429,8 +462,7 @@ class ModelRouter
             throw new GenerationFailed('repair skipped: it would exceed the per-run cost cap');
         }
 
-        $budget = (float) config('ai.daily_user_budget', 0.50);
-        if ($this->spend->todaySpendUsd($share->user_id) + $spentOnRun + $estimate > $budget) {
+        if (! $this->fitsDailyBudget($share, $model, $next, $spentOnRun)) {
             throw new GenerationFailed('repair skipped: it would exceed the daily budget');
         }
     }

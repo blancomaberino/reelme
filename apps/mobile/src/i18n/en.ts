@@ -571,7 +571,14 @@ export const en = {
   'influencer.claim.backToProfile': 'Back to profile',
 
   'settings.model': 'Analysis model',
-  'settings.modelHint': 'Which AI reads your shared posts. Auto picks the best available.',
+  'settings.modelHint': 'Which AI reads your shared posts.',
+  'settings.modelAuto': 'Automatic',
+  'settings.modelAutoHint': 'Starts with the cheapest and moves up only if needed',
+  'settings.modelLocal': 'Runs on Reelmap’s own server',
+  'settings.modelCost.free': 'Free',
+  'settings.modelCost.cheap': 'Low cost',
+  'settings.modelCost.standard': 'Medium cost',
+  'settings.modelCost.premium': 'High cost',
   'settings.modelUnavailable': 'Unavailable right now',
 
   // Notification center (T-040).

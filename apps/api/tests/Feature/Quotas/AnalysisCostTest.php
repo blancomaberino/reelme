@@ -39,7 +39,8 @@ function costRun(AnalysisEngine $engine, float $cost, ?Carbon $finishedAt = null
     ]);
 }
 
-it('sums spend and computes the remote fallback rate', function () {
+it('sums spend and computes the fallback rate', function () {
+    config()->set('ai.local_first', true);
     costRun(AnalysisEngine::Local, 0.0);
     costRun(AnalysisEngine::Local, 0.0);
     costRun(AnalysisEngine::OpenRouter, 0.04);
@@ -47,8 +48,8 @@ it('sums spend and computes the remote fallback rate', function () {
 
     $summary = app(AnalysisCosts::class)->summary(now()->subDay());
 
-    // 04 §8: the fallback rate is the share of runs that went to the PAID
-    // engine. It is the number that tells you local inference is failing while
+    // 04 §8: under local-first, the fallback rate is the share of runs that
+    // went to the PAID engine. It is the number that tells you local inference is failing while
     // everything still looks like it is working.
     expect($summary['spend_usd'])->toBe(0.1)
         ->and($summary['runs'])->toBe(4)
@@ -238,24 +239,21 @@ it('still caches when the window start moves, which is every single call', funct
     expect($costs->summary(now()->subDay())['spend_usd'])->toBe(0.1);
 });
 
-it('reports the local engine as the fallback under Claude-first', function () {
-    config()->set('ai.local_first', false);
+it('counts every run past the first chain step as fallback, a pricier Claude included', function () {
     $this->actingAs(User::factory()->admin()->create());
-    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
-    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
-    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.004, model: 'claude-haiku-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.004, model: 'claude-haiku-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.23, model: 'claude-opus-5-5');
     costRun(AnalysisEngine::Local, 0.0);
 
-    // 1 of 4 runs fell to local: the stat reads the local share, not the
-    // paid share (75%) that is simply the plan under Claude-first.
+    // Haiku → Opus stays on one engine: an engine-based rate would read 25%
+    // and hide the escalation that costs money.
     Livewire::test(AnalysisCostOverview::class)
-        ->assertSee('Local fallback')
-        ->assertSee('25.0%')
-        ->assertDontSee('75.0%')
-        ->assertDontSee('Remote fallback');
+        ->assertSee('50.0%')
+        ->assertSee('claude-haiku-5-5');
 });
 
-it('keeps the remote-fallback reading under local_first (excluded case)', function () {
+it('counts the paid engine as the fallback under local_first', function () {
     config()->set('ai.local_first', true);
     $this->actingAs(User::factory()->admin()->create());
     costRun(AnalysisEngine::OpenRouter, 0.05);
@@ -264,9 +262,8 @@ it('keeps the remote-fallback reading under local_first (excluded case)', functi
     costRun(AnalysisEngine::Local, 0.0);
 
     Livewire::test(AnalysisCostOverview::class)
-        ->assertSee('Remote fallback')
         ->assertSee('25.0%')
-        ->assertDontSee('Local fallback');
+        ->assertSee('(local)');
 });
 
 it('labels and colours each engine on the daily chart, Claude apart from historic OpenRouter', function () {

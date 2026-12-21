@@ -140,7 +140,7 @@ class MediaProcessor
             $picks[] = (int) round($i * ($count - 1) / ($max - 1));
         }
 
-        return array_values(array_unique($picks));
+        return $picks;
     }
 
     /**
@@ -157,7 +157,7 @@ class MediaProcessor
         }
 
         $start = self::openingMs($durationMs);
-        $end = max($start, $durationMs - min(self::EDGE_OFFSET_MS, intdiv(max(0, $durationMs), 10)));
+        $end = max($start, $durationMs - $start);
 
         if ($n === 1) {
             return [$start];

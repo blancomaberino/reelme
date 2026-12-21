@@ -31,16 +31,16 @@ class ModelCatalog
     }
 
     /**
-     * What `auto` costs is what it runs first: the free local engine under
-     * local_first, otherwise the remote driver's default model (premium Opus).
+     * What `auto` costs is what it runs first: the first step of the routing
+     * chain (Haiku by default, `cheap`; the free local engine under local_first).
      */
     private function autoCostClass(): string
     {
-        if ((bool) config('ai.local_first', false)) {
-            return 'free';
-        }
+        $first = $this->curated->chain()[0];
 
-        return (string) ($this->curated->find($this->curated->defaultModel())['cost_class'] ?? 'free');
+        return $first === CuratedModels::LOCAL
+            ? 'free'
+            : (string) ($this->curated->find($first)['cost_class'] ?? 'free');
     }
 
     /**

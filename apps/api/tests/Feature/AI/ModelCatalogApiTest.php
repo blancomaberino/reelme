@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Support\Contracts\ApiSchema;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -36,6 +37,21 @@ it('returns auto first, live local vision models, then curated remote models', f
 
     $local = collect($models)->firstWhere('id', 'qwen2.5-vl:7b');
     expect($local['engine'])->toBe('local')->and($local['cost_class'])->toBe('free');
+});
+
+it('serves every catalog entry in the contract shape the mobile picker is typed from', function () {
+    Http::fake(['*/api/tags' => Http::response(['models' => [
+        ['name' => 'qwen2.5-vl:7b', 'details' => ['family' => 'qwen2']],
+    ]])]);
+    Sanctum::actingAs(User::factory()->create());
+
+    $models = $this->getJson('/api/v1/analysis/models')->assertOk()->json('data.models');
+
+    // One entry of each kind — auto, local, hosted — or the loop proves less than it says.
+    expect(array_unique(array_column($models, 'engine')))->toContain('auto', 'local', 'anthropic');
+    foreach ($models as $model) {
+        expect(ApiSchema::errors(ApiSchema::validate($model, 'analysis-model')))->toBe([]);
+    }
 });
 
 it('degrades gracefully to no local section when Ollama is down', function () {
@@ -82,12 +98,12 @@ it('rejects an unknown model id with 422', function () {
         ->assertJsonPath('error.details.model.0', fn ($msg) => is_string($msg));
 });
 
-it('prices auto as what it runs first: premium Claude by default, free under local_first', function () {
+it('prices auto as what it runs first: cheap Haiku by default, free under local_first', function () {
     Http::fake(['*/api/tags' => Http::response(['models' => []])]);
     Sanctum::actingAs(User::factory()->create());
 
     config()->set('ai.local_first', false);
-    expect($this->getJson('/api/v1/analysis/models')->json('data.models.0.cost_class'))->toBe('premium');
+    expect($this->getJson('/api/v1/analysis/models')->json('data.models.0.cost_class'))->toBe('cheap');
 
     config()->set('ai.local_first', true);
     expect($this->getJson('/api/v1/analysis/models')->json('data.models.0.cost_class'))->toBe('free');

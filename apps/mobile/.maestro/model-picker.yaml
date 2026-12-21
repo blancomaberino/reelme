@@ -1,0 +1,85 @@
+# Analysis-model picker — labelled, selectable, and it sticks (E2E, iOS simulator).
+#
+# The rows once read fields the API never sent: every one was unlabeled, said
+# "No disponible ahora" and ignored taps, while jest stayed green on an invented
+# payload. This flow reads the real GET /analysis/models.
+#
+# Preconditions: API stack + Metro up (`./scripts/dev.sh start`), signed in
+# (user1@example.com / password). Run in Spanish, the default locale.
+#
+# Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/model-picker.yaml
+#
+# Leaves the account back on Automático. Navigation is by tapping real controls,
+# never a deep link; see legal-links.yaml for why each wait is there.
+appId: pet.one.reelmap
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Perfil.*"
+    timeout: 60000
+- tapOn: ".*Perfil, tab.*"
+- extendedWaitUntil:
+    visible:
+      id: "profile-settings"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "Ajustes"
+- scrollUntilVisible:
+    element:
+      id: "settings-model-claude-haiku-5-5"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Claude Haiku 5.5, Anthropic, Costo bajo"
+- assertNotVisible: "No disponible ahora"
+- tapOn:
+    id: "settings-model-claude-haiku-5-5"
+- extendedWaitUntil:
+    visible:
+      id: "settings-model-claude-haiku-5-5"
+      selected: true
+    timeout: 10000
+- takeScreenshot: build/maestro/model-picker
+
+# It is account state: it has to survive a relaunch, not just the tap.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Perfil.*"
+    timeout: 60000
+- tapOn: ".*Perfil, tab.*"
+- extendedWaitUntil:
+    visible:
+      id: "profile-settings"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "Ajustes"
+- scrollUntilVisible:
+    element:
+      id: "settings-model-claude-haiku-5-5"
+    direction: DOWN
+    timeout: 20000
+- assertVisible:
+    id: "settings-model-claude-haiku-5-5"
+    selected: true
+
+# --- Put the account back ----------------------------------------------------
+- scrollUntilVisible:
+    element:
+      id: "settings-model-auto"
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: "settings-model-auto"
+- extendedWaitUntil:
+    visible:
+      id: "settings-model-auto"
+      selected: true
+    timeout: 10000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Filtros"
+    timeout: 60000

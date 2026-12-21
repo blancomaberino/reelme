@@ -21,8 +21,7 @@ use Throwable;
 
 /**
  * The pipeline's brain (04 §5): assembles the multimodal prompt, drives the
- * ModelRouter (local-first with remote fallback, all spend booked as
- * analysis_runs), enforces the extraction schema with a bounded repair loop, and
+ * ModelRouter (cheapest engine first, all spend booked as analysis_runs), enforces the extraction schema with a bounded repair loop, and
  * gates the share toward `review` or onward to ResolvePlace.
  *
  * Status handling: this stage runs while the share is `fetching` and only
@@ -44,18 +43,10 @@ class ExtractPlaceData extends PipelineStubJob
      * call — hosted, local, first or repair — only starts if it can run to its
      * HTTP timeout inside it. Kept under this timeout, which is kept under the
      * analyze supervisor's timeout and the redis queue's retry_after (960s).
+     * A longer model budget would kill the worker mid-call: spend unbooked, the
+     * run row left `running`.
      */
     public int $timeout = 900;
-
-    /**
-     * The longest one execution can spend on model calls. Must stay below
-     * $timeout, or the worker is killed mid-call with the spend unbooked and
-     * the run row left `running`.
-     */
-    public static function worstCaseModelSeconds(): int
-    {
-        return ModelRouter::timeBudgetSeconds();
-    }
 
     /**
      * @param  bool  $force  Admin reprocess (T-072): re-run the LLM even when a
@@ -102,16 +93,11 @@ class ExtractPlaceData extends PipelineStubJob
 
         try {
             $run = $this->analyze($share);
-        } catch (CostCapExceeded|QuotaExhausted $e) {
-            // Deterministic within the retry/backoff window (a daily budget won't
-            // reset in 600s) — park on the first pass instead of retrying 3×.
-            $share->transitionTo(ShareStatus::Failed, $e instanceof CostCapExceeded ? 'cost_cap_exceeded' : 'quota_exhausted');
-
-            return;
-        } catch (AllEnginesFailed $e) {
+        } catch (AllEnginesFailed|CostCapExceeded|QuotaExhausted $e) {
             // A schema-valid but low-confidence result (kept by the router on a
-            // failed run) is reviewable, not a hard failure — salvage it. It is
-            // being gated for the FIRST time here, so enrich it too (T-079).
+            // failed run) is reviewable, not a hard failure — salvage it, whatever
+            // ended the chain. It is being gated for the FIRST time here, so
+            // enrich it too (T-079).
             $salvage = $this->salvageableRun($share, $priorMaxRunId);
             if ($salvage !== null) {
                 $this->resolveDiscountIssuers($salvage);
@@ -120,7 +106,17 @@ class ExtractPlaceData extends PipelineStubJob
                 return;
             }
 
-            throw $e; // genuinely unusable output — retry per job policy, then failed()
+            // Retrying is for engines that could not answer. A limit won't move
+            // within the backoff (a daily budget won't reset in 600s), and a chain
+            // that was BILLED and still gave nothing usable would be paid for
+            // again in full on each of the job's tries — park both.
+            if ($e instanceof AllEnginesFailed && ! $this->wasBilled($share, $priorMaxRunId)) {
+                throw $e;
+            }
+
+            $share->transitionTo(ShareStatus::Failed, $this->failureReason($e));
+
+            return;
         }
 
         // T-079: fill each discount's issuer name from its @handle before the
@@ -190,11 +186,16 @@ class ExtractPlaceData extends PipelineStubJob
             return;
         }
 
-        $share->transitionTo(ShareStatus::Failed, match (true) {
+        $share->transitionTo(ShareStatus::Failed, $this->failureReason($e));
+    }
+
+    private function failureReason(Throwable $e): string
+    {
+        return match (true) {
             $e instanceof CostCapExceeded => 'cost_cap_exceeded',
             $e instanceof QuotaExhausted => 'quota_exhausted',
             default => 'invalid_model_output',
-        });
+        };
     }
 
     /** A prior succeeded run makes re-delivery idempotent — reuse it, don't re-spend. */
@@ -207,17 +208,28 @@ class ExtractPlaceData extends PipelineStubJob
     }
 
     /**
-     * The most recent run that carries a schema-valid payload. The router keeps
+     * The surest run that carries a schema-valid payload. The router keeps
      * `result_json` on a run it failed only for low confidence, so this recovers
-     * an extraction worth a human's review after both engines dead-ended.
+     * an extraction worth a human's review after the chain dead-ended. On a tie
+     * the later step wins: the chain gets stronger as it goes.
      */
     private function salvageableRun(Share $share, int $afterRunId = 0): ?AnalysisRun
     {
         return $share->analysisRuns()
             ->where('id', '>', $afterRunId)
             ->whereNotNull('result_json')
+            ->orderByRaw('overall_confidence DESC NULLS LAST')
             ->latest('id')
             ->first();
+    }
+
+    /** Whether any run of this execution cost money. */
+    private function wasBilled(Share $share, int $afterRunId): bool
+    {
+        return $share->analysisRuns()
+            ->where('id', '>', $afterRunId)
+            ->where('cost_usd', '>', 0)
+            ->exists();
     }
 
     private function analyze(Share $share): AnalysisRun

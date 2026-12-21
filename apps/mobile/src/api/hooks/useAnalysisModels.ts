@@ -8,11 +8,11 @@ import { useSessionStore } from '@/stores/session';
 
 /**
  * The selectable analysis-model catalog (T-020): `auto` first, then whichever
- * local Ollama vision models are live, then the curated OpenRouter list.
+ * local Ollama vision models are live, then the hosted list (Claude).
  *
- * Availability is probed server-side per request, so this is deliberately
- * short-lived — a model that went down while the user sat on Settings should
- * stop being offered.
+ * There is no availability flag: what the API lists can be picked. Local models
+ * are probed per request, so this is deliberately short-lived — a model that
+ * went down while the user sat on Settings should stop being offered.
  */
 export function useAnalysisModels(opts?: { enabled?: boolean }) {
   return useQuery({

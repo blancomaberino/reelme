@@ -3,6 +3,7 @@
 namespace App\Services\Observability;
 
 use App\Enums\AnalysisEngine;
+use App\Services\AI\CuratedModels;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\DB;
 class AnalysisCosts
 {
     private const TTL = 60;
+
+    public function __construct(private readonly CuratedModels $curated) {}
 
     /**
      * Daily spend per engine, oldest first — the shape a chart wants.
@@ -131,19 +134,26 @@ class AnalysisCosts
     /**
      * The headline numbers.
      *
-     * `fallback_rate` is the share of runs that went to the paid remote engine.
-     * 04 §8 treats a sustained rate above 30% as a warning: it means local
-     * inference is failing or refusing, and the cost curve has quietly changed
-     * shape while everything still looks like it is working.
+     * `fallback_rate` is the share of runs that were not on the first step of the
+     * routing order (`first_step`: Haiku by default, local under local_first).
+     * 04 §8 treats a sustained rate above 30% as a warning: the first step is
+     * failing or unsure, and the cost curve has quietly changed shape while
+     * everything still looks like it is working.
      *
-     * @return array{spend_usd: float, runs: int, fallback_rate: float|null, avg_cost_usd: float|null}
+     * @return array{spend_usd: float, runs: int, first_step: string, fallback_rate: float|null, avg_cost_usd: float|null}
      */
     public function summary(Carbon $since): array
     {
-        return $this->remember('summary:'.$this->bucket($since), function () use ($since): array {
+        $first = $this->curated->chain()[0];
+
+        return $this->remember("summary:{$first}:".$this->bucket($since), function () use ($since, $first): array {
+            // By engine for local (any Ollama tag is the local step), by model
+            // for a hosted step: Haiku → Opus stays on one engine.
+            [$column, $value] = $first === CuratedModels::LOCAL ? ['engine', AnalysisEngine::Local->value] : ['model', $first];
+
             $row = DB::table('analysis_runs')
                 ->selectRaw('COUNT(*) AS runs, SUM(cost_usd) AS cost')
-                ->selectRaw('SUM(CASE WHEN engine <> ? THEN 1 ELSE 0 END) AS remote', [AnalysisEngine::Local->value])
+                ->selectRaw('SUM(CASE WHEN '.$column.' <> ? THEN 1 ELSE 0 END) AS fallback', [$value])
                 ->whereNotNull('finished_at')
                 ->where('finished_at', '>=', $since)
                 ->first();
@@ -154,10 +164,11 @@ class AnalysisCosts
             return [
                 'spend_usd' => $cost,
                 'runs' => $runs,
+                'first_step' => $first,
                 // Null rather than 0 on an empty window: "0% fallback" and "no
                 // runs at all" are very different states, and one of them means
                 // the pipeline has stopped.
-                'fallback_rate' => $runs === 0 ? null : round((int) $row->remote / $runs, 4),
+                'fallback_rate' => $runs === 0 ? null : round((int) $row->fallback / $runs, 4),
                 'avg_cost_usd' => $runs === 0 ? null : round($cost / $runs, 4),
             ];
         });

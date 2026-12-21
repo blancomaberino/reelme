@@ -29,6 +29,9 @@ class FakeRemoteEngine implements AnalysisEngine
      */
     public array $failOnCall = [];
 
+    /** @var array<string, string> raw answer per model id; a missing id answers `$rawText` */
+    public array $rawByModel = [];
+
     /** Runs inside every generate() — e.g. to move the clock as a slow call would. */
     public ?\Closure $onGenerate = null;
 
@@ -67,7 +70,7 @@ class FakeRemoteEngine implements AnalysisEngine
         }
 
         return new GenerationResult(
-            rawText: $this->rawText,
+            rawText: $this->rawByModel[$model ?? ''] ?? $this->rawText,
             model: $model ?? $this->model,
             inputTokens: 100,
             outputTokens: 40,

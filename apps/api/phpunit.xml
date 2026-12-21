@@ -53,6 +53,14 @@
         <env name="OLLAMA_VISION_MODEL" value="qwen2.5-vl:7b"/>
         <env name="OLLAMA_TEXT_MODEL" value="qwen2.5:14b"/>
         <env name="AI_MIN_CONFIDENCE" value="0.5"/>
+        <env name="AI_REMOTE_DRIVER" value="anthropic" force="true"/>
+        <env name="AI_LOCAL_FIRST" value="false" force="true"/>
+        <env name="AI_ENGINE_CHAIN" value="claude-haiku-5-5,claude-sonnet-5-5,local,claude-opus-5-5" force="true"/>
+        <env name="ANTHROPIC_DEFAULT_MODEL" value="claude-haiku-5-5" force="true"/>
+        <env name="AI_MAX_COST_PER_RUN" value="0.35" force="true"/>
+        <env name="AI_DAILY_USER_BUDGET" value="0.50" force="true"/>
+        <!-- No test may reach the billed Claude API with a developer's own key. -->
+        <env name="ANTHROPIC_API_KEY" value="" force="true"/>
         <env name="AI_MIN_PUBLISH_CONFIDENCE" value="0.75"/>
         <!-- Search: tests run the driver-agnostic collection engine; the
              @group meilisearch suite opts into the real server explicitly

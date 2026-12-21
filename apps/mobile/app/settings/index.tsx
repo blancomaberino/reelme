@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import type { AnalysisModel } from '@/api/influencers';
 import { useAnalysisModels, useSetAnalysisModel } from '@/api/hooks/useAnalysisModels';
 import { useTwoFactorStatus } from '@/api/hooks/useTwoFactor';
 import { useT } from '@/i18n';
@@ -29,6 +30,11 @@ const LEGAL_ROWS: {
   { doc: 'terms', labelKey: 'settings.legal.terms', testID: 'settings-legal-terms' },
 ];
 
+const ENGINE_LABEL: Record<Exclude<AnalysisModel['engine'], 'auto' | 'local'>, string> = {
+  anthropic: 'Anthropic',
+  openrouter: 'OpenRouter',
+};
+
 export default function SettingsScreen() {
   const c = useColors();
   const t = useT();
@@ -42,8 +48,12 @@ export default function SettingsScreen() {
   // and currency it is authed-only and lives on the server.
   const authed = useSessionStore((s) => s.status === 'authed');
   const preferred = useSessionStore((s) => s.user?.preferred_analysis_model) ?? 'auto';
-  const { data: models, isLoading: modelsLoading } = useAnalysisModels({ enabled: authed });
+  const { data: models, isLoading: modelsLoading, isError: modelsFailed } = useAnalysisModels({ enabled: authed });
   const setModel = useSetAnalysisModel();
+  // A stored model can drop out of the live catalog (its server is down). Keep it
+  // on screen, unselectable: with no row checked, the user could not tell why
+  // their analyses moved to another model.
+  const missingPick = models && !models.some((m) => m.id === preferred) ? preferred : null;
   const { data: twoFactor } = useTwoFactorStatus({ enabled: authed });
 
   return (
@@ -104,33 +114,63 @@ export default function SettingsScreen() {
           <Text style={styles.hint}>{t('settings.modelHint')}</Text>
           {modelsLoading ? (
             <ActivityIndicator color={c.primary} style={styles.modelsLoading} />
+          ) : modelsFailed ? (
+            <Text style={styles.hint}>{t('common.error.general')}</Text>
           ) : (
             <View style={styles.group}>
               {(models ?? []).map((m) => {
                 const selected = preferred === m.id;
+                const name = m.engine === 'auto' ? t('settings.modelAuto') : m.display_name;
+                const detail =
+                  m.engine === 'auto'
+                    ? t('settings.modelAutoHint')
+                    : m.engine === 'local'
+                      ? t('settings.modelLocal')
+                      : ENGINE_LABEL[m.engine];
+                const cost = t(`settings.modelCost.${m.cost_class}`);
                 return (
                   <Pressable
                     key={m.id}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected, disabled: !m.available }}
-                    accessibilityLabel={m.label}
-                    // An unavailable model is shown but not selectable: hiding
-                    // it would make a model the user picked yesterday silently
-                    // vanish today, with no explanation for why analysis moved.
-                    disabled={!m.available || setModel.isPending}
+                    accessibilityState={{ selected, disabled: setModel.isPending }}
+                    accessibilityLabel={`${name}, ${detail}, ${cost}`}
+                    disabled={setModel.isPending}
                     onPress={() => setModel.mutate(m.id)}
-                    style={({ pressed }) => [styles.option, pressed && styles.pressed, !m.available && styles.unavailable]}
+                    style={({ pressed }) => [styles.option, pressed && styles.pressed]}
+                    testID={`settings-model-${m.id}`}
                   >
                     <View style={styles.modelText}>
-                      <Text style={styles.optionLabel}>{m.label}</Text>
-                      <Text style={styles.modelProvider}>
-                        {m.available ? m.provider : t('settings.modelUnavailable')}
-                      </Text>
+                      <Text style={styles.optionLabel}>{name}</Text>
+                      <Text style={styles.modelDetail}>{detail}</Text>
                     </View>
-                    {selected ? <Ionicons name="checkmark" size={20} color={c.primary} /> : null}
+                    <View style={styles.rowRight}>
+                      <Text style={styles.offValue}>{cost}</Text>
+                      {/* Fixed slot: the costs stay in one column whichever row is picked. */}
+                      <View style={styles.checkSlot}>
+                        {selected ? <Ionicons name="checkmark" size={20} color={c.primary} /> : null}
+                      </View>
+                    </View>
                   </Pressable>
                 );
               })}
+              {missingPick ? (
+                <View
+                  accessible
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: true, disabled: true }}
+                  accessibilityLabel={`${missingPick}, ${t('settings.modelUnavailable')}`}
+                  style={[styles.option, styles.unavailable]}
+                  testID="settings-model-missing"
+                >
+                  <View style={styles.modelText}>
+                    <Text style={styles.optionLabel}>{missingPick}</Text>
+                    <Text style={styles.modelDetail}>{t('settings.modelUnavailable')}</Text>
+                  </View>
+                  <View style={styles.checkSlot}>
+                    <Ionicons name="checkmark" size={20} color={c.primary} />
+                  </View>
+                </View>
+              ) : null}
             </View>
           )}
         </View>
@@ -228,8 +268,9 @@ const makeStyles = (c: Palette) =>
     scroll: { paddingBottom: space.xl },
     modelsLoading: { paddingVertical: space.lg },
     modelText: { flex: 1, gap: space.xxs },
-    modelProvider: { ...type.bodySm, color: c.muted },
+    modelDetail: { ...type.bodySm, color: c.muted },
     unavailable: { opacity: 0.45 },
+    checkSlot: { width: 20, alignItems: 'center' },
     section: { paddingHorizontal: 20, paddingTop: 12, gap: 6 },
     sectionTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase', color: c.muted },
     hint: { fontSize: 14, color: c.muted, marginBottom: 6 },
@@ -251,7 +292,7 @@ const makeStyles = (c: Palette) =>
     },
     pressed: { opacity: 0.6 },
     optionLabel: { fontSize: 16, color: c.text },
-    rowRight: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+    rowRight: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginLeft: space.sm },
     onValue: { ...type.bodySm, color: c.green, fontWeight: '600' },
     offValue: { ...type.bodySm, color: c.muted },
   });
