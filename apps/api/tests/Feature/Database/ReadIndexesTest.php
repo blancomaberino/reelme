@@ -40,7 +40,7 @@ it('finds the real discount in a snapshot that also has junk', function () {
     $source = PlaceSource::factory()->create(['extraction_snapshot_json' => ['discounts' => [null, 'itau', ['issuer' => 'itau', 'terms' => '10%']]]]);
 
     expect(Place::query()->withAnyPaymentCard(['itau'])->pluck('id')->all())->toBe([$source->place_id])
-        ->and(app(CardDiscountRepository::class)->cardFacet(10))->toHaveCount(1);
+        ->and(app(CardDiscountRepository::class)->cardFacet(10))->toBe([['card' => 'itau', 'count' => 1]]);
 });
 
 it('finds card discounts through the index of the sources that have any', function (Closure $run) {

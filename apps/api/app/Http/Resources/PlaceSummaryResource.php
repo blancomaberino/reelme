@@ -11,9 +11,10 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * Index-row shape for `GET /places` (T-030, 03 §2.6) — the browse/list card,
  * shared by the personal "my places" and per-user places lists (T-071).
- * Reads only what `PlaceQueryBuilder::selectSummary()` loads: a new field needs its
- * column there, or it is null. Expects `lat`/`lng` (and `distance` when a near-point was given) selected as
- * SQL aliases by the index query; it never issues per-row coordinate queries.
+ * The place columns it reads are the ones `PlaceQueryBuilder::selectSummary()`
+ * loads: a new field needs its column there, or it is null. Expects `lat`/`lng`
+ * (and `distance` when a near-point was given) selected as SQL aliases by the
+ * index query; it never issues per-row coordinate queries.
  * `thumbnail_url` is present only when the query eager-loaded `primarySource`
  * (the my-places / per-user lists do; the plain browse index does not).
  *

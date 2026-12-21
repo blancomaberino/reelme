@@ -3,8 +3,8 @@
 namespace App\Models\Concerns;
 
 use App\Enums\PlaceStatus;
-use App\Models\Place;
 use App\Models\Builders\PlaceQueryBuilder;
+use App\Models\Place;
 use Illuminate\Database\Eloquent\Builder;
 use Laravel\Scout\Searchable;
 

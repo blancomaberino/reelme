@@ -8,6 +8,7 @@ use App\Models\Offer;
 use App\Models\Place;
 use App\Models\PlaceClaim;
 use App\Models\PlaceList;
+use App\Models\PlaceSource;
 use App\Models\Share;
 use App\Models\SourcePost;
 use App\Models\User;
@@ -72,17 +73,21 @@ it('loads every column its response reads, and no large one it does not', functi
         }
     });
 
-    // Two exceptions: the detail of one place shows these, and the search engine
-    // tests run on reads whole rows to match them, where Meilisearch does not.
-    $wholePlace = str_starts_with($url, 'places/') || str_starts_with($url, 'search');
+    // A URL about one place loads that place whole.
+    $onePlace = str_starts_with($url, 'places/');
     $large = [];
     $unused = function (string $class, array $columns) use (&$large) {
         $class::retrieved(function (Model $model) use (&$large, $columns) {
-            $large = [...$large, ...array_intersect($columns, array_keys($model->getAttributes()))];
+            $large[$model::class] = array_intersect($columns, array_keys($model->getAttributes()));
         });
     };
-    $unused(Place::class, $wholePlace ? [] : ['gallery_json', 'google_reviews_json']);
     $unused(SourcePost::class, ['transcript_json']);
+    if (! $onePlace) {
+        // Only the last read counts: the search engine the tests run on reads whole
+        // places to match them, which Meilisearch does not, before the listing does.
+        $unused(Place::class, ['gallery_json', 'google_reviews_json']);
+        $unused(PlaceSource::class, ['extraction_snapshot_json']);
+    }
     $results = [];
     AnalysisRun::retrieved(function (AnalysisRun $run) use (&$results) {
         $results[] = $run->getAttributes()['result_json'] ?? '';
@@ -92,7 +97,7 @@ it('loads every column its response reads, and no large one it does not', functi
 
     expect($body)->toContain('Narrowed Bar')
         ->and(array_unique($unloaded))->toBe([])
-        ->and($large)->toBe([])
+        ->and(array_filter($large))->toBe([])
         ->and(implode($results))->not->toContain('Not chosen');
 })->with([
     'map' => ['map/places?bbox=-56.20,-34.95,-56.10,-34.85&zoom=16&near=-34.9,-56.16'],

@@ -133,8 +133,8 @@ class PlaceController extends Controller
     public function paymentCards(CardDiscountRepository $discounts): JsonResponse
     {
         // The facet unnests every snapshot that mentions a discount — cache it: the
-        // set only shifts as new extractions publish, and clients poll it on a 10-min
-        // staleTime. A short TTL keeps it fresh enough.
+        // set only shifts as extractions publish and imported discounts change, and
+        // clients poll it on a 10-min staleTime. A short TTL keeps it fresh enough.
         $data = Cache::remember('places:payment-cards', now()->addMinutes(5), function () use ($discounts) {
             return $discounts->cardFacet(40);
         });
