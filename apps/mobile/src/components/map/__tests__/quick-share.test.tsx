@@ -7,6 +7,8 @@ import { api } from '@/api/client';
 import type { SharePlace } from '@/api/shares';
 import { QuickShareModal } from '@/components/map/quick-share';
 
+import { mockRouter } from '../../../../jest.setup';
+
 let mock: AxiosMockAdapter;
 let qc: QueryClient;
 
@@ -72,4 +74,59 @@ it('sends free text as a caption, not a url', async () => {
   // "Share another" drops the mutation and returns to the empty input.
   fireEvent.press(screen.getByText('Share another'));
   expect(await screen.findByPlaceholderText(/Paste a link/)).toBeOnTheScreen();
+});
+
+/** Submit a link and land on the given stopped share. */
+async function submitInto(share: Record<string, unknown>, onClose = jest.fn()) {
+  mock.onPost('/shares').reply(202, { data: { id: 's3', status: 'pending' } });
+  mock.onGet('/shares/s3').reply(200, {
+    data: { id: 's3', status_history: [], source_post: {}, analysis: null, failure: null, place: null, ...share },
+  });
+  render(<QuickShareModal visible onClose={onClose} onPublished={jest.fn()} />, { wrapper: Providers });
+  fireEvent.changeText(screen.getByPlaceholderText(/Paste a link/), 'https://instagram.com/reel/abc');
+  fireEvent.press(screen.getByLabelText('Add'));
+  await screen.findByText('Share another');
+  return onClose;
+}
+
+it('sends a share that needs review to the review form, closing itself first', async () => {
+  const onClose = await submitInto({
+    status: 'review',
+    analysis: { extraction: { places: [{ name: 'La Pasiva' }] } },
+  });
+
+  fireEvent.press(screen.getByText('Review & publish'));
+
+  expect(onClose).toHaveBeenCalled();
+  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/shares/[id]/review', params: { id: 's3' } });
+});
+
+it('publishes the best guess without leaving the map', async () => {
+  await submitInto({ status: 'review', can_publish_best_guess: true });
+  mock.onPost('/shares/s3/publish-best-guess').reply(200, {
+    data: { id: 's3', status: 'analyzing', status_history: [], source_post: {} },
+  });
+
+  fireEvent.press(screen.getByText('Publish anyway'));
+
+  await waitFor(() => expect(mock.history.post.map((r) => r.url)).toContain('/shares/s3/publish-best-guess'));
+});
+
+it('offers a retry, and no review form, when nothing was extracted', async () => {
+  await submitInto({ status: 'review', failure: { code: 'fetch_unavailable', message: 'x' } });
+
+  expect(screen.getByText('Try again')).toBeOnTheScreen();
+  expect(screen.queryByText('Review & publish')).toBeNull();
+  expect(screen.queryByText('Publish anyway')).toBeNull();
+});
+
+it('names the stage and says closing is safe while the share is processing', async () => {
+  mock.onPost('/shares').reply(202, { data: { id: 's4', status: 'pending' } });
+  mock.onGet('/shares/s4').reply(200, { data: { id: 's4', status: 'analyzing', status_history: [], source_post: {} } });
+  render(<QuickShareModal visible onClose={jest.fn()} onPublished={jest.fn()} />, { wrapper: Providers });
+  fireEvent.changeText(screen.getByPlaceholderText(/Paste a link/), 'https://instagram.com/reel/abc');
+  fireEvent.press(screen.getByLabelText('Add'));
+
+  expect(await screen.findByText('Finding the place')).toBeOnTheScreen();
+  expect(screen.getByText(/You can close this/)).toBeOnTheScreen();
 });

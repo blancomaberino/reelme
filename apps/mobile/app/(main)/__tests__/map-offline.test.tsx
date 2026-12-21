@@ -9,6 +9,8 @@ import { useViewportStore } from '@/stores/viewport';
 
 import MapScreen from '../map';
 
+import { mockRouter } from '../../../jest.setup';
+
 /**
  * An empty map has three causes and looks identical in all three (T-103). The
  * app-wide ConnectionBanner owns "offline"; the map itself has to own "the
@@ -45,7 +47,15 @@ jest.mock('@/api/hooks/usePaymentCards', () => ({ usePaymentCards: () => ({ data
 jest.mock('@/api/hooks/useLists', () => ({
   useListMembership: () => ({ remove: { mutate: jest.fn() }, add: { mutate: jest.fn() } }),
 }));
-jest.mock('@/components/map/quick-share', () => ({ QuickShareModal: () => null }));
+jest.mock('@/components/map/quick-share', () => ({
+  QuickShareModal: () => {
+    const { Text } = jest.requireActual('react-native');
+    return <Text>quick-share-open</Text>;
+  },
+}));
+// What "Mis lugares" would list — undefined while it is still loading.
+const mockMine: { current: { pages: { data: { id: string }[] }[] } | undefined } = { current: undefined };
+jest.mock('@/api/hooks/useMyPlaces', () => ({ useMyPlaces: () => ({ data: mockMine.current }) }));
 
 function pin(id: string): MapPin {
   return {
@@ -68,6 +78,7 @@ function pin(id: string): MapPin {
 
 beforeEach(() => {
   mockRefetch.mockClear();
+  mockMine.current = { pages: [{ data: [] }] };
   mockQuery.current = { data: { pins: [], clusters: [], truncated: false, fetchedAt: Date.now() }, isError: false };
   useMapStore.setState({
     selected: null,
@@ -77,7 +88,7 @@ beforeEach(() => {
   useViewportStore.setState({ saved: DEFAULT_REGION, hydrated: true });
 });
 
-it('shows nothing extra when the map is simply empty', () => {
+it('does not call an empty map a failure', () => {
   render(<MapScreen />);
 
   expect(screen.queryByTestId('map-error-chip')).toBeNull();
@@ -100,4 +111,61 @@ it('stays quiet when a failed refetch still has cached pins on screen', () => {
   render(<MapScreen />);
 
   expect(screen.queryByTestId('map-error-chip')).toBeNull();
+});
+
+describe('why the personal map has no pins', () => {
+  it('invites a first place when the collection is empty, and opens the quick add', () => {
+    render(<MapScreen />);
+
+    expect(screen.getByText('Your map is still empty')).toBeTruthy();
+    expect(screen.queryByText('quick-share-open')).toBeNull();
+    fireEvent.press(screen.getByTestId('map-empty-add'));
+    expect(screen.getByText('quick-share-open')).toBeTruthy();
+  });
+
+  it('says the places are elsewhere when the collection is not empty', () => {
+    mockMine.current = { pages: [{ data: [{ id: '1' }] }] };
+
+    render(<MapScreen />);
+
+    expect(screen.queryByTestId('map-empty')).toBeNull();
+    fireEvent.press(screen.getByTestId('map-empty-elsewhere'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/(main)/places');
+  });
+
+  it('claims nothing until it knows whether the collection is empty', () => {
+    mockMine.current = undefined;
+
+    render(<MapScreen />);
+
+    expect(screen.queryByTestId('map-empty')).toBeNull();
+    expect(screen.queryByTestId('map-empty-elsewhere')).toBeNull();
+  });
+
+  it.each([
+    ['a guest, whose map is the public one', () => useSessionStore.setState({ user: null, status: 'guest' })],
+    [
+      'a filtered map, where the filter is the reason',
+      () => useMapStore.setState((s) => ({ filters: { ...s.filters, price_range: 4 } })),
+    ],
+    [
+      'a list scope',
+      () => useMapStore.setState((s) => ({ filters: { ...s.filters, list: { id: '1', name: 'Viaje' } } })),
+    ],
+    [
+      'a map with pins',
+      () => {
+        mockQuery.current = {
+          data: { pins: [pin('1')], clusters: [], truncated: false, fetchedAt: Date.now() },
+          isError: false,
+        };
+      },
+    ],
+  ])('stays out of the way of %s', (_name, arrange) => {
+    arrange();
+
+    render(<MapScreen />);
+
+    expect(screen.queryByTestId('map-empty')).toBeNull();
+  });
 });

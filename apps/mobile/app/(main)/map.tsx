@@ -11,8 +11,10 @@ import { useMapPlaces } from '@/api/hooks/useMapPlaces';
 import type { MapPin } from '@/api/places';
 import type { SharePlace } from '@/api/shares';
 import { ClusterMarker } from '@/components/map/cluster-marker';
+import { EmptyMapHint } from '@/components/map/empty-map-hint';
 import { FilterBar } from '@/components/map/filter-bar';
 import { LocationBlockedHint, MapControls, useMapCamera } from '@/components/map/map-controls';
+import { mapFilterCount } from '@/components/map/map-filter-sheet';
 import { PlaceMarker } from '@/components/map/place-marker';
 import { PlaceSheet } from '@/components/map/place-sheet';
 import { QuickShareModal } from '@/components/map/quick-share';
@@ -196,7 +198,13 @@ function MapCanvas({
   // there is nothing to retry. A genuine failure gets a chip here, because the
   // alternative is an empty map that looks exactly like "you have no places".
   // Only when there is nothing to show: cached pins beat an error notice.
-  const showFetchError = isError && (data?.pins.length ?? 0) === 0 && (data?.clusters.length ?? 0) === 0;
+  const nothingToShow = (data?.pins.length ?? 0) === 0 && (data?.clusters.length ?? 0) === 0;
+  const showFetchError = isError && nothingToShow;
+  // The third cause: the request worked and the viewport is genuinely empty.
+  // Only for the viewer's own unfiltered map — with a facet on, "you have no
+  // places" would be a false explanation, and a guest's map is not theirs.
+  const showEmptyHint =
+    authed && !activeList && !isFetching && !isError && data !== undefined && nothingToShow && mapFilterCount(filters) === 0;
 
   // With a saved list as the active scope, a tapped pin is already in that list,
   // so the sheet's action removes it from THAT list only (T-073 follow-up) —
@@ -585,6 +593,8 @@ function MapCanvas({
           <View style={styles.zoomChip}>
             <Text style={styles.zoomChipText}>{t('map.zoomIn')}</Text>
           </View>
+        ) : showEmptyHint ? (
+          <EmptyMapHint onAdd={() => setQuickOpen(true)} />
         ) : null}
 
         {/* Location is permanently denied — the only fix is the OS settings

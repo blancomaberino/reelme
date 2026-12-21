@@ -21,9 +21,10 @@ import { SourceCard } from '@/components/place/source-card';
 import { SuggestEditSheet } from '@/components/place/suggest-edit-sheet';
 import { Thumbnail } from '@/components/place/thumbnail';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
-import { useT } from '@/i18n';
+import { type MessageKey, useT } from '@/i18n';
 import { useFormat } from '@/lib/use-format';
 import { hourLines, openStateLabel } from '@/lib/opening-hours';
+import { type LoadFailure, loadFailure } from '@/lib/load-failure';
 import { useAgeOf } from '@/lib/use-age-of';
 import { directionsUrl, googleMapsUrl, googleReviewsUrl, placeShareUrl } from '@/lib/directions';
 import { openExternal, openWebUrl } from '@/lib/linking';
@@ -36,7 +37,7 @@ export default function PlaceDetailScreen() {
   const styles = useMemo(() => makeStyles(c), [c]);
   // usePlace polls while the gallery is empty (a just-shared place enriches
   // async), so the carousel fills in on its own — no route flag needed.
-  const { data: place, isLoading, isError, refetch, dataUpdatedAt } = usePlace(slug ?? '');
+  const { data: place, isLoading, error, isPaused, refetch, dataUpdatedAt } = usePlace(slug ?? '');
   const authed = useSessionStore((s) => s.status === 'authed');
   const [saveOpen, setSaveOpen] = useState(false);
 
@@ -51,8 +52,10 @@ export default function PlaceDetailScreen() {
       />
       {isLoading ? (
         <PlaceSkeleton styles={styles} authed={authed} />
-      ) : isError || !place ? (
-        <ErrorState styles={styles} c={c} onRetry={() => void refetch()} />
+      ) : !place ? (
+        // Cached content beats an error: a failed background refetch must not
+        // take away a page the reader already has.
+        <ErrorState reason={loadFailure(error, isPaused)} styles={styles} c={c} onRetry={() => void refetch()} />
       ) : (
         <PlaceBody place={place} authed={authed} styles={styles} c={c} fetchedAt={dataUpdatedAt} />
       )}
@@ -695,13 +698,31 @@ function PlaceSkeleton({ styles, authed }: { styles: Styles; authed: boolean }) 
   );
 }
 
-function ErrorState({ styles, c, onRetry }: { styles: Styles; c: Palette; onRetry: () => void }) {
+/** Icon and words per reason — a table so a new reason cannot ship without copy. */
+const FAILURE_COPY = {
+  notFound: { icon: 'sad-outline', title: 'place.notFound.title', body: 'place.notFound.body' },
+  offline: { icon: 'cloud-offline-outline', title: 'place.offline.title', body: 'place.offline.body' },
+  error: { icon: 'alert-circle-outline', title: 'place.error.title', body: 'place.error.body' },
+} as const satisfies Record<LoadFailure, { icon: keyof typeof Ionicons.glyphMap; title: MessageKey; body: MessageKey }>;
+
+function ErrorState({
+  reason,
+  styles,
+  c,
+  onRetry,
+}: {
+  reason: LoadFailure;
+  styles: Styles;
+  c: Palette;
+  onRetry: () => void;
+}) {
   const t = useT();
+  const copy = FAILURE_COPY[reason];
   return (
     <View style={styles.center}>
-      <Ionicons name="sad-outline" size={40} color={c.muted} />
-      <Text style={styles.errorTitle}>{t('place.notFound.title')}</Text>
-      <Text style={styles.errorBody}>{t('place.notFound.body')}</Text>
+      <Ionicons name={copy.icon} size={40} color={c.muted} />
+      <Text style={styles.errorTitle}>{t(copy.title)}</Text>
+      <Text style={styles.errorBody}>{t(copy.body)}</Text>
       <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
         <Text style={styles.retryText}>{t('common.tryAgain')}</Text>
       </Pressable>

@@ -7,12 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateShare } from '@/api/hooks/useCreateShare';
 import { useQuotas } from '@/api/hooks/useQuotas';
-import { usePublishBestGuess } from '@/api/hooks/usePublishBestGuess';
-import { useRetryShare } from '@/api/hooks/useRetryShare';
 import { useShares } from '@/api/hooks/useShares';
 import { useShareStatus } from '@/api/hooks/useShareStatus';
 import {
-  hasEditableExtraction,
   isTerminal,
   platformFromUrl,
   type ShareDetail,
@@ -22,6 +19,7 @@ import {
 import { Button } from '@/components/button';
 import { SaveToListSheet } from '@/components/place/save-to-list';
 import { PendingVenues } from '@/components/share/pending-venues';
+import { ShareReviewActions } from '@/components/share/review-actions';
 import { ShareRow } from '@/components/share/share-row';
 import { TextField } from '@/components/text-field';
 import { type MessageKey, useT } from '@/i18n';
@@ -29,6 +27,7 @@ import { platformIcon } from '@/lib/format';
 import { failureBodyKey } from '@/lib/failure-copy';
 import { formatResetAt } from '@/lib/format-reset';
 import { isHttpUrl } from '@/lib/linking';
+import { stageKey, stoppedTitleKey } from '@/lib/share-copy';
 import { type PendingShare, useUiStore } from '@/stores/ui';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -84,12 +83,6 @@ function splitPayload(rawUrl: string, rawText: string): { url: string; caption: 
 function stagedPayloadIsTrusted(): boolean {
   return Platform.OS === 'ios';
 }
-
-const STAGE_KEY: Partial<Record<ShareStatus, MessageKey>> = {
-  pending: 'share.stage.pending',
-  fetching: 'share.stage.fetching',
-  analyzing: 'share.stage.analyzing',
-};
 
 export default function ShareScreen() {
   const c = useColors();
@@ -405,9 +398,6 @@ function ShareProgress({
 }) {
   // Add-to-list at share time (T-073): which published place the save sheet targets.
   const [saveFor, setSaveFor] = useState<string | null>(null);
-  // Re-run a failed pipeline in place (transient errors: model/ffmpeg/etc.).
-  const retry = useRetryShare(share?.id ?? '');
-  const skip = usePublishBestGuess(share?.id ?? '');
 
   // A multi-place post (e.g. a "best cafés" reel) publishes several pins; fall
   // back to the single `place` for older payloads.
@@ -431,12 +421,11 @@ function ShareProgress({
 
   // No status yet, or still moving through the pipeline → spinner + stage label.
   if (!status || !isTerminal(status)) {
-    const stageKey = (status && STAGE_KEY[status]) || 'share.stage.pending';
     return (
       <View style={styles.result}>
         <ActivityIndicator color={c.primary} />
         <Text style={styles.resultTitle}>{t('share.processing')}</Text>
-        <Text style={styles.resultBody}>{t(stageKey)}</Text>
+        <Text style={styles.resultBody}>{t(stageKey(status))}</Text>
       </View>
     );
   }
@@ -507,21 +496,15 @@ function ShareProgress({
   }
 
   const isReview = status === 'review';
-  // A review with an extraction the user can correct → hand off to the dedicated
-  // review-and-publish form (T-026). A review WITHOUT one (a fetch failure) has
-  // nothing to edit, so it stays here with the failure copy + retry.
-  const canReview = isReview && share != null && hasEditableExtraction(share);
-  // Confirm-before-publish (T-098): an uncertain but placeable review can be
-  // published as-is — the sharer doesn't have to revise. Best-guess goes live +
-  // gets flagged for an admin. Not a chore; a quick optional check.
   const canSkip = isReview && !!share?.can_publish_best_guess;
+
   return (
     <View style={styles.result}>
       <View style={[styles.badge, isReview ? styles.badgeWarn : styles.badgeErr]}>
         <Ionicons name={isReview ? 'alert' : 'close'} size={26} color={isReview ? c.gold : c.danger} />
       </View>
       <Text style={styles.resultTitle}>
-        {isReview ? (canSkip ? t('share.confirm.title') : t('share.review.title')) : t('share.failed.title')}
+        {t(stoppedTitleKey(share))}
       </Text>
       {replay ? <Text style={styles.replayNote}>{t('share.duplicate.note')}</Text> : null}
       {canSkip ? (
@@ -533,26 +516,11 @@ function ShareProgress({
         // middle of a Spanish screen. Same mapping the status screen uses.
         <Text style={styles.resultBody}>{t(failureBodyKey(share.failure.code))}</Text>
       ) : null}
-      {canReview ? (
-        <Button
-          title={t('shares.action.review')}
-          onPress={() => router.push({ pathname: '/shares/[id]/review', params: { id: share.id } })}
+      {share ? (
+        <ShareReviewActions
+          share={share}
+          onPublishedAsIs={() => router.push({ pathname: '/shares/[id]/status', params: { id: share.id } })}
         />
-      ) : null}
-      {canSkip && share ? (
-        <Button
-          title={t('shares.action.publishAsIs')}
-          variant="secondary"
-          onPress={() =>
-            skip.mutate(undefined, {
-              onSuccess: () => router.push({ pathname: '/shares/[id]/status', params: { id: share.id } }),
-            })
-          }
-          loading={skip.isPending}
-        />
-      ) : null}
-      {status === 'failed' && share ? (
-        <Button title={t('share.retry')} onPress={() => retry.mutate()} loading={retry.isPending} />
       ) : null}
       <Pressable accessibilityRole="button" onPress={onReset} hitSlop={8}>
         <Text style={styles.link}>{t('share.another')}</Text>

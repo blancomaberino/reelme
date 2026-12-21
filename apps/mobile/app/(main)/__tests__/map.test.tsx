@@ -67,6 +67,8 @@ jest.mock('@/api/hooks/useTags', () => ({
   useMapTagCatalog: () => [],
 }));
 jest.mock('@/api/hooks/usePaymentCards', () => ({ usePaymentCards: () => ({ data: [] }) }));
+// The empty-map hint asks this; its own behaviour is pinned in map-offline.test.
+jest.mock('@/api/hooks/useMyPlaces', () => ({ useMyPlaces: () => ({ data: undefined }) }));
 // The map screen removes a list-scoped pin via useListMembership().remove; the
 // map test has no QueryClientProvider, so stub the hook and capture the mutate.
 const mockRemoveMutate = jest.fn();

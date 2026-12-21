@@ -339,9 +339,27 @@ describe('loading state (T-108)', () => {
 
     render(<PlaceDetailScreen />, { wrapper: Providers });
 
-    expect(await screen.findByText('Place not found')).toBeOnTheScreen();
+    expect(await screen.findByText('Couldn’t load this place')).toBeOnTheScreen();
     expect(screen.queryByTestId('place-skeleton')).toBeNull();
     expect(screen.getByText('Try again')).toBeOnTheScreen();
+  });
+
+  it('says "not found" only when the API says so', async () => {
+    mock.onGet(`/places/${PLACE.slug}`).reply(404);
+
+    render(<PlaceDetailScreen />, { wrapper: Providers });
+
+    expect(await screen.findByText('Place not found')).toBeOnTheScreen();
+    expect(screen.queryByText('Couldn’t load this place')).toBeNull();
+  });
+
+  it('blames the connection, not the place, when the request never arrived', async () => {
+    mock.onGet(`/places/${PLACE.slug}`).networkError();
+
+    render(<PlaceDetailScreen />, { wrapper: Providers });
+
+    expect(await screen.findByText('You’re offline')).toBeOnTheScreen();
+    expect(screen.queryByText('Place not found')).toBeNull();
   });
 });
 

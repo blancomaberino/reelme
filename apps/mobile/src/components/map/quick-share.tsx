@@ -6,8 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCreateShare } from '@/api/hooks/useCreateShare';
 import { useShareStatus } from '@/api/hooks/useShareStatus';
 import { isTerminal, type SharePlace } from '@/api/shares';
+import { ShareReviewActions } from '@/components/share/review-actions';
 import { useT } from '@/i18n';
 import { failureBodyKey } from '@/lib/failure-copy';
+import { stageKey, stoppedTitleKey } from '@/lib/share-copy';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
 type Props = {
@@ -80,14 +82,21 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
           <View style={styles.processing}>
             <ActivityIndicator color={c.primary} />
             <Text style={styles.processingText}>{t('share.processing')}</Text>
+            {status && !done ? <Text style={styles.processingHint}>{t(stageKey(status))}</Text> : null}
+            {/* Only once the share exists: before that, closing really would lose it. */}
+            {shareId !== null ? <Text style={styles.processingHint}>{t('quickShare.canClose')}</Text> : null}
           </View>
-        ) : done && status !== 'published' ? (
-          <View style={styles.processing}>
-            <Ionicons name="alert-circle-outline" size={28} color={c.gold} />
-            <Text style={styles.processingText}>
-              {share?.failure ? t(failureBodyKey(share.failure.code)) : t('share.review.title')}
-            </Text>
-            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
+        ) : share && done && status !== 'published' ? (
+          <View style={styles.stopped}>
+            <Ionicons name="alert-circle-outline" size={28} color={c.gold} style={styles.stoppedIcon} />
+            <Text style={styles.stoppedTitle}>{t(stoppedTitleKey(share))}</Text>
+            {share.can_publish_best_guess ? (
+              <Text style={styles.processingText}>{t('share.confirm.body')}</Text>
+            ) : share.failure ? (
+              <Text style={styles.processingText}>{t(failureBodyKey(share.failure.code))}</Text>
+            ) : null}
+            <ShareReviewActions share={share} onLeave={onClose} />
+            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8} style={styles.another}>
               <Text style={styles.retry}>{t('share.another')}</Text>
             </Pressable>
           </View>
@@ -152,5 +161,10 @@ const makeStyles = (c: Palette) =>
     submitText: { color: c.onPrimary, fontSize: 16, fontWeight: '700' },
     processing: { alignItems: 'center', gap: 10, paddingVertical: 24 },
     processingText: { fontSize: 15, color: c.muted, textAlign: 'center' },
+    processingHint: { fontSize: 13, color: c.muted, textAlign: 'center' },
+    stopped: { gap: 10, paddingVertical: 16 },
+    stoppedIcon: { alignSelf: 'center' },
+    stoppedTitle: { fontSize: 17, fontWeight: '700', color: c.text, textAlign: 'center' },
+    another: { alignSelf: 'center' },
     retry: { color: c.primary, fontSize: 15, fontWeight: '700', marginTop: 4 },
   });
