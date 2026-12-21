@@ -12,13 +12,6 @@ use Illuminate\Database\Eloquent\Collection;
 interface CardDiscountRepository
 {
     /**
-     * Everything imported, for matching: running or not, since dates are checked when shown.
-     *
-     * @return Collection<int, CardDiscount>
-     */
-    public function catalog(): Collection;
-
-    /**
      * How many have points, and how many each issuer has.
      *
      * @return array{located: int, issuers: array<string, int>}

@@ -1,3 +1,5 @@
+import { foldSearch } from '@/lib/search-text';
+
 /** The API's rule: letters, digits and underscore, 3 to 30 of them. */
 const MIN = 3;
 const MAX = 30;
@@ -11,10 +13,6 @@ const MAX = 30;
  * filled in, a two-letter suggestion only fails later.
  */
 export function suggestUsername(name: string): string {
-  const slug = name
-    .normalize('NFD')
-    .replace(/[^a-zA-Z0-9_]/g, '')
-    .toLowerCase()
-    .slice(0, MAX);
+  const slug = foldSearch(name).replace(/[^a-z0-9_]/g, '').slice(0, MAX);
   return slug.length >= MIN ? slug : '';
 }

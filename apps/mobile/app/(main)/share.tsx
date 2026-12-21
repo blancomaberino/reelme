@@ -24,10 +24,9 @@ import { ShareRow } from '@/components/share/share-row';
 import { TextField } from '@/components/text-field';
 import { type MessageKey, useT } from '@/i18n';
 import { platformIcon } from '@/lib/format';
-import { failureBodyKey } from '@/lib/failure-copy';
 import { formatResetAt } from '@/lib/format-reset';
 import { isHttpUrl } from '@/lib/linking';
-import { stageKey, stoppedTitleKey } from '@/lib/share-copy';
+import { stageKey, stoppedBodyKey, stoppedTitleKey } from '@/lib/share-copy';
 import { type PendingShare, useUiStore } from '@/stores/ui';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -496,7 +495,7 @@ function ShareProgress({
   }
 
   const isReview = status === 'review';
-  const canSkip = isReview && !!share?.can_publish_best_guess;
+  const bodyKey = stoppedBodyKey(share);
 
   return (
     <View style={styles.result}>
@@ -507,15 +506,7 @@ function ShareProgress({
         {t(stoppedTitleKey(share))}
       </Text>
       {replay ? <Text style={styles.replayNote}>{t('share.duplicate.note')}</Text> : null}
-      {canSkip ? (
-        <Text style={styles.resultBody}>{t('share.confirm.body')}</Text>
-      ) : share?.failure ? (
-        // The localized copy for the CODE, not the server's `failure.message`.
-        // That string is written in English by the API, which has no idea what
-        // locale the device is in — so it rendered an English sentence in the
-        // middle of a Spanish screen. Same mapping the status screen uses.
-        <Text style={styles.resultBody}>{t(failureBodyKey(share.failure.code))}</Text>
-      ) : null}
+      {bodyKey ? <Text style={styles.resultBody}>{t(bodyKey)}</Text> : null}
       {share ? (
         <ShareReviewActions
           share={share}

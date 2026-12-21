@@ -29,13 +29,11 @@ final readonly class VenueName
         'sucursal' => null, 'local' => null, 'uruguay' => null, 'uy' => null,
     ];
 
-    /** Where a branch is, longest first so "punta del este" goes before "este" could be left behind. */
+    /** Where a branch is, besides the departments. */
     private const PLACES = [
         'punta del diablo', 'punta del este', 'punta carretas', 'punta gorda', 'parque batlle', 'parque rodo', 'ciudad vieja',
-        'jose ignacio', 'tres cruces', 'barrio sur', 'treinta y tres', 'cerro largo', 'la paloma', 'la pedrera', 'la barra',
-        'rio negro', 'san jose', 'manantiales', 'piriapolis', 'montevideo', 'carrasco', 'pocitos', 'palermo', 'malvin', 'cordon',
-        'buceo', 'centro', 'prado', 'mvd', 'pde', 'artigas', 'canelones', 'colonia', 'durazno', 'flores', 'florida', 'lavalleja',
-        'maldonado', 'paysandu', 'rivera', 'rocha', 'salto', 'soriano', 'tacuarembo',
+        'jose ignacio', 'tres cruces', 'barrio sur', 'la paloma', 'la pedrera', 'la barra', 'manantiales', 'piriapolis',
+        'carrasco', 'pocitos', 'palermo', 'malvin', 'cordon', 'buceo', 'centro', 'prado', 'mvd', 'pde',
     ];
 
     /**
@@ -51,7 +49,7 @@ final readonly class VenueName
         $plain = Str::of($plain)->ascii()->lower()->toString();
         $full = trim((string) preg_replace('/[^a-z0-9]+/', ' ', $plain));
 
-        $words = trim((string) preg_replace('/\b('.implode('|', self::PLACES).')\b/', ' ', $full));
+        $words = trim((string) preg_replace('/\b('.implode('|', [...self::PLACES, ...Departments::plainNames()]).')\b/', ' ', $full));
         $words = $words === '' ? [] : array_values(array_unique((array) preg_split('/\s+/', $words)));
 
         $kinds = array_values(array_unique(array_filter(array_map(fn (string $w) => self::KINDS[$w] ?? null, $words))));

@@ -33,6 +33,12 @@ final class Departments
         return null;
     }
 
+    /** @return list<string> The names as they read in lower case without accents. */
+    public static function plainNames(): array
+    {
+        return array_map(self::plain(...), self::NAMES);
+    }
+
     private static function plain(string $text): string
     {
         return trim((string) preg_replace('/[^a-z]+/', ' ', Str::of($text)->ascii()->lower()->toString()));

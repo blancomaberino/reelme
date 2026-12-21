@@ -19,8 +19,7 @@ import { useShareStatus } from '@/api/hooks/useShareStatus';
 import { isTerminal, type SharePlace } from '@/api/shares';
 import { ShareReviewActions } from '@/components/share/review-actions';
 import { useT } from '@/i18n';
-import { failureBodyKey } from '@/lib/failure-copy';
-import { stageKey, stoppedTitleKey } from '@/lib/share-copy';
+import { stageKey, stoppedBodyKey, stoppedTitleKey } from '@/lib/share-copy';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
 type Props = {
@@ -77,6 +76,8 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
   // terminal, but we're about to fly the map and dismiss).
   const processing = create.isPending || (shareId !== null && (!done || status === 'published'));
 
+  const bodyKey = stoppedBodyKey(share);
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
@@ -103,11 +104,7 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
             <View style={styles.stopped}>
               <Ionicons name="alert-circle-outline" size={28} color={c.gold} style={styles.stoppedIcon} />
               <Text style={styles.stoppedTitle}>{t(stoppedTitleKey(share))}</Text>
-              {share.can_publish_best_guess ? (
-                <Text style={styles.processingText}>{t('share.confirm.body')}</Text>
-              ) : share.failure ? (
-                <Text style={styles.processingText}>{t(failureBodyKey(share.failure.code))}</Text>
-              ) : null}
+              {bodyKey ? <Text style={styles.processingText}>{t(bodyKey)}</Text> : null}
               <ShareReviewActions share={share} onLeave={onClose} />
               <Pressable accessibilityRole="button" onPress={retry} hitSlop={8} style={styles.another}>
                 <Text style={styles.retry}>{t('share.another')}</Text>

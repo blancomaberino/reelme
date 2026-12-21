@@ -24,9 +24,9 @@ import { Thumbnail } from '@/components/place/thumbnail';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
 import { type MessageKey, useT } from '@/i18n';
 import { useFormat } from '@/lib/use-format';
-import { hourLines, openStateLabel } from '@/lib/opening-hours';
+import { hourLines } from '@/lib/opening-hours';
 import { type LoadFailure, loadFailure } from '@/lib/load-failure';
-import { useAgeOf } from '@/lib/use-age-of';
+import { usePlaceStatus } from '@/lib/use-place-status';
 import { directionsUrl, googleMapsUrl, googleReviewsUrl, placeShareUrl } from '@/lib/directions';
 import { openExternal, openWebUrl } from '@/lib/linking';
 import { useSessionStore } from '@/stores/session';
@@ -116,13 +116,8 @@ function PlaceBody({
   // back is that nobody reports the wrong row.
   const [reportReview, setReportReview] = useState<{ id: string; subject: string } | null>(null);
   const hours = useMemo(() => hourLines(place.opening_hours), [place.opening_hours]);
-  // The second argument is the payload's AGE: past a few minutes the cue is
-  // dropped rather than shown stale (see `openStateLabel`). The clock is read in
-  // an effect, not during render — `Date.now()` in a render body is impure, and
-  // the React Compiler rejects it. Reading it on a timer is also better
-  // behaviour: a screen left open past the window loses the claim on its own
-  // instead of holding a verdict that quietly went out of date.
-  const openState = openStateLabel(place.open_state, useAgeOf(fetchedAt));
+  // The place alone, without the distance: this row answers only "is it open".
+  const status = usePlaceStatus({ open_state: place.open_state }, fetchedAt);
   const tags = useMemo(
     () => Array.from(new Set([...place.cuisines, ...place.vibe_tags, ...place.dietary_tags])),
     [place.cuisines, place.vibe_tags, place.dietary_tags],
@@ -243,7 +238,7 @@ function PlaceBody({
               // "Abierto middle dot cierra 23:00" — the right information,
               // delivered badly. The visual string keeps the dot.
               accessibilityLabel={[
-                openState ? t(openState.key, openState.vars).replace(' · ', ', ') : null,
+                status.spoken,
                 hoursOpen ? t('place.hoursHide') : t('place.hoursShow'),
               ]
                 .filter(Boolean)
@@ -257,10 +252,8 @@ function PlaceBody({
                     collapses into one node, which would fold the neutral label
                     and the status claim into a single string for a screen
                     reader and for any test reading the row. */}
-                {openState ? (
-                  <Text style={openState.open ? styles.openCue : styles.closedCue}>
-                    {t(openState.key, openState.vars)}
-                  </Text>
+                {status.openText ? (
+                  <Text style={status.open ? styles.openCue : styles.closedCue}>{status.openText}</Text>
                 ) : null}
                 <Ionicons
                   name={hoursOpen ? 'chevron-up' : 'chevron-down'}

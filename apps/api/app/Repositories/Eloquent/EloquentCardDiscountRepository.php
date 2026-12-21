@@ -2,6 +2,7 @@
 
 namespace App\Repositories\Eloquent;
 
+use App\Models\Builders\CardDiscountBuilder;
 use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\CardDiscount;
 use App\Models\Place;
@@ -13,12 +14,6 @@ use Illuminate\Support\Facades\DB;
 
 class EloquentCardDiscountRepository implements CardDiscountRepository
 {
-    /** @return Collection<int, CardDiscount> */
-    public function catalog(): Collection
-    {
-        return CardDiscount::query()->orderBy('id')->get();
-    }
-
     public function catalogCounts(): array
     {
         $issuers = CardDiscount::query()->toBase()
@@ -47,19 +42,20 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
                 ->whereNotIn('external_id', array_map(fn (CatalogDiscount $d) => $d->externalId, $discounts))
                 ->delete();
 
-            $catalog = $this->catalog();
+            $catalog = $this->forMatching()->get();
             $places = $assigned = 0;
 
             $this->placesWithPoint()
                 ->whereIn('country_code', Place::DISCOUNT_COUNTRIES)
                 ->whereNull('merged_into_place_id')
                 ->chunkById(500, function (Collection $chunk) use ($catalog, $match, &$places, &$assigned): void {
+                    $wanted = [];
                     foreach ($chunk as $place) {
-                        $ids = $match($place, $this->pointOf($place), $catalog);
-                        $place->cardDiscounts()->sync($ids);
-                        $places++;
-                        $assigned += $ids === [] ? 0 : 1;
+                        $wanted[$place->id] = $match($place, $this->pointOf($place), $catalog);
                     }
+                    $this->assign($wanted);
+                    $places += count($wanted);
+                    $assigned += count(array_filter($wanted));
                 });
 
             return ['places' => $places, 'assigned' => $assigned];
@@ -75,9 +71,50 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
             }
 
             // Shared, so a sync cannot delete a row between the match and the insert.
-            $catalog = CardDiscount::query()->orderBy('id')->sharedLock()->get();
-            $place->cardDiscounts()->sync($match($place, $this->pointOf($place), $catalog));
+            $catalog = $this->forMatching()->sharedLock()->get();
+            $this->assign([$place->id => $match($place, $this->pointOf($place), $catalog)]);
         });
+    }
+
+    /**
+     * Leave each of these places with exactly these discounts, in three queries
+     * for any number of them.
+     *
+     * @param  array<int, list<int>>  $wanted  discount ids by place id
+     */
+    private function assign(array $wanted): void
+    {
+        $gone = [];
+        $new = [];
+        $current = DB::table('place_card_discount')->whereIn('place_id', array_keys($wanted))->get()
+            ->groupBy('place_id')->map(fn ($rows) => $rows->pluck('card_discount_id')->all());
+        foreach ($wanted as $placeId => $ids) {
+            $has = $current->get($placeId, []);
+            foreach (array_diff($has, $ids) as $id) {
+                $gone[] = [$placeId, $id];
+            }
+            foreach (array_diff($ids, $has) as $id) {
+                $new[] = ['place_id' => $placeId, 'card_discount_id' => $id];
+            }
+        }
+
+        foreach (array_chunk($gone, 500) as $pairs) {
+            DB::table('place_card_discount')
+                ->whereRaw('(place_id, card_discount_id) IN ('.implode(', ', array_fill(0, count($pairs), '(?, ?)')).')', array_merge(...$pairs))
+                ->delete();
+        }
+        foreach (array_chunk($new, 500) as $rows) {
+            DB::table('place_card_discount')->insert($rows);
+        }
+    }
+
+    /**
+     * Everything imported, running or not (dates are checked when shown), with what
+     * matching reads and no more.
+     */
+    private function forMatching(): CardDiscountBuilder
+    {
+        return CardDiscount::query()->select(['id', 'merchant', 'departments', 'points', 'points_incomplete'])->orderBy('id');
     }
 
     /** Places with their coordinates read in the same query, rather than one more each. */

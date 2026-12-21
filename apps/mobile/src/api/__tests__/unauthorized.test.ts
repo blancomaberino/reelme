@@ -1,6 +1,7 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
 
 import { api } from '@/api/client';
+import { queryClient } from '@/api/query-client';
 import { useSessionStore } from '@/stores/session';
 
 import { mockRouter } from '../../../jest.setup';
@@ -9,6 +10,7 @@ let mock: AxiosMockAdapter;
 
 beforeEach(() => {
   mockRouter.replace.mockClear();
+  mockRouter.push.mockClear();
   mock = new AxiosMockAdapter(api);
   mock.onAny().reply(401, { error: { code: 'unauthenticated', message: 'no' } });
 });
@@ -34,10 +36,13 @@ it('does not throw a guest out of a screen because something on it needs an acco
   expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 
-it('sends a guest to sign in when they do something that needs an account', async () => {
+it('asks a guest to sign in when they do something that needs an account, over the screen they were on', async () => {
   useSessionStore.setState({ user: null, status: 'guest' });
+  queryClient.setQueryData(['places', 'near'], ['what they were browsing']);
 
   await expect(api.post('/me/lists', { name: 'Playa' })).rejects.toBeTruthy();
 
-  expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
+  expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
+  expect(queryClient.getQueryData(['places', 'near'])).toEqual(['what they were browsing']);
+  queryClient.clear();
 });

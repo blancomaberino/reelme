@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -301,4 +302,32 @@ it('is on the daily schedule', function () {
         ->filter(fn ($event) => str_contains((string) $event->command, 'reelmap:discounts:sync'));
 
     expect($commands)->toHaveCount(1)->and($commands->first()->expression)->toBe('20 8 * * *');
+});
+
+it('assigns any number of places with the same few queries', function () {
+    $queries = function (int $more): int {
+        for ($i = 0; $i < $more; $i++) {
+            uruguayanPlace('Trouville');
+        }
+        CardDiscount::query()->delete();
+        listSays([listedDiscount()]);
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        test()->artisan('reelmap:discounts:sync', ['--force' => true])->assertSuccessful();
+
+        return count(DB::getQueryLog());
+    };
+
+    $few = $queries(2);
+    expect($queries(6))->toBe($few)
+        ->and(DB::table('place_card_discount')->count())->toBe(8);
+});
+
+it('takes the discounts from a place that turned out to be abroad', function () {
+    syncList([listedDiscount()]);
+    $place = uruguayanPlace('Trouville');
+    expect($place->cardDiscounts()->count())->toBe(1);
+
+    $place->update(['country_code' => 'AR']);
+    expect($place->cardDiscounts()->count())->toBe(0);
 });

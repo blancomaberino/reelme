@@ -62,13 +62,16 @@ api.interceptors.response.use(
     const url = error.config?.url ?? '';
     const isAuthPath = url.startsWith('/auth/'); // never self-trigger on login/register/logout
 
-    // A guest has no session to lose. Reading something that needs an account must
-    // not throw them out of the screen they were looking at; doing something that
-    // needs one still sends them to sign in.
-    const guestRead =
-      useSessionStore.getState().status === 'guest' && (error.config?.method ?? 'get').toLowerCase() === 'get';
+    const unauthorized = status === 401 && !isAuthPath;
 
-    if (status === 401 && !isAuthPath && !guestRead) {
+    if (unauthorized && useSessionStore.getState().status === 'guest') {
+      // No session ended, so there is nothing to tear down. Doing something that
+      // needs an account asks for one; reading something that does must not throw
+      // a guest out of the screen they were looking at.
+      if ((error.config?.method ?? 'get').toLowerCase() !== 'get') {
+        router.push('/(auth)/login');
+      }
+    } else if (unauthorized) {
       // Capture before clear() flips the status to 'guest'.
       const bootstrapping = useSessionStore.getState().status === 'loading';
       await clearToken();
