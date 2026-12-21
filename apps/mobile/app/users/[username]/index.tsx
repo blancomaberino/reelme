@@ -11,6 +11,7 @@ import { ProfileCounters } from '@/components/profile/profile-counters';
 import { ReportSheet } from '@/components/report-sheet';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
+import { safeBack } from '@/lib/nav';
 import { useConfirmBlock } from '@/lib/use-confirm-block';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
@@ -52,7 +53,7 @@ export default function UserProfileScreen() {
     if (!profile) return;
     // Back to where they came from: this profile is a 404 for them now, so staying
     // on it would show an error screen as the result of a successful action.
-    askToBlock(profile.username, () => (router.canGoBack() ? router.back() : router.replace('/(main)/map')));
+    askToBlock(profile.username, safeBack);
   };
 
   // Report and block, together and one tap away. They answer different

@@ -15,7 +15,7 @@ export function releaseList(qc: QueryClient, id: string): void {
   if (useMapStore.getState().filters.list?.id === id) useMapStore.getState().setList(null);
   // Not the whole `lists` prefix: that would ask again for the list that is gone.
   void qc.invalidateQueries({ queryKey: queryKeys.lists(), exact: true });
-  void qc.invalidateQueries({ queryKey: [...queryKeys.lists(), 'contains'] });
+  void qc.invalidateQueries({ queryKey: queryKeys.listsContainingAll() });
   void qc.invalidateQueries({ queryKey: queryKeys.mapAll() });
   void qc.invalidateQueries({ queryKey: queryKeys.myPlacesAll() });
 }
@@ -33,7 +33,7 @@ export function forgetList(qc: QueryClient, id: string): void {
 export function useLists(containsPlaceId?: string, opts?: { enabled?: boolean }) {
   return useQuery({
     enabled: opts?.enabled ?? true,
-    queryKey: containsPlaceId ? ([...queryKeys.lists(), 'contains', containsPlaceId] as const) : queryKeys.lists(),
+    queryKey: containsPlaceId ? queryKeys.listsContaining(containsPlaceId) : queryKeys.lists(),
     queryFn: async () => {
       const { data } = await api.get<{ data: PlaceListSummary[] }>('/me/lists', {
         params: containsPlaceId ? { contains: Number(containsPlaceId) } : undefined,

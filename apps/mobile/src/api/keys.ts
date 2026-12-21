@@ -141,6 +141,9 @@ export const queryKeys = {
   sharesListAll: () => ['shares', 'list'] as const,
   lists: () => ['lists'] as const,
   list: (id: string) => ['lists', id] as const,
+  /** The lists flagged with whether they hold one place, and the prefix of all of those. */
+  listsContaining: (placeId: string) => ['lists', 'contains', placeId] as const,
+  listsContainingAll: () => ['lists', 'contains'] as const,
   /** An invite, by its token. NOT under `lists`, whose entries are written to
    *  disk: the token is a credential. */
   groupInvite: (token: string) => ['group-invite', token] as const,

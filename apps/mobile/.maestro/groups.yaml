@@ -12,32 +12,48 @@
 # Preconditions: API stack + Metro up (`./scripts/dev.sh start`), app logged in,
 # running in Spanish (default locale).
 #
-# TEARDOWN: it deletes the group it creates.
+# TEARDOWN: it deletes the group it creates. The name is new on every run, so a
+# group left behind by a run that was cut short cannot fail the next one.
 #
 # Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/groups.yaml
 appId: pet.one.reelmap
 ---
+- evalScript: ${output.group = 'Prueba E2E ' + Date.now()}
 - launchApp
 - extendedWaitUntil:
     visible: ".*Perfil.*"
     timeout: 60000
-- tapOn: ".*Perfil, tab.*"
+# iOS reads "Perfil, tab, 7 of 7", Android ", Perfil".
+- tapOn: ".*Perfil(, tab.*)?"
 - scrollUntilVisible:
     element:
       id: "profile-groups"
     direction: DOWN
+# The rows move down when the counters arrive, and a tap aimed before that opens
+# "Mis listas", the row above (see legal-links.yaml).
+- extendedWaitUntil:
+    visible:
+      id: "profile-counter-followers"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 10000
 - tapOn:
     id: "profile-groups"
 
 - tapOn: "Nuevo grupo"
 - tapOn: "Nombre del grupo.*"
-- inputText: "Prueba E2E"
+- inputText: ${output.group}
 - tapOn: "Crear"
 
 - extendedWaitUntil:
     visible: "Todavía no hay lugares. Sumá el primero."
     timeout: 20000
-- assertVisible: "Invitar"
+# The name is on screen, by the same selector that later says it is gone...
+- assertVisible: ".*${output.group}.*"
+# ...and it is a real name, not the template typed as it was written.
+- assertVisible: "Prueba E2E [0-9]+"
+# iOS reads a button's icon before its title.
+- assertVisible: ".*Invitar"
 - takeScreenshot: build/maestro/group-created
 
 - tapOn:
@@ -54,4 +70,9 @@ appId: pet.one.reelmap
 - extendedWaitUntil:
     notVisible: "¿Eliminar este grupo?"
     timeout: 10000
-- assertNotVisible: "Prueba E2E"
+# Back on the list of groups first: a blank screen shows no name either. A row is
+# read as "name, places, people", so the bare name would never match one.
+- extendedWaitUntil:
+    visible: "Grupos"
+    timeout: 10000
+- assertNotVisible: ".*${output.group}.*"
