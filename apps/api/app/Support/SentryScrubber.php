@@ -62,6 +62,9 @@ class SentryScrubber
      */
     private const QUERY_WITH_BINDINGS = '/(\(Connection: [^\n]*?, SQL: ).*/s';
 
+    /** Where PostgreSQL quotes the row it refused: `DETAIL:  Key (email)=(…) already exists.` */
+    private const REFUSED_ROW = '/\b(DETAIL|CONTEXT):.*?(?=\(Connection: |\z)/s';
+
     /**
      * A bare coordinate pair, for the one carrier a query-string scrub misses.
      *
@@ -332,6 +335,7 @@ class SentryScrubber
         // `?? $text` and not a cast: a PCRE failure returns null, and casting
         // that to a string blanks the field instead of leaving it — erasing the
         // message an operator needed, quietly, in the failure case.
+        $text = preg_replace(self::REFUSED_ROW, '$1: '.self::REDACTED.' ', $text) ?? $text;
         $text = preg_replace(self::QUERY_WITH_BINDINGS, '$1'.self::REDACTED, $text) ?? $text;
 
         return preg_replace(self::COORD_PAIR, self::REDACTED, $text) ?? $text;

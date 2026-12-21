@@ -86,6 +86,22 @@ it('redacts what was bound to a failed query, and keeps what the database answer
         ->toBe('SQLSTATE[57014]: canceling statement due to statement timeout (Connection: pgsql, SQL: [redacted]');
 });
 
+it('redacts the row PostgreSQL quotes when it refuses one, and keeps the constraint', function (string $answer, string $kept) {
+    $error = new QueryException('pgsql', 'insert into users (email) values (?)', ['ana@example.com'], new PDOException($answer));
+
+    expect(scrubbed(exceptionMessage: $error->getMessage())->getExceptions()[0]->getValue())
+        ->toBe($kept.' (Connection: pgsql, SQL: [redacted]');
+})->with([
+    'a duplicate' => [
+        "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"\nDETAIL:  Key (email)=(ana@example.com) already exists.",
+        "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"\nDETAIL: [redacted]",
+    ],
+    'a missing value, on two lines' => [
+        "SQLSTATE[23502]: Not null violation: 7 ERROR:  null value in column \"name\"\nDETAIL:  Failing row contains (1, ana@example.com,\nnull).",
+        "SQLSTATE[23502]: Not null violation: 7 ERROR:  null value in column \"name\"\nDETAIL: [redacted]",
+    ],
+]);
+
 it('leaves an ordinary message alone — a redaction that eats everything gets turned off', function () {
     // The positive control for the regex's narrowness. Integers and single
     // decimals are not coordinates; a pattern that ate them would redact ids,
