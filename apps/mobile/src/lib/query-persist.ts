@@ -162,7 +162,8 @@ export function isPersistableKey(key: readonly unknown[]): boolean {
   return false;
 }
 
-/** True when a map query key's filters scope it to the viewer's own places. */
+/** True when a map query key's filters scope it to the viewer's own places, or to
+ *  a list they can open. A group's pins are places, with nobody's name on them. */
 function isOwnMapScope(filters: unknown): boolean {
   if (typeof filters !== 'object' || filters === null) return false;
   const { filter, list, cards } = filters as { filter?: unknown; list?: unknown; cards?: unknown };

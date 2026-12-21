@@ -5,12 +5,11 @@
   "description": "A person in a group, as the other people in it see them. Not a UserSummary: that one is only for people who agreed to PUBLIC attribution, while a private profile does appear here, because they chose to join.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "username", "name", "avatar_path", "role"],
+  "required": ["id", "username", "name", "role"],
   "properties": {
     "id": { "type": "string" },
     "username": { "type": "string" },
     "name": { "type": ["string", "null"] },
-    "avatar_path": { "type": ["string", "null"] },
     "role": { "enum": ["owner", "member"] }
   }
 }

@@ -1,5 +1,8 @@
 import { QueryClient } from '@tanstack/react-query';
 
+/** How long an answer counts as fresh, unless a query says otherwise. */
+export const DEFAULT_STALE_MS = 60_000;
+
 /**
  * The app's one QueryClient.
  *
@@ -7,9 +10,6 @@ import { QueryClient } from '@tanstack/react-query';
  * it too — the axios interceptor has to tear the cache down on a 401, and it
  * cannot import a route file to get at it.
  */
-/** How long an answer counts as fresh, unless a query says otherwise. */
-export const DEFAULT_STALE_MS = 60_000;
-
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

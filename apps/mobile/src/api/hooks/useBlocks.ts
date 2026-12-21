@@ -66,6 +66,8 @@ export function useUnblockUser() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.blocks() });
       void qc.invalidateQueries({ queryKey: ['feed'] });
+      // They are visible again in the groups we share.
+      void qc.invalidateQueries({ queryKey: queryKeys.lists() });
     },
   });
 }

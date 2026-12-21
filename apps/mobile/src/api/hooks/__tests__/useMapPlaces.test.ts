@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { createElement, type ReactNode } from 'react';
+import { Alert } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Region } from '@/lib/geo';
@@ -214,6 +215,7 @@ it('reports the age of the rows ON SCREEN, not 0, while a new viewport loads', a
 
 it('lets go of a list that is gone, and keeps one that merely failed to load', async () => {
   const list = { id: '5', name: 'Trip', isGroup: true };
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   useMapStore.getState().setList(list);
   mock.onGet('/map/places').reply(500);
   const failed = renderHook(() => useMapPlaces(REGION, { list }), { wrapper });
@@ -224,4 +226,7 @@ it('lets go of a list that is gone, and keeps one that merely failed to load', a
   mock.onGet('/map/places').reply(404);
   renderHook(() => useMapPlaces({ ...REGION, latitude: 10 }, { list }), { wrapper });
   await waitFor(() => expect(useMapStore.getState().filters.list).toBeNull());
+  // Said once: the pins are about to change under the person looking at them.
+  expect(alertSpy.mock.calls.map((c) => c[0])).toEqual(['No longer available']);
+  alertSpy.mockRestore();
 });

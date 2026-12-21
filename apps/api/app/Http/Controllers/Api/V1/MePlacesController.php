@@ -188,7 +188,7 @@ class MePlacesController extends Controller
      * Permanently drop the caller's connection to a place: delete their
      * place_sources to it (per-place, so a multi-place post's siblings stay),
      * delete any of their shares left with no places, un-save from all their
-     * lists, and clear any hide. Then recompute the (canonical) place's counters.
+     * lists (not from groups, which are other people's too), and clear any hide. Then recompute the (canonical) place's counters.
      */
     private function fullyRemove(User $user, Place $place): void
     {

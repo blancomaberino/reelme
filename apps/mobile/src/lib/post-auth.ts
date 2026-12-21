@@ -8,8 +8,13 @@ import { useUiStore } from '@/stores/ui';
  * (T-025), then a group invite, then the map.
  */
 export function postAuthRoute(): Href {
-  const { pendingShare, pendingGroupInvite } = useUiStore.getState();
+  const { pendingShare, pendingGroupInvite, setPendingGroupInvite } = useUiStore.getState();
   if (pendingShare) return '/(main)/share';
-  if (pendingGroupInvite) return { pathname: '/group/[token]', params: { token: pendingGroupInvite } };
+  if (pendingGroupInvite) {
+    // Used up HERE and nowhere else: the invite screen is still mounted under the
+    // sign-in, and clearing it there on `authed` beat this read to it.
+    setPendingGroupInvite(null);
+    return { pathname: '/group/[token]', params: { token: pendingGroupInvite } };
+  }
   return '/(main)/map';
 }

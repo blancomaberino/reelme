@@ -12,7 +12,9 @@ use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\HiddenPlace;
 use App\Models\Place;
 use App\Models\PlaceList;
+use App\Services\Lists\GroupMembership;
 use App\Services\Lists\GroupRoster;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -24,6 +26,8 @@ use Illuminate\Http\Request;
  */
 class PlaceListController extends Controller
 {
+    public function __construct(private readonly GroupMembership $groups) {}
+
     public function index(Request $request): JsonResponse
     {
         // `?contains={placeId}` flags which lists already hold a place — powers
@@ -79,19 +83,20 @@ class PlaceListController extends Controller
     public function addPlace(Request $request, PlaceList $list, Place $place): JsonResponse
     {
         $this->assertAccess($request, $list);
+        $request->validate(['note' => ['nullable', 'string', 'max:280']]);
         // What goes into a group is shown to other people, so it must be a place
         // they could have found themselves.
         abort_if($list->is_group && ! $place->isPubliclyVisible(), 404);
 
         $note = $request->string('note')->trim()->value();
-        $item = $list->items()->firstOrCreate(
+        $item = $this->change($request, $list, fn (PlaceList $list) => $list->items()->firstOrCreate(
             ['place_id' => $place->id],
             [
                 'note' => $note !== '' ? $note : null,
                 'position' => (int) $list->items()->max('position') + 1,
                 'added_by_user_id' => $list->is_group ? $request->user()->id : null,
             ],
-        );
+        ));
         $list->touch();
 
         // Saving a place is a "re-add" — un-hide it from my map (T-071) if I'd
@@ -107,7 +112,7 @@ class PlaceListController extends Controller
     public function removePlace(Request $request, PlaceList $list, Place $place): JsonResponse
     {
         $this->assertAccess($request, $list);
-        $list->items()->where('place_id', $place->id)->delete();
+        $this->change($request, $list, fn (PlaceList $list) => $list->items()->where('place_id', $place->id)->delete());
         $list->touch();
 
         // If this was the last list holding a sourceless saved place, it is now
@@ -175,6 +180,20 @@ class PlaceListController extends Controller
     private function assertAccess(Request $request, PlaceList $list): void
     {
         abort_unless($list->isAccessibleBy($request->user()), 404);
+    }
+
+    /**
+     * Change which places a list holds. A group has several writers, so its row is
+     * locked and the caller's place in it checked again.
+     *
+     * @template T
+     *
+     * @param  Closure(PlaceList): T  $work
+     * @return T
+     */
+    private function change(Request $request, PlaceList $list, Closure $work): mixed
+    {
+        return $list->is_group ? $this->groups->contribute($list, $request->user(), $work) : $work($list);
     }
 
     /**

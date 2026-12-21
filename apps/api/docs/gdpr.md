@@ -35,7 +35,8 @@ to survive long enough to be restorable.
 `platform_accounts` (the OAuth tokens — live credentials, and the most dangerous
 thing here to leave behind), `devices`, `personal_access_tokens`, `sessions`,
 `notifications`, `follows` (both directions), `reviews`, `review_reports`,
-`place_lists`, `user_place_tags`, `hidden_places`, `feed_dismissals`,
+`place_lists` (after the handover below), `place_list_members`,
+`user_place_tags`, `hidden_places`, `feed_dismissals`,
 `invitations`, `influencer_claims`, `place_claims`, verification codes, password
 resets, the avatar object, and **unpublished shares** with their analysis runs,
 corrections and media.
@@ -44,6 +45,12 @@ corrections and media.
 `place_merges.performed_by_user_id`, the `reviewed_by_user_id` columns, and
 `redemptions.redeemed_by_user_id` (a code this person scanned as venue staff is
 the restaurant's billing record).
+
+**Handed over** — a group (`place_lists.is_group`) with somebody else in it. Its
+places are other people's too, so it passes to the oldest live member, name
+included, and its invite link dies. What this person wrote in any group goes:
+`place_list_items.note` and `added_by_user_id` are nulled. A **ban** hands groups
+over as well (`BanUser`), because nothing else would ever give them an owner.
 
 **Kept** — `ledger_entries`, `redemptions`, `payouts`, published `shares` and
 the `places`/`place_sources` they created. Note that "kept" is not "untouched":

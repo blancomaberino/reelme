@@ -18,12 +18,12 @@ final class GroupRoster
 {
     /**
      * @param  array<int, User>  $people  keyed by user id, owner first
-     * @param  list<int>  $invisible
+     * @param  list<int>  $silenced  whose notes this viewer must not read
      */
     private function __construct(
         private readonly int $ownerId,
         private readonly array $people,
-        private readonly array $invisible,
+        private readonly array $silenced,
     ) {}
 
     public static function for(PlaceList $group, User $viewer): self
@@ -39,7 +39,11 @@ final class GroupRoster
             }
         }
 
-        return new self((int) $group->user_id, $people, $invisible);
+        // Somebody who merely left keeps their words here; a banned or departing
+        // account does not.
+        $gone = User::onlyTrashed()->whereIn('id', $group->items()->select('added_by_user_id'))->pluck('id')->all();
+
+        return new self((int) $group->user_id, $people, [...$invisible, ...$gone]);
     }
 
     /** @return list<array<string, mixed>> */
@@ -61,10 +65,10 @@ final class GroupRoster
         return $person === null ? null : $this->describe($person);
     }
 
-    /** A note is its author's words, so a block hides it with their name. */
+    /** A note is its author's words, so it is hidden along with their name. */
     public function note(PlaceListItem $item): ?string
     {
-        return in_array($item->added_by_user_id, $this->invisible, true) ? null : $item->note;
+        return in_array($item->added_by_user_id, $this->silenced, true) ? null : $item->note;
     }
 
     /**
@@ -80,7 +84,6 @@ final class GroupRoster
             'id' => (string) $person->id,
             'username' => $person->username,
             'name' => $person->name,
-            'avatar_path' => $person->avatar_path,
             'role' => $person->id === $this->ownerId ? 'owner' : 'member',
         ];
     }

@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
+import { Alert } from 'react-native';
 
+import { useT } from '@/i18n';
 import { bboxParam, mapQueryFor, nearParam, type Region } from '@/lib/geo';
 import { loadFailure } from '@/lib/load-failure';
 import type { ViewerPoint } from '@/lib/use-viewer-position';
@@ -98,12 +100,16 @@ export function useMapPlaces(region: Region | null, filters: MapFilters, viewer:
   // Scoped to a list that is gone (deleted, or a group I was put out of): every
   // retry would 404 again, so go back to the personal map.
   const qc = useQueryClient();
+  const t = useT();
   const goneListId = filters.list && query.isError && loadFailure(query.error, false) === 'notFound' ? filters.list.id : null;
   useEffect(() => {
     // Only while the map still is on it: releasing asks for the map again, and a
     // caller holding on to the old filter would 404 round and round.
-    if (goneListId && useMapStore.getState().filters.list?.id === goneListId) releaseList(qc, goneListId);
-  }, [goneListId, qc]);
+    if (goneListId && useMapStore.getState().filters.list?.id === goneListId) {
+      releaseList(qc, goneListId);
+      Alert.alert(t('lists.gone.title'), t('lists.gone.body'));
+    }
+  }, [goneListId, qc, t]);
 
   // The age of the rows ON SCREEN — see `MapData.fetchedAt` for why this is not
   // `dataUpdatedAt`. Zero when there is nothing yet, which the sheet reads as

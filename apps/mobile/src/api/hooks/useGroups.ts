@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { loadFailure } from '@/lib/load-failure';
+
 import { api } from '../client';
 import { queryKeys } from '../keys';
 import type { GroupInvite, PlaceListSummary } from '../lists';
@@ -55,11 +57,14 @@ function deleteMember(v: { listId: string; userId: string }) {
   return api.delete(`/me/lists/${encodeURIComponent(v.listId)}/members/${encodeURIComponent(v.userId)}`);
 }
 
-/** Put somebody out (owner). */
+/** Put somebody out (owner). Somebody who has already left is what was asked for. */
 export function useRemoveMember() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: deleteMember,
+    mutationFn: (v: { listId: string; userId: string }) =>
+      deleteMember(v).catch((error: unknown) => {
+        if (loadFailure(error, false) !== 'notFound') throw error;
+      }),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.lists() }),
   });
 }

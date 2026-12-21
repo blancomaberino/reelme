@@ -334,6 +334,7 @@ export const es: Record<MessageKey, string> = {
   'groups.people': 'Personas',
   'groups.seePeople': 'Ver quiénes están',
   'groups.you': 'Vos',
+  'groups.more': 'Más sobre @{{username}}',
   'groups.owner': 'Creó el grupo',
   'groups.addedBy': 'Lo sumó @{{username}}',
   'groups.addedByYou': 'Lo sumaste vos',
@@ -363,7 +364,7 @@ export const es: Record<MessageKey, string> = {
 
   'groupInvite.header': 'Invitación',
   'groupInvite.invitedBy': '@{{username}} te invitó a un grupo',
-  'groupInvite.privacy': 'Quienes están en el grupo van a ver tu nombre, tu usuario y los lugares que sumes, aunque tu perfil sea privado.',
+  'groupInvite.privacy': 'Quienes están en el grupo van a ver tu nombre, tu usuario, y los lugares y notas que sumes, aunque tu perfil sea privado.',
   'groupInvite.join': 'Sumarme al grupo',
   'groupInvite.open': 'Ya estás en el grupo. Abrirlo',
   'groupInvite.full': 'Este grupo está completo.',
@@ -965,7 +966,7 @@ export const es: Record<MessageKey, string> = {
     'Te mandamos por mail el link de descarga cuando el archivo esté listo. Puede tardar unas horas.',
   'privacy.delete.title': 'Eliminar mi cuenta',
   'privacy.delete.body':
-    'Elimina para siempre tu cuenta, tus compartidos, tus lugares guardados, tus listas y tus reseñas. Los lugares que otras personas descubrieron gracias a vos siguen en el mapa, sin atribución a nadie. Los registros de pagos y canjes se conservan durante el plazo que exige la ley.',
+    'Elimina para siempre tu cuenta, tus compartidos, tus lugares guardados, tus listas y tus reseñas. Los lugares que otras personas descubrieron gracias a vos siguen en el mapa, sin atribución a nadie. Los grupos que creaste pasan a otro integrante, sin tu nombre ni tus notas. Los registros de pagos y canjes se conservan durante el plazo que exige la ley.',
   'privacy.delete.action': 'Eliminar cuenta',
   'privacy.delete.confirmTitle': '¿Eliminar tu cuenta?',
   'privacy.delete.confirmBody':

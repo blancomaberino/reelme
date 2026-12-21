@@ -30,10 +30,9 @@ export default function GroupInviteScreen() {
   const invite = useGroupInvite(token, status === 'authed');
   const accept = useAcceptInvite();
 
-  // Kept for a guest so that signing in comes back here, and dropped once it has.
+  // Kept for a guest so that signing in comes back here; `postAuthRoute` drops it.
   useEffect(() => {
     if (status === 'guest' && token) useUiStore.getState().setPendingGroupInvite(token);
-    if (status === 'authed') useUiStore.getState().setPendingGroupInvite(null);
   }, [status, token]);
 
   const open = (id: string, name: string) => router.replace({ pathname: '/lists/[id]', params: { id, name } });
@@ -56,13 +55,14 @@ export default function GroupInviteScreen() {
         <GuestPrompt icon="people-outline" title={t('groupInvite.guest.title')} body={t('groupInvite.guest.body')} />
       );
     }
-    // Before `data`: a refetch that fails leaves the old answer in place.
-    if (isError || (isPaused && !data)) {
-      const gone = loadFailure(error, isPaused) === 'notFound';
+    // A dead invite hides the answer we had; a dropped connection does not.
+    const failed = isError || isPaused;
+    const gone = failed && loadFailure(error, isPaused) === 'notFound';
+    if (gone || (failed && !data)) {
       return (
         <View style={styles.center}>
           <Ionicons name={gone ? 'link-outline' : 'cloud-offline-outline'} size={40} color={c.muted} />
-          {gone ? <Text style={styles.title}>{t('groupInvite.gone.title')}</Text> : null}
+          {gone ? <Text style={styles.title} accessibilityRole="header">{t('groupInvite.gone.title')}</Text> : null}
           <Text style={styles.text}>{t(gone ? 'groupInvite.gone.body' : 'lists.loadError')}</Text>
           {gone ? null : (
             <Button title={t('common.tryAgain')} variant="secondary" onPress={() => void invite.refetch()} />
@@ -76,8 +76,10 @@ export default function GroupInviteScreen() {
     return (
       <View style={styles.center}>
         <Ionicons name="people" size={48} color={c.primary} />
-        <Text style={styles.text}>{t('groupInvite.invitedBy', { username: data.owner_username })}</Text>
-        <Text style={styles.name}>{data.name}</Text>
+        {joinedId ? null : (
+          <Text style={styles.text}>{t('groupInvite.invitedBy', { username: data.owner_username })}</Text>
+        )}
+        <Text style={styles.name} accessibilityRole="header">{data.name}</Text>
         <Text style={styles.text}>
           {`${t('groups.peopleCount', { count: data.members_count })} · ${t('lists.itemsCount', { count: data.items_count })}`}
         </Text>

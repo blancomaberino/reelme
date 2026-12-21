@@ -343,6 +343,7 @@ export const en = {
   'groups.people': 'People',
   'groups.seePeople': 'See who is in it',
   'groups.you': 'You',
+  'groups.more': 'More about @{{username}}',
   'groups.owner': 'Started the group',
   'groups.addedBy': 'Added by @{{username}}',
   'groups.addedByYou': 'Added by you',
@@ -350,14 +351,14 @@ export const en = {
   'groups.invite': 'Invite',
   'groups.invite.message': 'Join “{{name}}” on Reelmap and let’s map the places we want to go. The link expires in 7 days.',
   'groups.invite.error': 'Couldn’t create the link. Try again.',
-  'groups.revoke': 'Cancel the invite link',
-  'groups.revoke.title': 'Cancel the link?',
+  'groups.revoke': 'Turn off the invite link',
+  'groups.revoke.title': 'Turn off the invite link?',
   'groups.revoke.message': 'Whoever has it won’t be able to join. People already in the group stay.',
-  'groups.revoke.cta': 'Cancel link',
+  'groups.revoke.cta': 'Turn off',
   'groups.revoke.done': 'The link no longer works.',
   'groups.remove': 'Remove @{{username}}',
   'groups.remove.title': 'Remove @{{username}}?',
-  'groups.remove.message': 'They stop seeing the group, and the invite link is cancelled. The places they added stay.',
+  'groups.remove.message': 'They stop seeing the group, and the invite link stops working. The places they added stay.',
   'groups.remove.cta': 'Remove',
   'groups.leave': 'Leave group',
   'groups.leave.title': 'Leave “{{name}}”?',
@@ -372,13 +373,13 @@ export const en = {
 
   'groupInvite.header': 'Invitation',
   'groupInvite.invitedBy': '@{{username}} invited you to a group',
-  'groupInvite.privacy': 'People in the group will see your name, your username and the places you add, even if your profile is private.',
+  'groupInvite.privacy': 'People in the group will see your name, your username, and the places and notes you add, even if your profile is private.',
   'groupInvite.join': 'Join the group',
   'groupInvite.open': 'You’re already in. Open it',
   'groupInvite.full': 'This group is full.',
   'groupInvite.joinError': 'We couldn’t add you. Try again.',
   'groupInvite.gone.title': 'This invitation no longer works',
-  'groupInvite.gone.body': 'It may have expired or been cancelled. Ask for a new one.',
+  'groupInvite.gone.body': 'It may have expired or been turned off. Ask for a new one.',
   'groupInvite.guest.title': 'You were invited to a group',
   'groupInvite.guest.body': 'Sign in or create an account to see the group and join.',
 
@@ -986,7 +987,7 @@ export const en = {
   // influencer or a restaurant owner that is the material fact about deleting
   // their account. A diner never has these rows and can read past it.
   'privacy.delete.body':
-    'Deletes your account, your shares, your saved places, your lists and your reviews for good. Places other people found through you stay on the map, credited to nobody. Payment and redemption records are kept for as long as the law requires.',
+    'Deletes your account, your shares, your saved places, your lists and your reviews for good. Places other people found through you stay on the map, credited to nobody. A group you started passes to somebody else in it, without your name or your notes. Payment and redemption records are kept for as long as the law requires.',
   // Shorter than the heading above it on purpose: the heading names the right,
   // the button names the act, and the confirm dialog carries the full weight.
   'privacy.delete.action': 'Delete account',

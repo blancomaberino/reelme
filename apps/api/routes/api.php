@@ -390,7 +390,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/me/lists/{list}/invite', [GroupController::class, 'invite']);
             Route::delete('/me/lists/{list}/invite', [GroupController::class, 'revokeInvite']);
             Route::delete('/me/lists/{list}/members/{userId}', [GroupController::class, 'removeMember'])
-                ->whereNumber('userId');
+                ->where('userId', '[0-9]{1,18}');
             Route::post('/group-invites/preview', [GroupController::class, 'preview']);
             Route::post('/group-invites/accept', [GroupController::class, 'accept']);
             // Save-a-copy of a shared list into the caller's own lists (T-063);

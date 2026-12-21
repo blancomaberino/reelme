@@ -52,6 +52,10 @@ return new class extends Migration
     {
         // Without `is_group` a group is indistinguishable from a personal list,
         // and its owner's own map would absorb everybody else's pins and notes.
+        //
+        // Not undone: `place_merges` snapshots taken meanwhile name
+        // `added_by_user_id`, so undoing such a merge after this fails and leaves
+        // the merge in place.
         DB::table('place_lists')->where('is_group', true)->delete();
 
         Schema::table('place_list_items', function (Blueprint $table): void {

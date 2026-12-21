@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Gdpr\UserDataExporter;
 use App\Services\Gdpr\UserDataPurger;
 use App\Services\Lists\GroupMembership;
+use App\Services\Moderation\BanUser;
 use App\Services\Moderation\BlockUsers;
 use App\Services\Places\PlaceMerger;
 use Illuminate\Database\QueryException;
@@ -113,6 +114,59 @@ it('keeps renaming, deleting, inviting and putting people out to the owner', fun
     expect($group->fresh()->name)->toBe('Viaje')->and($group->members()->count())->toBe(2);
 });
 
+it('lets the owner rename a group and delete it with everything in it', function () {
+    $group = groupOf($this->ana, [$this->beto]);
+    $group->items()->create(['place_id' => spot()->id, 'added_by_user_id' => $this->beto->id]);
+    $other = groupOf($this->ana, [$this->beto], 'Otro');
+    Sanctum::actingAs($this->ana);
+
+    $this->patchJson("/api/v1/me/lists/{$group->id}", ['name' => 'Finde'])->assertOk()
+        ->assertJsonPath('data.name', 'Finde')->assertJsonPath('data.members_count', 2);
+    $this->deleteJson("/api/v1/me/lists/{$group->id}")->assertSuccessful();
+
+    expect(DB::table('place_list_members')->pluck('place_list_id')->all())->toBe([$other->id])
+        ->and(DB::table('place_list_items')->count())->toBe(0);
+});
+
+it('lets a member take out a place somebody else added, and only that one', function () {
+    $group = groupOf($this->ana, [$this->beto]);
+    [$out, $stays] = [spot('Sale'), spot('Queda')];
+    foreach ([$out, $stays] as $place) {
+        $group->items()->create(['place_id' => $place->id, 'added_by_user_id' => $this->ana->id]);
+    }
+    Sanctum::actingAs($this->beto);
+
+    $this->deleteJson("/api/v1/me/lists/{$group->id}/places/{$out->id}")->assertOk()
+        ->assertJsonPath('data.items.*.place.name', ['Queda']);
+    expect($group->items()->pluck('place_id')->all())->toBe([$stays->id]);
+});
+
+it('refuses a place from somebody put out while their request was on its way', function () {
+    $group = groupOf($this->ana, [$this->beto]);
+    $spot = spot();
+    // Out right after the request is let in, before it takes the group's lock.
+    $out = false;
+    DB::listen(function ($query) use ($group, &$out): void {
+        if (! $out && str_contains($query->sql, 'exists') && str_contains($query->sql, 'place_list_members')) {
+            $out = true;
+            DB::table('place_list_members')->where('place_list_id', $group->id)->delete();
+        }
+    });
+    Sanctum::actingAs($this->beto);
+
+    $this->postJson("/api/v1/me/lists/{$group->id}/places/{$spot->id}")->assertNotFound();
+    expect($out)->toBeTrue()->and($group->items()->count())->toBe(0);
+});
+
+it('answers 422 to a note that does not fit and 404 to an impossible member id', function () {
+    $group = groupOf($this->ana);
+    Sanctum::actingAs($this->ana);
+
+    $this->postJson("/api/v1/me/lists/{$group->id}/places/".spot()->id, ['note' => str_repeat('a', 281)])
+        ->assertUnprocessable();
+    $this->deleteJson("/api/v1/me/lists/{$group->id}/members/99999999999999999999")->assertNotFound();
+});
+
 it('never lets a membership row open a personal list', function () {
     $personal = PlaceList::factory()->for($this->ana)->create();
     $personal->members()->create(['user_id' => $this->beto->id]);
@@ -168,7 +222,9 @@ it('gives the same 404 for an unknown, a revoked, a blocked and an ownerless inv
     $ownerless = $try($token)->assertNotFound()->json();
     $this->ana->restore();
 
-    app(GroupMembership::class)->revokeInvite($group);
+    Sanctum::actingAs($this->ana);
+    $this->deleteJson("/api/v1/me/lists/{$group->id}/invite")->assertSuccessful();
+    Sanctum::actingAs($this->beto);
     $revoked = $try($token)->assertNotFound()->json();
 
     expect([$blocked['error']['message'] ?? $blocked, $ownerless['error']['message'] ?? $ownerless, $revoked['error']['message'] ?? $revoked])
@@ -412,4 +468,59 @@ it('serves an invite page that never asks for the token', function () {
 it('requires an account to open or accept an invite', function () {
     $this->postJson('/api/v1/group-invites/preview', ['token' => 'x'])->assertUnauthorized();
     $this->postJson('/api/v1/group-invites/accept', ['token' => 'x'])->assertUnauthorized();
+});
+
+it('passes a banned owner’s group on, keeps them as an unseen member and hides what they wrote', function () {
+    $group = groupOf($this->ana, [$this->beto, $this->eva]);
+    $group->items()->create(['place_id' => spot()->id, 'added_by_user_id' => $this->ana->id, 'note' => 'insulto']);
+
+    app(BanUser::class)->handle($this->ana);
+
+    Sanctum::actingAs($this->beto);
+    $this->getJson("/api/v1/me/lists/{$group->id}")->assertOk()
+        ->assertJsonPath('data.role', 'owner')
+        ->assertJsonCount(2, 'data.members')
+        ->assertJsonPath('data.items.0.added_by', null)
+        ->assertJsonPath('data.items.0.note', null);
+
+    // Unbanned, they are back in it, not back in charge of it.
+    $this->ana->restore();
+    Sanctum::actingAs($this->ana);
+    $this->getJson("/api/v1/me/lists/{$group->id}")->assertOk()
+        ->assertJsonPath('data.role', 'member')
+        ->assertJsonPath('data.items.0.note', 'insulto');
+});
+
+it('waits for a group that is changing hands before separating two of its members', function () {
+    $group = groupOf($this->eva, [$this->ana, $this->beto]);
+    // One connection cannot race itself, so: which groups does the block lock?
+    $locked = [];
+    DB::listen(function ($query) use (&$locked): void {
+        if (str_ends_with($query->sql, ' for update')) {
+            array_push($locked, ...DB::select(substr($query->sql, 0, -strlen(' for update')), $query->bindings));
+        }
+    });
+
+    app(BlockUsers::class)->block($this->ana, $this->beto);
+
+    // Eva's group is locked although neither owns it, and both stay in it.
+    expect(array_column($locked, 'id'))->toBe([$group->id])->and($group->members()->count())->toBe(2);
+});
+
+it('undoes a merge although a group in it was deleted meanwhile', function () {
+    [$winner, $loser] = [spot('Uno'), spot('Dos')];
+    $group = groupOf($this->ana);
+    $kept = groupOf($this->ana, [], 'Otro');
+    foreach ([$group, $kept] as $g) {
+        foreach ([$winner, $loser] as $place) {
+            $g->items()->create(['place_id' => $place->id, 'added_by_user_id' => $this->ana->id]);
+        }
+    }
+    app(PlaceMerger::class)->merge($winner, $loser);
+    $group->delete();
+
+    app(PlaceMerger::class)->unmerge(PlaceMerge::query()->sole());
+
+    expect($kept->items()->count())->toBe(2)
+        ->and(DB::table('place_list_items')->count())->toBe(2);
 });

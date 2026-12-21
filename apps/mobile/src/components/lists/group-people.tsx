@@ -5,9 +5,11 @@ import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'rea
 import { useInviteToken, useRemoveMember, useRevokeInvite } from '@/api/hooks/useGroups';
 import type { GroupMember, PlaceListDetail } from '@/api/lists';
 import { Button } from '@/components/button';
+import { ReportSheet } from '@/components/report-sheet';
 import { SheetShell } from '@/components/sheet-shell';
 import { useT } from '@/i18n';
 import { groupInviteDeepLink, groupInviteWebUrl } from '@/lib/directions';
+import { useConfirmBlock } from '@/lib/use-confirm-block';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
@@ -18,7 +20,7 @@ type Props = {
   onLeave: () => void;
 };
 
-const FACES = 4;
+const FACES = 3;
 
 /** Who is in a group: a strip over its map, the full list one tap away, and Invite. */
 export function GroupPeople({ group, onLeave }: Props) {
@@ -30,6 +32,8 @@ export function GroupPeople({ group, onLeave }: Props) {
   const invite = useInviteToken();
   const revoke = useRevokeInvite();
   const removeMember = useRemoveMember();
+  const { confirmBlock, isPending: blocking } = useConfirmBlock();
+  const [reporting, setReporting] = useState<GroupMember | null>(null);
 
   const members = group.members ?? [];
   const owns = group.role === 'owner';
@@ -64,6 +68,15 @@ export function GroupPeople({ group, onLeave }: Props) {
         style: 'destructive',
         onPress: () => removeMember.mutate({ listId: group.id, userId: member.id }, { onError: failed }),
       },
+    ]);
+
+  // Here and not only on their profile: a private one does not open for the rest
+  // of the group, who read what they write in it all the same.
+  const onMore = (member: GroupMember) =>
+    Alert.alert(`@${member.username}`, undefined, [
+      { text: t('report.action'), onPress: () => setReporting(member) },
+      { text: t('block.action'), style: 'destructive', onPress: () => confirmBlock(member.username) },
+      { text: t('common.cancel'), style: 'cancel' },
     ]);
 
   return (
@@ -115,9 +128,21 @@ export function GroupPeople({ group, onLeave }: Props) {
                   accessibilityRole="button"
                   accessibilityLabel={t('groups.remove', { username: m.username })}
                   onPress={() => onRemove(m)}
-                  hitSlop={12}
+                  style={styles.rowAction}
                 >
                   <Ionicons name="person-remove-outline" size={20} color={c.danger} />
+                </Pressable>
+              ) : null}
+              {m.id !== meId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('groups.more', { username: m.username })}
+                  accessibilityHint={t('profileUser.more.hint')}
+                  onPress={() => onMore(m)}
+                  disabled={blocking}
+                  style={styles.rowAction}
+                >
+                  <Ionicons name="ellipsis-horizontal" size={20} color={c.text} />
                 </Pressable>
               ) : null}
             </View>
@@ -137,6 +162,15 @@ export function GroupPeople({ group, onLeave }: Props) {
             )}
           </View>
         </ScrollView>
+        {/* Inside this sheet, or iOS would not present it over it. */}
+        {reporting ? (
+          <ReportSheet
+            visible
+            onClose={() => setReporting(null)}
+            target={{ type: 'user', id: reporting.id }}
+            subject={`@${reporting.username}`}
+          />
+        ) : null}
       </SheetShell>
     </View>
   );
@@ -156,6 +190,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     strip: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: space.sm,
@@ -176,8 +211,10 @@ const makeStyles = (c: Palette) =>
       justifyContent: 'center',
     },
     initial: { ...type.body, fontWeight: '700', color: c.primary },
-    count: { ...type.body, color: c.text, marginLeft: space.xs, flexShrink: 1 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
+    count: { ...type.body, color: c.text, marginLeft: space.xs },
+    row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
+    // 48: Android's minimum, and past iOS's 44.
+    rowAction: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
     rowBody: { flex: 1 },
     name: { ...type.bodyLg, color: c.text },
     sub: { ...type.bodySm, color: c.muted },

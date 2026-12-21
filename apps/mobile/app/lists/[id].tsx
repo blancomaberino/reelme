@@ -16,6 +16,7 @@ import { ScreenHeader } from '@/components/screen-header';
 import { PlaceMarker } from '@/components/map/place-marker';
 import { useT } from '@/i18n';
 import { listShareUrl, listWebUrl } from '@/lib/directions';
+import { regionToParams } from '@/lib/initial-region';
 import { loadFailure } from '@/lib/load-failure';
 import { fitRegion } from '@/lib/map-region';
 import { safeBack } from '@/lib/nav';
@@ -85,6 +86,22 @@ export default function ListDetailScreen() {
 
   const items = useMemo(() => list?.items ?? [], [list?.items]);
   const region = useMemo(() => fitRegion(items.map((i) => i.place)), [items]);
+
+  // Framed on the list's own places: a group's are often in a city this phone's
+  // map has never been to.
+  const onViewMap = () =>
+    router.push({
+      pathname: '/(main)/map',
+      params: {
+        list: id as string,
+        listName: list?.name ?? '',
+        listKind: isGroup ? 'group' : 'personal',
+        ...(region ? regionToParams(region) : {}),
+        // The map tab stays mounted and acts on a CHANGE of params, so asking for
+        // the same list twice has to look like one.
+        openedAt: String(Date.now()),
+      },
+    });
   const memberIds = useMemo(() => new Set(items.map((i) => i.place.id)), [items]);
 
   const qc = useQueryClient();
@@ -162,9 +179,7 @@ export default function ListDetailScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t('lists.viewOnMap')}
-                  onPress={() =>
-                    router.push({ pathname: '/(main)/map', params: { list: id as string, listName: list.name, listKind: isGroup ? 'group' : 'personal' } })
-                  }
+                  onPress={onViewMap}
                   hitSlop={12}
                 >
                   <Ionicons name="map-outline" size={22} color={c.primary} />
@@ -204,7 +219,7 @@ export default function ListDetailScreen() {
       ) : !list ? (
         <View style={styles.empty}>
           <Ionicons name={gone ? 'lock-closed-outline' : 'cloud-offline-outline'} size={40} color={c.muted} />
-          {gone ? <Text style={styles.rowName}>{t('lists.gone.title')}</Text> : null}
+          {gone ? <Text style={[styles.rowName, styles.goneTitle]} accessibilityRole="header">{t('lists.gone.title')}</Text> : null}
           <Text style={styles.emptyText}>{t(gone ? 'lists.gone.body' : 'lists.loadError')}</Text>
           {gone ? null : <Button title={t('common.tryAgain')} variant="secondary" onPress={() => void refetch()} />}
         </View>
@@ -232,6 +247,8 @@ export default function ListDetailScreen() {
         >
           {region ? (
             <MapView
+              // `initialRegion` is read once: start over when a friend's place moves the frame.
+              key={Object.values(region).join()}
               style={styles.map}
               provider={PROVIDER_DEFAULT}
               initialRegion={region}
@@ -255,7 +272,6 @@ export default function ListDetailScreen() {
             <Pressable
               key={i.place.id}
               accessibilityRole="button"
-              accessibilityLabel={i.place.name}
               onPress={() => router.push({ pathname: '/place/[slug]', params: { slug: i.place.slug } })}
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
@@ -317,6 +333,7 @@ const makeStyles = (c: Palette) =>
     pressed: { opacity: 0.6 },
     rowBody: { flex: 1, gap: 2 },
     rowName: { fontFamily: fonts.display, fontSize: 16, fontWeight: '700', color: c.text },
+    goneTitle: { textAlign: 'center' },
     rowSub: { fontSize: 13, color: c.muted },
     note: { fontSize: 13, color: c.ink2, marginTop: 2 },
   });

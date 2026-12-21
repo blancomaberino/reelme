@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useListMembership } from '@/api/hooks/useLists';
@@ -70,84 +70,88 @@ export function AddPlaceToListSheet({ visible, onClose, listId, memberIds }: Pro
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} />
-      <SafeAreaView style={styles.sheet} edges={['bottom']}>
-        <View style={styles.handle} />
-        <View style={styles.header}>
-          <Text style={styles.title}>{t('save.addPlace')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={close} hitSlop={8}>
-            <Ionicons name="close" size={24} color={c.text} />
-          </Pressable>
-        </View>
-
-        <View style={styles.inputWrap}>
-          <Ionicons name="search" size={18} color={c.muted} />
-          <TextInput
-            style={styles.input}
-            placeholder={t('search.placeholder')}
-            placeholderTextColor={c.placeholder}
-            value={q}
-            onChangeText={setQ}
-            autoFocus
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            accessibilityLabel={t('feed.search')}
-          />
-          {q.length > 0 ? (
-            <Pressable accessibilityLabel={t('search.clear')} onPress={() => setQ('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color={c.placeholder} />
+      {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+        <Pressable style={styles.backdrop} onPress={close} />
+        <SafeAreaView style={styles.sheet} edges={['bottom']}>
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <Text style={styles.title}>{t('save.addPlace')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={close} hitSlop={8}>
+              <Ionicons name="close" size={24} color={c.text} />
             </Pressable>
-          ) : null}
-        </View>
+          </View>
 
-        {typed.length < 2 ? (
-          <Text style={styles.hint}>{t('search.hint')}</Text>
-        ) : isError ? (
-          <Text style={styles.hint}>{t('search.error')}</Text>
-        ) : showEmpty ? (
-          <Text style={styles.hint}>{t('search.noResults', { query: typed })}</Text>
-        ) : (
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
-            {places.map((p) => {
-              const member = isMember(p.id);
-              return (
-                <Pressable
-                  key={p.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={p.name}
-                  accessibilityState={{ selected: member }}
-                  onPress={() => onAdd(p)}
-                  disabled={member}
-                  style={({ pressed }) => [styles.row, pressed && !member && styles.pressed]}
-                >
-                  <Ionicons
-                    name={member ? 'checkmark-circle' : 'add-circle-outline'}
-                    size={24}
-                    color={member ? c.primary : c.muted}
-                  />
-                  <View style={styles.rowBody}>
-                    <Text style={styles.rowName} numberOfLines={1}>
-                      {p.name}
-                    </Text>
-                    <Text style={styles.rowSub} numberOfLines={1}>
-                      {[fmt.priceLine(p.category, p.price_range), p.city].filter(Boolean).join(' · ')}
-                    </Text>
-                  </View>
-                  {member ? <Text style={styles.saved}>{t('save.saved')}</Text> : null}
-                </Pressable>
-              );
-            })}
-            {isFetching ? <ActivityIndicator color={c.primary} style={styles.loading} /> : null}
-          </ScrollView>
-        )}
-      </SafeAreaView>
+          <View style={styles.inputWrap}>
+            <Ionicons name="search" size={18} color={c.muted} />
+            <TextInput
+              style={styles.input}
+              placeholder={t('search.placeholder')}
+              placeholderTextColor={c.placeholder}
+              value={q}
+              onChangeText={setQ}
+              autoFocus
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              accessibilityLabel={t('feed.search')}
+            />
+            {q.length > 0 ? (
+              <Pressable accessibilityLabel={t('search.clear')} onPress={() => setQ('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={18} color={c.placeholder} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {typed.length < 2 ? (
+            <Text style={styles.hint}>{t('search.hint')}</Text>
+          ) : isError ? (
+            <Text style={styles.hint}>{t('search.error')}</Text>
+          ) : showEmpty ? (
+            <Text style={styles.hint}>{t('search.noResults', { query: typed })}</Text>
+          ) : (
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
+              {places.map((p) => {
+                const member = isMember(p.id);
+                return (
+                  <Pressable
+                    key={p.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={p.name}
+                    accessibilityState={{ selected: member }}
+                    onPress={() => onAdd(p)}
+                    disabled={member}
+                    style={({ pressed }) => [styles.row, pressed && !member && styles.pressed]}
+                  >
+                    <Ionicons
+                      name={member ? 'checkmark-circle' : 'add-circle-outline'}
+                      size={24}
+                      color={member ? c.primary : c.muted}
+                    />
+                    <View style={styles.rowBody}>
+                      <Text style={styles.rowName} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>
+                        {[fmt.priceLine(p.category, p.price_range), p.city].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                    {member ? <Text style={styles.saved}>{t('save.saved')}</Text> : null}
+                  </Pressable>
+                );
+              })}
+              {isFetching ? <ActivityIndicator color={c.primary} style={styles.loading} /> : null}
+            </ScrollView>
+          )}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
+    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

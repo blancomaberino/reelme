@@ -31,16 +31,16 @@ const place: PlaceSummary = {
   rating: { google: { value: null, count: 0 } }, distance_m: null, open_state: null, created_at: null,
 };
 
-const ana: GroupMember = { id: '10', username: 'ana', name: 'Ana', avatar_path: null, role: 'owner' };
-const beto: GroupMember = { id: '11', username: 'beto', name: 'Beto', avatar_path: null, role: 'member' };
+const ana: GroupMember = { id: '10', username: 'ana', name: 'Ana', role: 'owner' };
+const beto: GroupMember = { id: '11', username: 'beto', name: 'Beto', role: 'member' };
 
 function group(over: Partial<PlaceListDetail> = {}): PlaceListDetail {
   return {
     id: '5', name: 'Trip', slug: 'trip', public_slug: null, is_public: false, is_group: true, role: 'owner',
-    items_count: 1, members_count: 2, members: [ana, beto],
-    items: [{ note: null, position: 1, place, added_by: { id: '11', username: 'beto' } }],
+    items_count: 1, members: [ana, beto],
+    items: [{ note: null, position: 1, place, added_by: beto }],
     created_at: null, updated_at: null, ...over,
-  } as PlaceListDetail;
+  };
 }
 
 function viewer(member: GroupMember) {
@@ -102,7 +102,9 @@ it('opens the shared map, told that it is a group’s', async () => {
 
   expect(mockRouter.push).toHaveBeenCalledWith({
     pathname: '/(main)/map',
-    params: { list: '5', listName: 'Trip', listKind: 'group' },
+    params: expect.objectContaining({
+      list: '5', listName: 'Trip', listKind: 'group', lat: '-34.9', lng: '-56.16', openedAt: expect.any(String),
+    }),
   });
 });
 
@@ -129,15 +131,51 @@ it('lets the owner put somebody out, but not themselves', async () => {
   await waitFor(() => expect(mock.history.delete[0]?.url).toBe('/me/lists/5/members/11'));
 });
 
+it('takes somebody who had already left as removed', async () => {
+  mock.onGet('/me/lists/5').replyOnce(200, { data: group() }).onGet('/me/lists/5').reply(200, { data: group({ members: [ana] }) });
+  mock.onDelete('/me/lists/5/members/11').reply(404);
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByTestId('group-people'));
+  fireEvent.press(screen.getByLabelText('Remove @beto'));
+  answer('Remove');
+
+  await waitFor(() => expect(screen.queryByLabelText('Remove @beto')).not.toBeOnTheScreen());
+  expect(alertSpy).toHaveBeenCalledTimes(1); // the question, and no failure
+});
+
+it('lets a member report or block anybody else in the group, private profile or not', async () => {
+  viewer(beto);
+  mock.onGet('/me/lists/5').reply(200, { data: group({ role: 'member' }) });
+  mock.onPost('/me/blocks/ana').reply(200, { data: {} });
+  mock.onPost('/reports').reply(201, { data: {} });
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByTestId('group-people'));
+  expect(screen.queryByLabelText('More about @beto')).not.toBeOnTheScreen(); // not on myself
+  fireEvent.press(screen.getByLabelText('More about @ana'));
+  // Android shows three buttons at most, and drops the rest without a word.
+  expect((alertSpy.mock.calls.at(-1)?.[2] as AlertButton[]).length).toBeLessThanOrEqual(3);
+
+  act(() => answer('Report'));
+  expect(screen.getByTestId('report-reason-spam')).toBeOnTheScreen();
+
+  fireEvent.press(screen.getByLabelText('More about @ana'));
+  answer('Block');
+  expect(mock.history.post).toHaveLength(0); // asked again first
+  answer('Block');
+  await waitFor(() => expect(mock.history.post.map((r) => r.url)).toEqual(['/me/blocks/ana']));
+});
+
 it('cancels the invite link once the owner confirms', async () => {
   mock.onGet('/me/lists/5').reply(200, { data: group() });
   mock.onDelete('/me/lists/5/invite').reply(204);
 
   render(<ListDetailScreen />, { wrapper: Providers });
   fireEvent.press(await screen.findByTestId('group-people'));
-  fireEvent.press(screen.getByText('Cancel the invite link'));
+  fireEvent.press(screen.getByText('Turn off the invite link'));
   expect(mock.history.delete).toHaveLength(0);
-  answer('Cancel link');
+  answer('Turn off');
 
   await waitFor(() => expect(alertSpy).toHaveBeenLastCalledWith('The link no longer works.'));
   expect(mock.history.delete[0].url).toBe('/me/lists/5/invite');
@@ -169,7 +207,7 @@ it('gives a member no owner controls, and lets them leave', async () => {
   expect(screen.queryByText('Invite')).not.toBeOnTheScreen();
   expect(screen.queryByLabelText('Delete group')).not.toBeOnTheScreen();
   expect(screen.queryByLabelText('Remove @ana')).not.toBeOnTheScreen();
-  expect(screen.queryByText('Cancel the invite link')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Turn off the invite link')).not.toBeOnTheScreen();
 
   fireEvent.press(screen.getByText('Leave group'));
   expect(mock.history.delete).toHaveLength(0);

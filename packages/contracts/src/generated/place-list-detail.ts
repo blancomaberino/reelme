@@ -47,7 +47,6 @@ export interface GroupMember {
   id: string;
   username: string;
   name: string | null;
-  avatar_path: string | null;
   role: 'owner' | 'member';
 }
 /**

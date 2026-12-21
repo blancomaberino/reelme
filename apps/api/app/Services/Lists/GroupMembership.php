@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 /**
  * Who is in a group, and the link that lets them in.
  *
- * The ONLY writer of `place_list_members`, `invite_token` and a group's owner.
+ * The only writer of `place_list_members`, `invite_token` and a group's owner.
  * Every write holds the group's row lock and re-reads what it decides on: a join
  * racing a block, a revoke or a removal would otherwise leave somebody in a
  * group they had just been put out of.
@@ -87,6 +87,25 @@ class GroupMembership
         });
     }
 
+    /**
+     * Change the group's places as one of its people. Access is read again under
+     * the lock: the group may have been deleted, or the user put out, since the
+     * request was let in.
+     *
+     * @template T
+     *
+     * @param  Closure(PlaceList): T  $work
+     * @return T
+     */
+    public function contribute(PlaceList $group, User $user, Closure $work): mixed
+    {
+        return $this->locked($group->id, function (PlaceList $group) use ($user, $work): mixed {
+            abort_unless($group->isAccessibleBy($user), 404);
+
+            return $work($group);
+        });
+    }
+
     /** Leave a group. The link stays valid: nobody was put out. */
     public function leave(PlaceList $group, User $user): void
     {
@@ -110,12 +129,17 @@ class GroupMembership
     public function separate(User $a, User $b, Closure $record): void
     {
         DB::transaction(function () use ($a, $b, $record): void {
+            // Groups either is only a member of are locked too: one may be passing
+            // to them right now ({@see handOver}), which only its lock can tell.
+            $pair = [$a->id, $b->id];
             $groups = PlaceList::query()
                 ->where('is_group', true)
-                ->whereIn('user_id', [$a->id, $b->id])
+                ->where(fn ($q) => $q->whereIn('user_id', $pair)
+                    ->orWhereHas('members', fn ($m) => $m->whereIn('user_id', $pair)))
                 ->orderBy('id')
                 ->lockForUpdate()
-                ->get();
+                ->get()
+                ->whereIn('user_id', $pair);
 
             $record();
 
@@ -133,8 +157,9 @@ class GroupMembership
 
     /**
      * Hand every group this user owns to its longest-standing member, before the
-     * account is erased. The places in it are other people's too. A group with
-     * nobody else in it is left for the caller to delete.
+     * account is banned or erased: nobody else could invite, rename or remove
+     * anybody again. They stay on as a member, unseen while their account is
+     * gone. A group with nobody else in it is left as it is.
      */
     public function handOver(User $leaving): int
     {
@@ -146,7 +171,7 @@ class GroupMembership
 
         $moved = 0;
         foreach ($ids as $id) {
-            $moved += $this->locked($id, function (PlaceList $group): int {
+            $moved += $this->locked($id, function (PlaceList $group) use ($leaving): int {
                 $heir = $group->members()->whereHas('user')->orderBy('id')->first();
                 if ($heir === null) {
                     return 0;
@@ -158,6 +183,7 @@ class GroupMembership
                 $group->slug = null;
                 $this->dropInvite($group);
                 $heir->delete();
+                $group->members()->create(['user_id' => $leaving->id]);
 
                 // The heir now owns a group that may hold somebody they blocked,
                 // whom they could not see and so could never remove.
@@ -168,6 +194,12 @@ class GroupMembership
         }
 
         return $moved;
+    }
+
+    /** Take an erased account out of every group it joined. */
+    public function withdraw(User $user): int
+    {
+        return PlaceListMember::query()->where('user_id', $user->id)->delete();
     }
 
     private function admits(PlaceList $group, User $user): bool

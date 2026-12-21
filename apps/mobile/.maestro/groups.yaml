@@ -4,8 +4,8 @@
 # navigator, and that creating a group lands on its own screen with its people
 # and its Invite button.
 #
-# It goes by text and testID, and leaves through the header's back button, never
-# a swipe or a hardware key, so the same file drives both platforms. The share
+# It goes by text and testID, never a swipe or a hardware key, so the same file
+# drives both platforms. The share
 # sheet belongs to the OS and differs on each, so the flow stops at the button;
 # the link inside the message is covered in group-detail.test.tsx.
 #

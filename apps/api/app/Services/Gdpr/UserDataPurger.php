@@ -314,7 +314,7 @@ class UserDataPurger
             'reports' => DB::table('reports')->where('reporter_user_id', $id)->delete()
                 + DB::table('reports')->where('reportable_type', $morph)->where('reportable_id', $id)->delete(),
             'groups_handed_over' => $handedOver,
-            'group_memberships' => DB::table('place_list_members')->where('user_id', $id)->delete(),
+            'group_memberships' => $this->groups->withdraw($user),
             'lists' => DB::table('place_lists')->where('user_id', $id)->delete(),
             'place_tags' => DB::table('user_place_tags')->where('user_id', $id)->delete(),
             'hidden_places' => DB::table('hidden_places')->where('user_id', $id)->delete(),

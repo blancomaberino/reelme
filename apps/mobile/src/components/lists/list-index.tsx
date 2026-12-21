@@ -86,12 +86,14 @@ export function ListIndex({ kind }: { kind: ListKind }) {
             value={name}
             onChangeText={setName}
             placeholder={t(copy.placeholder)}
+            accessibilityLabel={t(copy.placeholder)}
+            maxLength={120}
             placeholderTextColor={c.placeholder}
             autoFocus
             returnKeyType="done"
             onSubmitEditing={submit}
           />
-          <Button title={t('lists.create')} variant="secondary" size="sm" onPress={submit} loading={create.isPending} />
+          <Button title={t('lists.create')} variant="secondary" size="sm" onPress={submit} loading={create.isPending} hitSlop={6} />
         </View>
       ) : null}
 
@@ -117,7 +119,6 @@ export function ListIndex({ kind }: { kind: ListKind }) {
             <Pressable
               key={l.id}
               accessibilityRole="button"
-              accessibilityLabel={l.name}
               onPress={() => router.push({ pathname: '/lists/[id]', params: { id: l.id, name: l.name } })}
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >

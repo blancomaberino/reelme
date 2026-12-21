@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 import { Alert } from 'react-native';
 
 import GroupInviteScreen from '../[token]';
 import { api } from '@/api/client';
+import { queryKeys } from '@/api/keys';
 import type { GroupInvite } from '@/api/lists';
 import { postAuthRoute } from '@/lib/post-auth';
 import { useSessionStore } from '@/stores/session';
@@ -75,22 +76,22 @@ it('opens the group for somebody already in it, without joining again', async ()
   expect(mock.history.post).toHaveLength(1);
 });
 
-it('keeps the invite for a guest without asking the API, and drops it once signed in', async () => {
+it('keeps the invite for a guest without asking the API, and still has it when signing in finishes', async () => {
   useSessionStore.setState({ status: 'guest' });
 
-  const view = render(<GroupInviteScreen />, { wrapper: Providers });
+  render(<GroupInviteScreen />, { wrapper: Providers });
 
   expect(await screen.findByText('You were invited to a group')).toBeOnTheScreen();
   expect(mock.history.post).toHaveLength(0);
-  expect(postAuthRoute()).toEqual({ pathname: '/group/[token]', params: { token: TOKEN } });
 
-  view.unmount();
+  // The sign-in is pushed ON TOP of this screen, which sees the new session first.
   mock.onPost('/group-invites/preview').reply(200, { data: invite() });
-  useSessionStore.setState({ status: 'authed' });
-  render(<GroupInviteScreen />, { wrapper: Providers });
-
+  act(() => useSessionStore.setState({ status: 'authed' }));
   expect(await screen.findByText('Join the group')).toBeOnTheScreen();
-  expect(useUiStore.getState().pendingGroupInvite).toBeNull();
+
+  expect(postAuthRoute()).toEqual({ pathname: '/group/[token]', params: { token: TOKEN } });
+  // Used up: the next sign-in has nothing to resume.
+  expect(postAuthRoute()).toBe('/(main)/map');
 });
 
 it('says a dead invite is dead, with nothing to retry', async () => {
@@ -110,6 +111,20 @@ it('offers a retry when it simply could not load', async () => {
   fireEvent.press(await screen.findByText('Try again'));
 
   expect(await screen.findByText('Join the group')).toBeOnTheScreen();
+});
+
+it('keeps the invite on screen when asking again fails for lack of signal', async () => {
+  mock.onPost('/group-invites/preview').replyOnce(200, { data: invite() });
+  mock.onPost('/group-invites/preview').networkError();
+
+  render(<GroupInviteScreen />, { wrapper: Providers });
+  await screen.findByText('Join the group');
+  await act(async () => {
+    await qc.refetchQueries();
+  });
+
+  expect(qc.getQueryState(queryKeys.groupInvite(TOKEN))?.status).toBe('error');
+  expect(screen.getByText('Join the group')).toBeOnTheScreen();
 });
 
 it('shows the invite as dead when it is cancelled before the tap', async () => {

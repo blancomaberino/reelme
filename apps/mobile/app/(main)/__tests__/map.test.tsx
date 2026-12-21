@@ -361,6 +361,33 @@ it('opens the new place detail after a quick-add publish', () => {
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/place/[slug]', params: { slug: 'p9' } });
 });
 
+it('leaves a group’s map after publishing, where the new place would not be', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
+  useMapStore.getState().setList({ id: '7', name: 'Trip', isGroup: true });
+  render(<MapScreen />);
+  fireEvent.press(screen.getByLabelText('Add from a link'));
+  fireEvent.press(screen.getByLabelText('stub-publish'));
+  expect(useMapStore.getState().filters.list).toBeNull();
+});
+
+it('frames a list’s places each time it is opened from the list, without saving that viewport', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
+  const lisbon = { list: '7', listName: 'Lisboa', listKind: 'group', lat: '38.7', lng: '-9.1', latDelta: '1', lngDelta: '2' };
+  mockRouter.params = { ...lisbon, openedAt: '1' };
+  const view = render(<MapScreen />);
+  const framed = { latitude: 38.7, longitude: -9.1, latitudeDelta: 1, longitudeDelta: 2 };
+  expect(animateToRegion).toHaveBeenLastCalledWith(framed, expect.any(Number));
+  expect(useMapStore.getState().filters.list).toEqual({ id: '7', name: 'Lisboa', isGroup: true });
+
+  // The tab stays mounted: the chip was cleared, and the same list opened again.
+  act(() => useMapStore.getState().setList(null));
+  animateToRegion.mockClear();
+  mockRouter.params = { ...lisbon, openedAt: '2' };
+  view.rerender(<MapScreen />);
+  expect(animateToRegion).toHaveBeenCalledTimes(1);
+  expect(useMapStore.getState().filters.list?.id).toBe('7');
+});
+
 // T-073 follow-up: with a saved list as the active scope, a tapped pin is
 // already in that list, so the sheet's action removes it from THAT list.
 it('removes a list-scoped pin from that list via the membership mutation', () => {

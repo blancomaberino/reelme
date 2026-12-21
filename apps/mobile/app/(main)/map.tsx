@@ -23,6 +23,7 @@ import { buildClusterIndex, clusterExpansionZoom, clusterItems } from '@/lib/clu
 import { bboxToRegion, regionToBbox, zoomBand, zoomFromRegion } from '@/lib/geo';
 import {
   type InitialRegion,
+  regionFromParams,
   resolveInitialRegion,
   shouldCenterOnViewer,
   syncInitialRegion,
@@ -45,6 +46,18 @@ const CLIENT_CLUSTER_BAND = 15;
 // singletons.
 const DETAIL_BAND = 13;
 
+/** `list…` and the deltas come from a list's "view on map"; a place sends only its point. */
+type MapParams = {
+  lat?: string;
+  lng?: string;
+  latDelta?: string;
+  lngDelta?: string;
+  list?: string;
+  listName?: string;
+  listKind?: string;
+  openedAt?: string;
+};
+
 /**
  * Resolves WHERE the map opens before mounting the canvas (T-100).
  *
@@ -57,7 +70,7 @@ const DETAIL_BAND = 13;
  * city the user has no connection to.
  */
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ lat?: string; lng?: string; list?: string; listName?: string; listKind?: string }>();
+  const params = useLocalSearchParams<MapParams>();
 
   // Resolved ONCE and then sticky. Deliberately not derived from a subscribed
   // `saved` — the store's `saved` changes on every map settle, and re-deriving
@@ -66,7 +79,7 @@ export default function MapScreen() {
   // never read again.
   const [resolved, setResolved] = useState<InitialRegion | null>(() => {
     const { saved, hydrated } = useViewportStore.getState();
-    return syncInitialRegion({ lat: params.lat, lng: params.lng, saved, hydrated });
+    return syncInitialRegion({ ...params, saved, hydrated });
   });
   // Subscribe to the hydration flip only — one re-render, not one per pan.
   const hydrated = useViewportStore((s) => s.hydrated);
@@ -122,7 +135,7 @@ function MapCanvas({
   params,
 }: {
   initial: InitialRegion;
-  params: { lat?: string; lng?: string; list?: string; listName?: string; listKind?: string };
+  params: MapParams;
 }) {
   const c = useColors();
   const t = useT();
@@ -137,7 +150,7 @@ function MapCanvas({
     if (params.list && params.listName) {
       setList({ id: params.list, name: params.listName, isGroup: params.listKind === 'group' });
     }
-  }, [params.list, params.listName, params.listKind, setList]);
+  }, [params.list, params.listName, params.listKind, params.openedAt, setList]);
 
   const initialRegion = initial.region;
   // A permanently-denied permission surfaced during first-launch resolution —
@@ -168,7 +181,7 @@ function MapCanvas({
 
   // The home map is the viewer's OWN places (T-071 personal model): authed →
   // `filter=mine` (shared ∪ saved), unless a saved list is the active scope
-  // (its places are already mine). Guests have no personal collection, so they
+  // (whose places need not be mine: a friend may have added them). Guests have no personal collection, so they
   // browse the public map. Derived here (not stored) so it always tracks auth.
   const effectiveFilters = useMemo(
     () => ({ ...filters, filter: filters.list ? null : authed ? ('mine' as const) : null }),
@@ -326,6 +339,17 @@ function MapCanvas({
     moveMap(next, 450, { persist: false });
   }, [viewer, initialRegion, initial.source, selected, moveMap]);
 
+  // Opened from a list: frame its places. This screen stays mounted under its tab,
+  // so after the first time the opening region is not read again. Not persisted,
+  // for the reason above: nobody panned here.
+  const { list: focusList, lat, lng, latDelta, lngDelta, openedAt } = params;
+  useEffect(() => {
+    const target = focusList ? regionFromParams(lat, lng, latDelta, lngDelta) : null;
+    if (!target) return;
+    centred.current = true;
+    moveMap(target, 450, { persist: false });
+  }, [focusList, lat, lng, latDelta, lngDelta, openedAt, moveMap]);
+
   const onRegionChangeComplete = useCallback(
     (region: Region) => {
       // Into the SHARED camera: the zoom buttons step from this, so a local
@@ -436,13 +460,15 @@ function MapCanvas({
   // region, which (debounced) refetches the viewport so the fresh pin renders.
   const onQuickPublished = useCallback(
     (place: SharePlace) => {
+      // It goes to my own map, so leave a list's: there it would be nowhere.
+      setList(null);
       moveMap(
         { latitude: place.lat, longitude: place.lng, latitudeDelta: 0.02, longitudeDelta: 0.02 },
         350,
       );
       router.push({ pathname: '/place/[slug]', params: { slug: place.id } });
     },
-    [moveMap],
+    [moveMap, setList],
   );
 
   const onClientClusterPress = useCallback(
@@ -571,7 +597,7 @@ function MapCanvas({
         </View>
         {activeList ? (
           <View style={styles.listBanner}>
-            <Ionicons name="bookmark" size={14} color={c.onPrimary} />
+            <Ionicons name={activeList.isGroup ? 'people' : 'bookmark'} size={14} color={c.onPrimary} />
             <Text style={styles.listBannerText} numberOfLines={1}>
               {activeList.name}
             </Text>

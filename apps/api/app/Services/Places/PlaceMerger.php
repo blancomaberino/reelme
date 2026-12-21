@@ -302,7 +302,10 @@ class PlaceMerger
                 }
 
                 foreach ((array) ($entry['dropped_rows'] ?? []) as $row) {
-                    DB::table($table)->insertOrIgnore($this->withoutErasedAuthor((array) $row));
+                    $row = $this->restorable((array) $row);
+                    if ($row !== null) {
+                        DB::table($table)->insertOrIgnore($row);
+                    }
                 }
             }
 
@@ -320,14 +323,20 @@ class PlaceMerger
     }
 
     /**
-     * The snapshot predates any erasure since: a note whose author was purged
-     * must not come back with the row it was on.
+     * A dropped row as it may come back today, or null when it may not. The
+     * snapshot predates what happened since: a list that was deleted cannot take
+     * its row back, and a note whose author was purged must not return with it.
      *
      * @param  array<string, mixed>  $row
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    private function withoutErasedAuthor(array $row): array
+    private function restorable(array $row): ?array
     {
+        $list = $row['place_list_id'] ?? null;
+        if ($list !== null && ! DB::table('place_lists')->where('id', $list)->exists()) {
+            return null;
+        }
+
         $author = $row['added_by_user_id'] ?? null;
 
         if ($author !== null && DB::table('users')->where('id', $author)->whereNotNull('purged_at')->exists()) {
