@@ -1,5 +1,6 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
 
 import { api } from '@/api/client';
 
@@ -81,6 +82,39 @@ describe('registerForPush', () => {
     await registerForPush(jest.fn(async () => true));
 
     expect(posted).toBe(false);
+  });
+});
+
+// Android 13 ignores a permission request made before any channel exists.
+describe('the notification channel', () => {
+  const os = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  afterEach(() => {
+    if (os) Object.defineProperty(Platform, 'OS', os);
+  });
+  const registerOn = async (platform: string) => {
+    Object.defineProperty(Platform, 'OS', { value: platform, configurable: true });
+    const order: string[] = [];
+    (Notifications.setNotificationChannelAsync as jest.Mock).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      order.push('channel ready');
+    });
+    (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+    (Notifications.requestPermissionsAsync as jest.Mock).mockImplementationOnce(async () => {
+      order.push('permission');
+      return { status: 'granted' };
+    });
+    mock.onPost('/devices').reply(201, {});
+    await registerForPush(jest.fn(async () => true));
+    return order;
+  };
+
+  it('exists before Android is asked for permission', async () => {
+    expect(await registerOn('android')).toEqual(['channel ready', 'permission']);
+  });
+
+  it('is never created on iOS, which has none', async () => {
+    expect(await registerOn('ios')).toEqual(['permission']);
+    expect(Notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
   });
 });
 

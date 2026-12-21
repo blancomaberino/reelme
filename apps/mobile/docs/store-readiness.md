@@ -205,7 +205,13 @@ they are complete.**
    Connect app record, and either an App Store Connect API key or an app-specific
    password for `eas submit`. Fill `submit.production.ios` in `eas.json`.
 6. **Google credentials:** Play Console app record, a service-account JSON key
-   with release permission. Fill `submit.production.android` in `eas.json`.
+   with release permission, uploaded to EAS (`eas credentials`).
+   `submit.production.android` already targets the `internal` track as a `draft`,
+   the only status Play accepts until the app's first release is live; change
+   `releaseStatus` to `completed` after that. **Push:** Android also needs a
+   Firebase project — its `google-services.json` as an EAS *file* variable named
+   `GOOGLE_SERVICES_JSON`, and an FCM v1 service-account key in `eas credentials`.
+   Without the file the build succeeds and Android simply gets no push.
 7. **Sentry project + EAS secrets:** `SENTRY_ORG`, `SENTRY_PROJECT`,
    `SENTRY_AUTH_TOKEN` (as an EAS secret, never committed) and
    `EXPO_PUBLIC_SENTRY_DSN`. Without the org/project the config plugin is simply
