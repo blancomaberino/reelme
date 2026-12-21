@@ -1,6 +1,7 @@
 <?php
 
 use App\Support\SentryScrubber;
+use Illuminate\Database\QueryException;
 use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\ExceptionDataBag;
@@ -71,6 +72,18 @@ it('redacts a coordinate pair out of an exception MESSAGE', function () {
         ->and($value)->toContain('[redacted]')
         // The SQL around it still reads, or the report is worthless.
         ->and($value)->toContain('ST_Distance');
+});
+
+it('redacts what was bound to a failed query, and keeps what the database answered', function () {
+    $error = new QueryException(
+        'pgsql',
+        "select * from places\nwhere lower(card) in (?, ?)",
+        ['santander', "banco d'oro"],
+        new PDOException('SQLSTATE[57014]: canceling statement due to statement timeout'),
+    );
+
+    expect(scrubbed(exceptionMessage: $error->getMessage())->getExceptions()[0]->getValue())
+        ->toBe('SQLSTATE[57014]: canceling statement due to statement timeout (Connection: pgsql, SQL: [redacted]');
 });
 
 it('leaves an ordinary message alone — a redaction that eats everything gets turned off', function () {

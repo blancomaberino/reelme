@@ -146,3 +146,21 @@ it('forgets what the session had cached even when the Keychain fails', async () 
   expect(queryClient.getQueryData(['lists'])).toBeUndefined();
   expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
 });
+
+it("sends the session a caller names, and that one's end does not end the one since", async () => {
+  await setToken('fresh');
+  useSessionStore.setState({ status: 'authed' });
+  let named: unknown;
+  mock.reset();
+  mock.onPatch('/me/cards').reply((config) => {
+    named = config.headers?.Authorization;
+    return [401, { error: { code: 'unauthenticated', message: 'no' } }];
+  });
+
+  await expect(api.patch('/me/cards', {}, { headers: { Authorization: 'Bearer old' } })).rejects.toBeTruthy();
+
+  expect(named).toBe('Bearer old');
+  expect(await getToken()).toBe('fresh');
+  expect(useSessionStore.getState().status).toBe('authed');
+  await clearToken();
+});

@@ -50,6 +50,8 @@ type SettingsState = {
   settleCards: (accountId: string, sent: string[], saved: string[]) => boolean;
   /** Forget them, here and on disk: they belong to whoever is signing out. */
   clearMyCards: () => Promise<void>;
+  /** Read the phone's list, once. Rejects, and can be asked again, when the phone will not say. */
+  loadCards: () => Promise<void>;
   /** Load saved settings on boot; falls back to the Spanish / "$" defaults. */
   hydrate: () => Promise<void>;
 };
@@ -58,6 +60,11 @@ const enqueue = createWriteQueue();
 
 /** One record, so an app closed halfway never keeps the cards without whose they are. */
 function saveCards(): void {
+  if (!useSettingsStore.getState().cardsLoaded) {
+    // Writing now would lose the list that is there.
+    void useSettingsStore.getState().loadCards().then(saveCards, () => {});
+    return;
+  }
   const { myCards: cards, cardsAccount: account } = useSettingsStore.getState();
   void enqueue(() => SecureStore.setItemAsync(MY_CARDS_KEY, JSON.stringify({ cards, account }))).catch(() => {
     // Best effort: they are still here until the app closes, and in the account.
@@ -107,21 +114,30 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     return !noChanges(since);
   },
   clearMyCards: async () => {
-    set({ myCards: [], cardsAccount: null });
+    // Loaded, or a read still under way would bring them back.
+    set({ myCards: [], cardsAccount: null, cardsLoaded: true });
     await enqueue(() => SecureStore.deleteItemAsync(MY_CARDS_KEY));
   },
+  loadCards: async () => {
+    if (get().cardsLoaded) return;
+    const saved = await SecureStore.getItemAsync(MY_CARDS_KEY);
+    // Once: a later read could bring back what a save on its way has changed.
+    if (get().cardsLoaded) return;
+    const { cards, account } = readCards(saved);
+    // With those chosen before it could be read.
+    set({ myCards: applyCardChanges(cards, { add: get().myCards, remove: [] }), cardsAccount: account, cardsLoaded: true });
+  },
   hydrate: async () => {
-    const [savedLocale, savedCurrency, savedCards] = await Promise.all([
+    const cards = get().loadCards();
+    // Awaited last, so that its failure does not cost the language.
+    cards.catch(() => {});
+    const [savedLocale, savedCurrency] = await Promise.all([
       SecureStore.getItemAsync(LOCALE_KEY),
       SecureStore.getItemAsync(CURRENCY_KEY),
-      SecureStore.getItemAsync(MY_CARDS_KEY),
     ]);
     if (savedLocale === 'es' || savedLocale === 'en') set({ locale: savedLocale });
     if (savedCurrency === '$' || savedCurrency === '€' || savedCurrency === '£') set({ currency: savedCurrency });
-    // Once: a later read could bring back what a save on its way has changed.
-    if (get().cardsLoaded) return;
-    const { cards, account } = readCards(savedCards);
-    set({ myCards: cards, cardsAccount: account, cardsLoaded: true });
+    await cards;
   },
 }));
 

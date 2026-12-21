@@ -50,8 +50,15 @@ it('adds and takes off the caller\'s cards, whatever their case, and nobody else
 it('keeps what another phone saved after this one last looked', function () {
     $stale = withCards('OCA');
     app(PaymentCardRepository::class)->change(User::findOrFail($stale->id), ['BBVA'], []);
+    DB::enableQueryLog();
 
-    expect(app(PaymentCardRepository::class)->change($stale, ['Itaú'], ['OCA']))->toBe(['BBVA', 'Itaú']);
+    expect(app(PaymentCardRepository::class)->change($stale, ['Itaú'], ['OCA']))->toBe(['BBVA', 'Itaú'])
+        // Two at the same time wait for each other.
+        ->and(implode(' ', array_column(DB::getQueryLog(), 'query')))->toContain('for update');
+});
+
+it('does not take two names for one because they are equal as numbers', function () {
+    expect(savedCards(withCards('10', '1e1')))->toBe(['10', '1e1']);
 });
 
 it('stops at the limit of the filter instead of refusing', function () {
@@ -75,6 +82,7 @@ it('refuses names it could not filter by, and keeps the saved list', function (a
     'not a list' => [['add' => ['a' => 'OCA']], 'add'],
     'too many' => [['add' => array_map(strval(...), range(1, 51))], 'add'],
     'a name too long' => [['remove' => [str_repeat('a', 65)]], 'remove.0'],
+    'a card number' => [['add' => ['4111 1111-1111.1111']], 'add.0'],
     'a blank name' => [['add' => ['  ']], 'add.0'],
     'not a name' => [['add' => [['OCA']]], 'add.0'],
 ]);

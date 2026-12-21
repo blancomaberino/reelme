@@ -24,7 +24,7 @@ final class EloquentPaymentCardRepository implements PaymentCardRepository
             $cards = collect($saved)
                 ->reject(fn (string $card): bool => in_array($key($card), $gone, true))
                 ->concat($add)
-                ->unique($key)
+                ->uniqueStrict($key)
                 ->take(self::MAX)
                 ->values()
                 ->all();

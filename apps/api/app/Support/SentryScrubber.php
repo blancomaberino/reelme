@@ -56,6 +56,13 @@ class SentryScrubber
     private const REDACTED = '[redacted]';
 
     /**
+     * The statement a `QueryException` ends its message with. The values bound to it
+     * are written in unquoted, so nothing tells them from the SQL: which banks
+     * somebody filters by, an email. What the database answered comes before it.
+     */
+    private const QUERY_WITH_BINDINGS = '/(\(Connection: [^\n]*?, SQL: ).*/s';
+
+    /**
      * A bare coordinate pair, for the one carrier a query-string scrub misses.
      *
      * A `QueryException` formats its BINDINGS into the message, and the
@@ -325,6 +332,8 @@ class SentryScrubber
         // `?? $text` and not a cast: a PCRE failure returns null, and casting
         // that to a string blanks the field instead of leaving it — erasing the
         // message an operator needed, quietly, in the failure case.
+        $text = preg_replace(self::QUERY_WITH_BINDINGS, '$1'.self::REDACTED, $text) ?? $text;
+
         return preg_replace(self::COORD_PAIR, self::REDACTED, $text) ?? $text;
     }
 }

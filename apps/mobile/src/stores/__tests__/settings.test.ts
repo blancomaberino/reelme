@@ -108,7 +108,28 @@ describe('my cards', () => {
     expect(store().cardsLoaded).toBe(false);
   });
 
+  it('does not write over a list it has not read, and joins to it what was chosen meanwhile', async () => {
+    disk.set('my_cards', '{"cards":["Itaú"],"account":{"id":"1","cards":["Itaú"]}}');
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain unavailable'));
+    store().toggleMyCard('OCA');
+    await waitFor(() => expect(SecureStore.getItemAsync).toHaveBeenCalled());
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(store().myCards).toEqual(['OCA']);
+
+    await store().hydrate();
+    expect(store()).toMatchObject({ myCards: ['Itaú', 'OCA'], cardsAccount: { id: '1', cards: ['Itaú'] } });
+  });
+
+  it('does not bring back, from a read under way, what a sign-out forgot', async () => {
+    disk.set('my_cards', '{"cards":["Itaú"],"account":{"id":"1","cards":[]}}');
+    const reading = store().hydrate();
+    await store().clearMyCards();
+    await reading;
+    expect(store()).toMatchObject({ myCards: [], cardsAccount: null });
+  });
+
   it('forgets them even when an earlier save is still on its way', async () => {
+    await store().hydrate();
     let finish = () => {};
     (SecureStore.setItemAsync as jest.Mock).mockImplementationOnce(
       (k: string, v: string) =>

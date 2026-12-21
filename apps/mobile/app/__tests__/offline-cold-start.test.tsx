@@ -150,7 +150,9 @@ describe('the cards on this phone', () => {
 
     await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
     expect(await getToken()).toBe('tok_1');
-    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    await waitFor(() => expect(mock.history.patch.length).toBeGreaterThan(0));
+    // Past the answer, which is what could have cost them.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
     expect(useSettingsStore.getState().myCards).toEqual(['Visa', 'OCA']);
   });
 

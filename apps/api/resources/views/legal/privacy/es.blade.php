@@ -5,7 +5,7 @@
 @section('updated-label', 'Vigente desde el')
 @section('toc-label', 'Contenido')
 @section('other-doc', 'Términos y condiciones →')
-@section('footer-contact', 'Consultas sobre privacidad: {{ $contact }}')
+@section('footer-contact', 'Consultas sobre privacidad: '.$contact)
 
 @section('toc')
   <li><a href="#responsable">Quién es responsable de tus datos</a></li>
@@ -91,7 +91,7 @@
   <h3>Pagos y canjes</h3>
   <p>
     Si canjeás una promoción o cobrás como creador, guardamos el registro del canje y los asientos contables
-    correspondientes. <strong>No guardamos números de tarjeta ni datos de pago.</strong> La verificación de identidad y el pago
+    correspondientes. <strong>No guardamos números de tarjeta ni de cuenta bancaria.</strong> La verificación de identidad y el pago
     los realiza Stripe a través de una cuenta Stripe Connect Express que es tuya, y esos datos quedan en Stripe.
   </p>
 
@@ -102,8 +102,8 @@
   <div class="note">
     <p>
       Ese reporte <strong>no lleva datos personales por construcción, no por promesa</strong>: el envío de
-      información personal está desactivado en el código, y dónde estás y qué tarjetas usás se borran de las
-      consultas antes de enviarlo. Nada de eso es configurable por variable de entorno, justamente para que
+      información personal está desactivado en el código, y dónde estás y qué tarjetas usás se borran
+      antes de enviarlo. Nada de eso es configurable por variable de entorno, justamente para que
       nadie pueda activarlo en medio de un incidente. Lo que
       recibe Sentry es la traza del error y unos identificadores técnicos.
     </p>

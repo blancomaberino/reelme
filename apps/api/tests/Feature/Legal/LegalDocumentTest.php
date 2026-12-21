@@ -162,6 +162,15 @@ it('publishes a reachable moderation and privacy contact on every page', functio
     $this->get($path)->assertOk()->assertSee(LEGAL_CONTACT, false);
 })->with(['/privacy/es', '/privacy/en', '/terms/es', '/terms/en']);
 
+it('ends every page with the contact, not with the code that prints it', function (string $path, string $line) {
+    $this->get($path)->assertSee("<span>{$line}: ".LEGAL_CONTACT.'</span>', false);
+})->with([
+    ['/privacy/es', 'Consultas sobre privacidad'],
+    ['/privacy/en', 'Privacy enquiries'],
+    ['/terms/es', 'Contacto y moderación'],
+    ['/terms/en', 'Contact and moderation'],
+]);
+
 it('names the configured party as the responsible one, in both documents', function (string $path) {
     $this->get($path)->assertOk()
         ->assertSee(LEGAL_CONTROLLER, false)

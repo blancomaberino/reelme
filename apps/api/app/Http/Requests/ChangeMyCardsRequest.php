@@ -17,7 +17,8 @@ class ChangeMyCardsRequest extends FormRequest
     {
         return [
             'add' => ['present', 'array', 'list', 'max:'.PaymentCardRepository::MAX],
-            'add.*' => ['required', 'string', 'max:64'],
+            // A bank's name, never a card's number: nothing here may hold one.
+            'add.*' => ['required', 'string', 'max:64', 'not_regex:/\d(?:[\s.\-]*\d){12,}/u'],
             'remove' => ['present', 'array', 'list', 'max:'.PaymentCardRepository::MAX],
             'remove.*' => ['required', 'string', 'max:64'],
         ];

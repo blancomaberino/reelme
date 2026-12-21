@@ -2,6 +2,7 @@ import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { AxiosRequestConfig } from 'axios';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import * as SecureStore from 'expo-secure-store';
 
 import { api } from '@/api/client';
 import { setToken } from '@/api/token';
@@ -95,17 +96,65 @@ it('takes on launch what another phone added and took off, and asks once', async
   expect(sent()).toEqual([{ add: [], remove: [], token: 'tok_1' }]);
 });
 
-it('waits for the phone to be read before saying anything about it', async () => {
-  accounts.tok_1 = ['OCA'];
-  useSettingsStore.setState({ myCards: [], cardsAccount: { id: '1', cards: ['OCA'] }, cardsLoaded: false });
+it('says nothing about a phone it could not read, and reads it on coming back', async () => {
+  accounts.tok_1 = ['OCA', 'BBVA'];
   await signIn('1');
+  await SecureStore.setItemAsync('my_cards', '{"cards":["BBVA","Itaú"],"account":{"id":"1","cards":["OCA","BBVA"]}}');
+  useSettingsStore.setState({ myCards: [], cardsAccount: null, cardsLoaded: false });
+  const read = jest.mocked(SecureStore.getItemAsync);
+  const working = read.getMockImplementation()!;
+  read.mockImplementation(async (key) => {
+    if (key === 'my_cards') throw new Error('keychain unavailable');
+    return working(key);
+  });
   start();
   await settle();
   expect(sent()).toEqual([]);
 
-  act(() => phone(['OCA'], { id: '1', cards: ['OCA'] }));
+  read.mockImplementation(working);
+  act(() => focusManager.setFocused(false));
+  act(() => focusManager.setFocused(true));
+  await waitFor(() => expect(accounts.tok_1).toEqual(['BBVA', 'Itaú']));
+  expect(cards()).toEqual(['BBVA', 'Itaú']);
+});
+
+it.each([
+  ['the connection comes back', () => onlineManager.setOnline(true), ['OCA']],
+  ['a card is taken off', () => useSettingsStore.getState().toggleMyCard('OCA'), []],
+])('tries again when %s during a save that then fails', async (_name, meanwhile, expected) => {
+  accounts.tok_1 = [];
+  let fail = () => {};
+  next = () => new Promise((resolve) => (fail = () => resolve([503, {}])));
+  phone(['OCA'], { id: '1', cards: [] });
+  await signIn('1');
+  onlineManager.setOnline(false);
+  start();
   await waitFor(() => expect(sent()).toHaveLength(1));
-  expect(accounts.tok_1).toEqual(['OCA']);
+
+  act(meanwhile);
+  await act(async () => fail());
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  await settle();
+  expect(accounts.tok_1).toEqual(expected);
+  expect(sent()).toHaveLength(2);
+});
+
+it('asks for the account that signed in while the save of the one before was failing', async () => {
+  accounts.tok_2 = ['BBVA'];
+  let fail = () => {};
+  next = () => new Promise((resolve) => (fail = () => resolve([503, {}])));
+  phone(['OCA'], { id: '1', cards: [] });
+  await signIn('1');
+  start();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+
+  act(() => useSessionStore.getState().clear());
+  await act(() => useSettingsStore.getState().clearMyCards());
+  await signIn('2');
+  await act(async () => fail());
+
+  await waitFor(() => expect(cards()).toEqual(['BBVA']));
+  expect(accounts.tok_2).toEqual(['BBVA']);
 });
 
 it('sends each change, and keeps one made offline until there is a connection', async () => {
@@ -218,7 +267,7 @@ it("drops another account's cards when the sign-out could not clear them", async
 });
 
 it('leaves out a name the API would refuse, and saves the rest', async () => {
-  phone(['a'.repeat(65), 'OCA'], { id: '1', cards: [] });
+  phone(['a'.repeat(65), '4111 1111 1111 1111', 'OCA'], { id: '1', cards: [] });
   await signIn('1');
   start();
 

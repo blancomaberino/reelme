@@ -12,11 +12,9 @@ import { syncMyCards } from '../my-cards';
  */
 export function useMyCardsSync(): void {
   const userId = useSessionStore(signedInId);
-  const loaded = useSettingsStore((s) => s.cardsLoaded);
-  const active = userId !== null && loaded;
 
   useEffect(() => {
-    if (!active) return;
+    if (userId === null) return;
     void syncMyCards();
     const stops = [
       focusManager.subscribe((focused) => {
@@ -30,5 +28,5 @@ export function useMyCardsSync(): void {
       }),
     ];
     return () => stops.forEach((stop) => stop());
-  }, [active, userId]);
+  }, [userId]);
 }

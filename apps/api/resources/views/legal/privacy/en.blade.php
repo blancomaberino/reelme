@@ -5,7 +5,7 @@
 @section('updated-label', 'In effect since')
 @section('toc-label', 'Contents')
 @section('other-doc', 'Terms of Service →')
-@section('footer-contact', 'Privacy enquiries: {{ $contact }}')
+@section('footer-contact', 'Privacy enquiries: '.$contact)
 
 @section('toc')
   <li><a href="#controller">Who is responsible for your data</a></li>
@@ -91,7 +91,7 @@
   <h3>Payments and redemptions</h3>
   <p>
     If you redeem an offer or get paid as a creator, we store the redemption record and the corresponding
-    ledger entries. <strong>We do not store card numbers or payment details.</strong> Identity verification and payouts are
+    ledger entries. <strong>We do not store card or bank account numbers.</strong> Identity verification and payouts are
     handled by Stripe through a Stripe Connect Express account that belongs to you, and that data stays with
     Stripe.
   </p>
@@ -103,8 +103,8 @@
   <div class="note">
     <p>
       That report carries <strong>no personal data by construction, not by promise</strong>: sending personal
-      information is switched off in the code, and where you are and which cards you use are removed from
-      requests before it is sent. None of it is configurable by environment variable, precisely so nobody can
+      information is switched off in the code, and where you are and which cards you use are removed
+      before it is sent. None of it is configurable by environment variable, precisely so nobody can
       switch it on in the middle of an incident. What Sentry
       receives is the stack trace and a few technical identifiers.
     </p>
