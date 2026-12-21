@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\ParsesNearPoint;
 use App\Models\Dish;
+use App\Repositories\Contracts\PaymentCardRepository;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -58,7 +59,7 @@ class MapPlacesRequest extends FormRequest
             'price_range' => ['nullable', 'integer', 'between:1,4'],
             'card' => ['nullable', 'string', 'max:64'],
             // Any of these: "with my cards" sends the ones the person chose.
-            'cards' => ['nullable', 'array', 'max:50'],
+            'cards' => ['nullable', 'array', 'max:'.PaymentCardRepository::MAX],
             'cards.*' => ['string', 'max:64'],
             // The viewer's own position (T-156). Optional: the map works without
             // it, and every viewer-relative field on a pin is ABSENT rather than

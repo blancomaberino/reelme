@@ -33,7 +33,7 @@ api.interceptors.request.use(async (config) => {
     const headers = AxiosHeaders.from(config.headers);
     // Tells the API which locale to localize tag labels (etc.) to (ADR-084 #2).
     headers.set('Accept-Language', useSettingsStore.getState().locale);
-    // A caller that names the session it writes for keeps it (`my-cards.ts`).
+    // A caller that names a session keeps it, even if another has begun since.
     const token = headers.has('Authorization') ? null : await getToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);

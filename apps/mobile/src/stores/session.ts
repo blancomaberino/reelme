@@ -18,3 +18,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   setUser: (user) => set({ user, status: 'authed' }),
   clear: () => set({ user: null, status: 'guest' }),
 }));
+
+/** The account signed in, or null for a guest and while that is still being found out. */
+export const signedInId = ({ status, user }: SessionState): string | null =>
+  status === 'authed' ? (user?.id ?? null) : null;

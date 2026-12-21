@@ -232,6 +232,7 @@ it('keeps the same list when nothing changed, so the open pin stays open', async
   phone(mine, { id: '1', cards: mine });
   await signIn('1');
   start();
-  await waitFor(() => expect(useSettingsStore.getState().cardsAccount?.cards).toEqual(['OCA', 'BBVA']));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  await settle();
   expect(cards()).toBe(mine);
 });

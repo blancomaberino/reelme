@@ -10,6 +10,10 @@ final class EloquentPaymentCardRepository implements PaymentCardRepository
 {
     public function change(User $user, array $add, array $remove): array
     {
+        if ($add === [] && $remove === []) {
+            return $user->payment_cards ?? [];
+        }
+
         return DB::transaction(function () use ($user, $add, $remove): array {
             // Two phones can save at once.
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);

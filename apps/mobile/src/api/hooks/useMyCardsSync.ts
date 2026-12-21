@@ -1,7 +1,7 @@
 import { focusManager, onlineManager } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { useSessionStore } from '@/stores/session';
+import { signedInId, useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 
 import { syncMyCards } from '../my-cards';
@@ -11,7 +11,7 @@ import { syncMyCards } from '../my-cards';
  * launch and sign-in, after a change, and on coming back to the app or online.
  */
 export function useMyCardsSync(): void {
-  const userId = useSessionStore((s) => (s.status === 'authed' ? (s.user?.id ?? null) : null));
+  const userId = useSessionStore(signedInId);
   const loaded = useSettingsStore((s) => s.cardsLoaded);
   const active = userId !== null && loaded;
 

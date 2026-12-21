@@ -1,5 +1,5 @@
 import { cardChanges, type CardChanges } from '@/lib/my-cards';
-import { useSessionStore } from '@/stores/session';
+import { signedInId, useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 
 import { api } from './client';
@@ -41,21 +41,16 @@ export function syncMyCards(): Promise<void> {
 
 async function run(): Promise<void> {
   for (;;) {
-    const id = signedInAs();
+    const id = signedInId(useSessionStore.getState());
     const token = await getToken();
-    if (id === null || !token || signedInAs() !== id || !useSettingsStore.getState().cardsLoaded) return;
+    if (id === null || !token || signedInId(useSessionStore.getState()) !== id || !useSettingsStore.getState().cardsLoaded) return;
 
-    const sent = useSettingsStore.getState().cardsFor(id);
+    const sent = useSettingsStore.getState().claimCardsFor(id);
     const saved = await changeAccountCards(cardChanges(sent.known, sent.cards), token);
 
     // Another session by now: this answer is not for it, and it needs a run of its own.
-    if ((await getToken()) !== token || signedInAs() !== id) continue;
+    if ((await getToken()) !== token || signedInId(useSessionStore.getState()) !== id) continue;
     const changedMeanwhile = useSettingsStore.getState().settleCards(id, sent.cards, saved);
     if (!changedMeanwhile) return;
   }
-}
-
-function signedInAs(): string | null {
-  const { status, user } = useSessionStore.getState();
-  return status === 'authed' && user ? user.id : null;
 }

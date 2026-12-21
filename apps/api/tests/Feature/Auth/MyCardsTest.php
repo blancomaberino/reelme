@@ -12,7 +12,7 @@ function withCards(string ...$cards): User
     $user = User::factory()->create();
     app(PaymentCardRepository::class)->change($user, array_values($cards), []);
 
-    return $user;
+    return $user->refresh();
 }
 
 /** @return list<string>|null */
@@ -49,7 +49,7 @@ it('adds and takes off the caller\'s cards, whatever their case, and nobody else
 
 it('keeps what another phone saved after this one last looked', function () {
     $stale = withCards('OCA');
-    app(PaymentCardRepository::class)->change($stale->fresh() ?? $stale, ['BBVA'], []);
+    app(PaymentCardRepository::class)->change(User::findOrFail($stale->id), ['BBVA'], []);
 
     expect(app(PaymentCardRepository::class)->change($stale, ['Itaú'], ['OCA']))->toBe(['BBVA', 'Itaú']);
 });

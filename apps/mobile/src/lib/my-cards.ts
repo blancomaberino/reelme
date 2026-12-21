@@ -3,11 +3,13 @@ export function sameCard(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-const has = (cards: string[], card: string) => cards.some((other) => sameCard(other, card));
+export function hasCard(cards: string[], card: string): boolean {
+  return cards.some((other) => sameCard(other, card));
+}
 
 /** The person's cards first, each half in the order it came. */
 export function splitByMyCards<T extends { card: string }>(items: T[], myCards: string[]): { mine: T[]; others: T[] } {
-  const isMine = (item: T) => has(myCards, item.card);
+  const isMine = (item: T) => hasCard(myCards, item.card);
   return { mine: items.filter(isMine), others: items.filter((item) => !isMine(item)) };
 }
 
@@ -42,12 +44,12 @@ export function readCards(saved: string | null): SavedCards {
 export type CardChanges = { add: string[]; remove: string[] };
 
 export function cardChanges(from: string[], to: string[]): CardChanges {
-  return { add: to.filter((card) => !has(from, card)), remove: from.filter((card) => !has(to, card)) };
+  return { add: to.filter((card) => !hasCard(from, card)), remove: from.filter((card) => !hasCard(to, card)) };
 }
 
 export function applyCardChanges(cards: string[], { add, remove }: CardChanges): string[] {
-  const kept = cards.filter((card) => !has(remove, card));
-  return [...kept, ...add.filter((card) => !has(kept, card))];
+  const kept = cards.filter((card) => !hasCard(remove, card));
+  return [...kept, ...add.filter((card) => !hasCard(kept, card))];
 }
 
 export function noChanges({ add, remove }: CardChanges): boolean {

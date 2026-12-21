@@ -8,7 +8,7 @@ import { usePaymentCards } from '@/api/hooks/usePaymentCards';
 import { Button } from '@/components/button';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
-import { sameCard } from '@/lib/my-cards';
+import { hasCard } from '@/lib/my-cards';
 import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
@@ -32,7 +32,7 @@ export default function MyCardsScreen() {
   // take it off again.
   const rows = useMemo(() => {
     const listed = cards ?? [];
-    const gone = myCards.filter((mine) => !listed.some((card) => sameCard(card.card, mine)));
+    const gone = myCards.filter((mine) => !hasCard(listed.map((card) => card.card), mine));
     return [...listed, ...gone.map((card) => ({ card, count: 0 }))];
   }, [cards, myCards]);
 
@@ -70,7 +70,7 @@ export default function MyCardsScreen() {
           <View style={styles.group}>
             {rows.map((card) => {
               const places = card.count > 0 ? t('cards.places', { count: card.count }) : null;
-              const checked = myCards.some((mine) => sameCard(mine, card.card));
+              const checked = hasCard(myCards, card.card);
               return (
                 <Pressable
                   key={card.card}

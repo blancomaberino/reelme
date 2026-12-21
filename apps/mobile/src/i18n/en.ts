@@ -124,7 +124,7 @@ export const en = {
   'place.discounts.edit': 'Change my cards',
   'cards.title': 'My cards',
   'cards.subtitle':
-    'Check the ones you use. Their discounts come first on each place, and the map and Tonight can show only the places that have them.',
+    'Check the ones you use: their discounts come first on each place, and you can filter by them on the map and in Tonight.',
   'cards.savedOnPhone':
     'Saved on this phone; filtering sends their names to search. If you sign in, they move to your account.',
   'cards.savedInAccount': 'Saved in your account, where only you see them.',

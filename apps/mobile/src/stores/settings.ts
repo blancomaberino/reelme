@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { LOCALIZED_KEY_PREFIXES } from '@/api/keys';
 import { queryClient } from '@/api/query-client';
 import { type AccountCards, applyCardChanges, cardChanges, noChanges, readCards, sameCard } from '@/lib/my-cards';
+import { createWriteQueue } from '@/lib/write-queue';
 
 export type Locale = 'es' | 'en';
 export type Currency = '$' | '€' | '£';
@@ -40,8 +41,8 @@ type SettingsState = {
   setCurrency: (currency: Currency) => void;
   /** Persist + add or remove one of the person's cards. */
   toggleMyCard: (card: string) => void;
-  /** The cards to save in this account. Another account's are dropped; a guest's join it. */
-  cardsFor: (accountId: string) => { cards: string[]; known: string[] };
+  /** Make the cards here this account's: a guest's join it, another account's are dropped. */
+  claimCardsFor: (accountId: string) => { cards: string[]; known: string[] };
   /**
    * Take the account's list, keeping what changed here since `sent`. True when there
    * is such a change, still to be sent.
@@ -53,18 +54,7 @@ type SettingsState = {
   hydrate: () => Promise<void>;
 };
 
-/**
- * One change to the saved cards at a time, in the order they were made: a write still
- * on its way at sign-out must not land after the delete and leave them for whoever
- * signs in next.
- */
-let queue: Promise<unknown> = Promise.resolve();
-
-function enqueue(write: () => Promise<void>): Promise<void> {
-  const done = queue.then(write);
-  queue = done.catch(() => undefined);
-  return done;
-}
+const enqueue = createWriteQueue();
 
 /** One record, so an app closed halfway never keeps the cards without whose they are. */
 function saveCards(): void {
@@ -95,24 +85,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ myCards });
     saveCards();
   },
-  cardsFor: (accountId) => {
+  claimCardsFor: (accountId) => {
     const { cardsAccount } = get();
     if (cardsAccount?.id !== accountId) {
       // Somebody else's cards must not end up in this account.
-      if (cardsAccount) set({ myCards: [] });
-      set({ cardsAccount: { id: accountId, cards: [] } });
+      set({ myCards: cardsAccount ? [] : get().myCards, cardsAccount: { id: accountId, cards: [] } });
       saveCards();
     }
     return { cards: get().myCards, known: get().cardsAccount?.cards ?? [] };
   },
   settleCards: (accountId, sent, saved) => {
-    const current = get().myCards;
+    const { myCards: current, cardsAccount } = get();
     const since = cardChanges(sent, current);
     const next = applyCardChanges(saved, since);
     // The same cards keep the same array: the map closes the open pin on a new one.
     const myCards = noChanges(cardChanges(current, next)) ? current : next;
-    set({ myCards, cardsAccount: { id: accountId, cards: saved } });
-    saveCards();
+    if (myCards !== current || !noChanges(cardChanges(cardsAccount?.cards ?? [], saved))) {
+      set({ myCards, cardsAccount: { id: accountId, cards: saved } });
+      saveCards();
+    }
     return !noChanges(since);
   },
   clearMyCards: async () => {
