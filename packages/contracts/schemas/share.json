@@ -45,7 +45,7 @@
       }
     },
     "analysis": {
-      "description": "The run the pipeline chose (shares.analysis_run_id); until one is chosen, the newest run. Null until one starts.",
+      "description": "The run the pipeline chose (shares.analysis_run_id); until one is chosen, the newest run, without its extraction. Null until one starts.",
       "type": ["object", "null"],
       "additionalProperties": false,
       "required": ["run_id", "model", "status", "confidence", "extraction"],

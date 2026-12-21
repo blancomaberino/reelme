@@ -72,3 +72,12 @@ it('keeps a hosted step under the OpenRouter rollback when the configured defaul
 
     expect($models->chain())->toBe([$models->cheapest()['id'], 'local']);
 });
+
+it('says so when the configured default model is not curated', function () {
+    Log::spy();
+    config()->set('ai.anthropic.default_model', 'claude-haiku-9');
+
+    expect((new CuratedModels)->defaultModel())->toBe((new CuratedModels)->cheapest()['id']);
+
+    Log::shouldHaveReceived('warning')->with('ai.default_model: not curated, using the cheapest', ['model' => 'claude-haiku-9', 'driver' => 'anthropic']);
+});

@@ -78,21 +78,25 @@ class OpenRouterClient implements AnalysisEngine
             throw new GenerationFailed('OpenRouter returned HTTP '.$response->status());
         }
 
-        $content = $response->json('choices.0.message.content');
-        if (! is_string($content) || $content === '') {
-            throw new GenerationFailed('OpenRouter returned an empty message.');
-        }
-
         $promptTokens = $response->json('usage.prompt_tokens');
         $completionTokens = $response->json('usage.completion_tokens');
         $cost = $response->json('usage.cost');
+        $inputTokens = is_numeric($promptTokens) ? (int) $promptTokens : null;
+        $outputTokens = is_numeric($completionTokens) ? (int) $completionTokens : null;
+        $costUsd = is_numeric($cost) ? (float) $cost : 0.0;
+
+        $content = $response->json('choices.0.message.content');
+        if (! is_string($content) || $content === '') {
+            // An empty answer is billed too: the failure carries its cost to book.
+            throw new GenerationFailed('OpenRouter returned an empty message.', $costUsd, $inputTokens, $outputTokens);
+        }
 
         return new GenerationResult(
             rawText: $content,
             model: (string) ($response->json('model') ?? $model),
-            inputTokens: is_numeric($promptTokens) ? (int) $promptTokens : null,
-            outputTokens: is_numeric($completionTokens) ? (int) $completionTokens : null,
-            costUsd: is_numeric($cost) ? (float) $cost : 0.0,
+            inputTokens: $inputTokens,
+            outputTokens: $outputTokens,
+            costUsd: $costUsd,
         );
     }
 

@@ -60,8 +60,8 @@ return [
     | `local_first` restores ADR-005's order: Ollama, then the default model.
     |
     | Switching `remote_driver` changes who receives users' frames, transcript
-    | and caption: the privacy policy names the active processor, so update
-    | resources/views/legal/privacy/* (and its effective date) in the same change.
+    | and caption. The privacy policy names both drivers' providers; a third one
+    | means updating resources/views/legal/privacy/* (and its effective date).
     */
     'remote_driver' => env('AI_REMOTE_DRIVER', 'anthropic'),
     // All model calls of one share (hosted + local, repairs included) end

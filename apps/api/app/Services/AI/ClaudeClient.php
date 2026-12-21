@@ -18,6 +18,7 @@ use App\Services\AI\Data\GenerationRequest;
 use App\Services\AI\Data\GenerationResult;
 use App\Services\AI\Exceptions\EngineUnavailable;
 use App\Services\AI\Exceptions\GenerationFailed;
+use JsonException;
 
 /**
  * The hosted analysis engine on Claude (Anthropic Messages API, official SDK),
@@ -92,7 +93,7 @@ class ClaudeClient implements AnalysisEngine
             throw new EngineUnavailable('Anthropic unreachable: '.$e->getMessage(), previous: $e);
         } catch (APIStatusException $e) {
             throw new GenerationFailed('Anthropic returned HTTP '.$e->status.' ('.($e->getType() ?? 'error').').', previous: $e);
-        } catch (APIException $e) {
+        } catch (APIException|JsonException $e) { // JsonException: a 200 whose body is not JSON
             throw new GenerationFailed('Anthropic call failed: '.$e->getMessage(), previous: $e);
         }
 

@@ -14,6 +14,8 @@ use App\Models\PlaceListItem;
 use App\Models\PlaceSource;
 use App\Models\Share;
 use App\Models\User;
+use App\Services\AI\Exceptions\QuotaExhausted;
+use App\Services\AI\ModelRouter;
 use App\Services\Moderation\ForceReprocessShare;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -101,18 +103,51 @@ it('re-resolves and re-publishes without duplicating sources or corrupting count
     expect($revived->shares_count)->toBe($revived->sources()->whereNotNull('published_at')->count());
 });
 
-it('stops serving the purged extraction: the chosen run is cleared with its pins', function () {
-    Bus::fake();
+/** A published share whose chosen run is a finished extraction, and that run. */
+function shareWithChosenRun(): array
+{
     $share = publishedShare(Place::factory()->create(['status' => PlaceStatus::Pending, 'shares_count' => 1]));
-    $purged = AnalysisRun::factory()->for($share)->create(['status' => AnalysisStatus::Succeeded, 'result_json' => ['places' => []]]);
-    $share->analysis_run_id = $purged->id;
+    $run = AnalysisRun::factory()->for($share)->create(['status' => AnalysisStatus::Succeeded, 'result_json' => ['places' => []]]);
+    $share->analysis_run_id = $run->id;
     $share->save();
 
-    app(ForceReprocessShare::class)->run($share);
-    $failed = AnalysisRun::factory()->for($share)->create(['status' => AnalysisStatus::Failed, 'result_json' => null]);
+    return [$share, $run];
+}
 
+it('stops serving the purged extraction at once, before the re-run has opened a run', function () {
+    Bus::fake();
+    [$share] = shareWithChosenRun();
     Sanctum::actingAs($share->user);
-    $this->getJson("/api/v1/shares/{$share->id}")->assertOk()
-        ->assertJsonPath('data.analysis.run_id', (string) $failed->id)
-        ->assertJsonPath('data.analysis.extraction', null);
+    $this->getJson("/api/v1/shares/{$share->id}")->assertOk()->assertJsonPath('data.analysis.extraction', ['places' => []]);
+
+    app(ForceReprocessShare::class)->run($share);
+
+    $this->getJson("/api/v1/shares/{$share->id}")->assertOk()->assertJsonPath('data.analysis.extraction', null);
+});
+
+it('never picks the purged answer again: a plain retry after a failed re-run asks the model', function () {
+    Bus::fake();
+    [$share, $purged] = shareWithChosenRun();
+    app(ForceReprocessShare::class)->run($share);
+    $asked = 0;
+    $this->mock(ModelRouter::class)->shouldReceive('route')->andReturnUsing(function () use (&$asked) {
+        $asked++;
+        throw new QuotaExhausted('over budget');
+    });
+
+    (new ExtractPlaceData($share->id))->handle(); // what ShareController::retry() dispatches: no force flag
+
+    expect($asked)->toBe(1)
+        ->and($share->fresh()->analysis_run_id)->toBeNull()
+        ->and($purged->fresh()->error)->toBe(ForceReprocessShare::SUPERSEDED);
+});
+
+it('keeps the chosen answer when the re-run starts after extraction (excluded case)', function () {
+    Bus::fake();
+    [$share, $run] = shareWithChosenRun();
+
+    app(ForceReprocessShare::class)->run($share, fromStage: 'resolve');
+
+    expect($share->fresh()->analysis_run_id)->toBe($run->id)
+        ->and($run->fresh()->status)->toBe(AnalysisStatus::Succeeded);
 });

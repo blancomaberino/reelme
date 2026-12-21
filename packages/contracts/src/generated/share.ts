@@ -32,7 +32,7 @@ export interface ShareDetail {
     fetch_status: string;
   };
   /**
-   * The run the pipeline chose (shares.analysis_run_id); until one is chosen, the newest run. Null until one starts.
+   * The run the pipeline chose (shares.analysis_run_id); until one is chosen, the newest run, without its extraction. Null until one starts.
    */
   analysis: {
     run_id: string;

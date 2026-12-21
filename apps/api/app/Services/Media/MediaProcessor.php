@@ -70,7 +70,9 @@ class MediaProcessor
         $stderr = $this->ffmpeg->run([
             '-i', $inPath,
             '-vf', "select='gt(scene,{$threshold})',showinfo,".self::fitWithin($edge),
-            '-vsync', 'vfr', '-q:v', '3', "{$sceneDir}/frame_%03d.jpg",
+            // Full range: ffmpeg 7 refuses to open the JPEG encoder on limited-range
+            // video when no scene frame arrives, failing every clip without cuts.
+            '-pix_fmt', 'yuvj420p', '-vsync', 'vfr', '-q:v', '3', "{$sceneDir}/frame_%03d.jpg",
         ]);
 
         $files = glob("{$sceneDir}/frame_*.jpg") ?: [];
@@ -220,6 +222,13 @@ class MediaProcessor
             if ($this->grabFrame($inPath, $ms, $edge, $path)) {
                 $frames[] = new ExtractedFrame($i, $ms, $path);
             }
+        }
+
+        // One still held on screen, or a picture that ends before the first
+        // sample: its only frame is the one at 0.
+        $path = "{$outDir}/frame_0_0.jpg";
+        if ($frames === [] && $this->grabFrame($inPath, 0, $edge, $path)) {
+            $frames[] = new ExtractedFrame(0, 0, $path);
         }
 
         return $frames;

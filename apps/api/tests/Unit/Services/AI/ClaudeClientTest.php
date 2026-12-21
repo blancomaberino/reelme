@@ -353,3 +353,7 @@ it('builds the real SDK client with our timeout and no in-SDK retries', function
         ->and($factory->make(20.0)->mergedOptions(null)->timeout)->toBe(20.0)
         ->and($factory->make()->mergedOptions(null)->maxRetries)->toBe(0);
 });
+
+it('fails the run, not the job, on a 200 whose body is not JSON', function () {
+    claude([new Response(200, ['content-type' => 'application/json'], '<html>gateway</html>')])->generate(claudeRequest());
+})->throws(GenerationFailed::class);

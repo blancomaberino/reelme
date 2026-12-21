@@ -119,11 +119,11 @@ it('samples the clip from its opening frame to its closing seconds', function ()
 });
 
 /** A clip of solid-colour shots, `$shotSeconds` each — every change is a scene cut. */
-function cutClip(int $shots, float $shotSeconds, array $colors = ['red', 'green', 'blue', 'white', 'yellow', 'purple', 'orange', 'cyan', 'gray', 'pink']): string
+function cutClip(int $shots, float $shotSeconds, array $colors = ['0x000000', '0xffffff', '0x101010', '0xf0f0f0', '0x202020', '0xe0e0e0', '0x303030', '0xd0d0d0', '0x404040', '0xc0c0c0'], string $size = '320x240'): string
 {
     $args = ['ffmpeg', '-y', '-v', 'error'];
     for ($i = 0; $i < $shots; $i++) {
-        $args = [...$args, '-f', 'lavfi', '-i', 'color=c='.$colors[$i % count($colors)].":s=320x240:d={$shotSeconds}:r=10"];
+        $args = [...$args, '-f', 'lavfi', '-i', 'color=c='.$colors[$i % count($colors)].":s={$size}:d={$shotSeconds}:r=10"];
     }
     $out = tempnam(sys_get_temp_dir(), 'cuts_').'.mp4';
     $args = [...$args, '-filter_complex', 'concat=n='.$shots.':v=1:a=0', '-pix_fmt', 'yuv420p', $out];
@@ -144,8 +144,7 @@ it('adds the opening frame scene detection skips, ahead of the scene cuts', func
         ->orderBy('frame_at_ms')->pluck('frame_at_ms')->all();
 
     expect($times[0])->toBeLessThanOrEqual(500)             // the opening frame
-        ->and(count($times))->toBeGreaterThanOrEqual(5)     // + the 4 scene cuts
-        ->and($times[1])->toBeGreaterThanOrEqual(1_400);    // first cut follows it
+        ->and(array_slice($times, 1))->toBe([1_500, 3_000, 4_500, 6_000]); // + the 4 scene cuts
 });
 
 it('adds no extra opening frame when the first scene cut is already at the start (excluded case)', function () {
@@ -166,7 +165,7 @@ it('adds no extra opening frame when the first scene cut is already at the start
 
 it('spreads the frame cap over the whole clip instead of keeping only its start', function () {
     config()->set('media.max_keyframes', 4);
-    $clip = cutClip(10, 1.0); // 9 cuts over 10 s
+    $clip = cutClip(10, 1.2); // an opening frame + 9 cuts over 12 s
     $share = shareWithOriginal();
     Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
     @unlink($clip);
@@ -178,7 +177,7 @@ it('spreads the frame cap over the whole clip instead of keeping only its start'
 
     expect($times)->toHaveCount(4)
         ->and($times[0])->toBeLessThanOrEqual(500)       // opening kept
-        ->and(end($times))->toBeGreaterThanOrEqual(8_500); // the last cut kept
+        ->and(end($times))->toBe(10_800); // the last cut kept
 });
 
 it('produces no audio asset for a silent video and does not fail', function () {
@@ -289,4 +288,24 @@ it('caps the longest edge of a vertical reel, which is its height', function () 
     $frame = framesOfClip(['-f', 'lavfi', '-i', 'color=c=red:s=720x1280:d=2:r=10'])->first();
 
     expect([$frame->width, $frame->height])->toBe([360, 640]);
+});
+
+it('caps the longest edge of every scene-cut frame of a vertical reel too', function () {
+    config()->set('media.keyframe_longest_edge', 640);
+    $clip = cutClip(5, 1.5, size: '720x1280');
+    $share = shareWithOriginal();
+    Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
+    @unlink($clip);
+
+    runPrepare($share->id);
+
+    $sizes = $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)->get()
+        ->map(fn ($f) => [$f->width, $f->height])->all();
+    expect($sizes)->toBe(array_fill(0, 5, [360, 640])); // the opening frame + the 4 cuts
+});
+
+it('takes the only frame of a clip that holds one still', function () {
+    $times = framesOfClip(['-f', 'lavfi', '-i', 'color=c=red:s=320x240:r=1/10:d=10'])->pluck('frame_at_ms')->all();
+
+    expect($times)->toBe([0]);
 });

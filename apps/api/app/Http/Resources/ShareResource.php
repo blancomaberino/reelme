@@ -46,7 +46,9 @@ class ShareResource extends JsonResource
                 'model' => $run->model,
                 'status' => $run->status->value,
                 'confidence' => $run->overall_confidence !== null ? (float) $run->overall_confidence : null,
-                'extraction' => $run->result_json,
+                // Only the chosen run's payload: another run's is an answer the
+                // pipeline has not accepted, or one a moderator purged.
+                'extraction' => $run->id === $this->analysis_run_id ? $run->result_json : null,
             ],
             'failure' => $this->failurePayload(),
             // Confirm-before-publish (T-098): true when the sharer can skip the

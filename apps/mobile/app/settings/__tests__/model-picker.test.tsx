@@ -222,3 +222,13 @@ it('still lets a signed-in user change language and currency', async () => {
   expect(await screen.findByText('English')).toBeTruthy();
   expect(screen.getByText('$$$')).toBeTruthy();
 });
+
+it('says a pick failed for lack of connection, not just that something went wrong', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mock.onPut('/me/analysis-preference').networkError();
+
+  render(<SettingsScreen />, { wrapper: Providers });
+  fireEvent.press(await row('qwen2.5-vl:7b'));
+
+  await waitFor(() => expect(alert).toHaveBeenCalledWith('No connection. Check your network and try again.'));
+});

@@ -8,6 +8,7 @@ import type { AnalysisModel } from '@/api/influencers';
 import { useAnalysisModels, useSetAnalysisModel } from '@/api/hooks/useAnalysisModels';
 import { useTwoFactorStatus } from '@/api/hooks/useTwoFactor';
 import { useT } from '@/i18n';
+import { formErrors } from '@/lib/form-errors';
 import { type LegalDocument, legalUrl } from '@/lib/legal';
 import { openWebUrl } from '@/lib/linking';
 import { useSessionStore } from '@/stores/session';
@@ -173,7 +174,9 @@ export default function SettingsScreen() {
                   selected={preferred === m.id}
                   disabled={setModel.isPending}
                   onPress={() =>
-                    setModel.mutate(m.id, { onError: () => Alert.alert(t('common.error.general')) })
+                    setModel.mutate(m.id, {
+                      onError: (e) => Alert.alert(t(formErrors(e).generalError ?? 'common.error.general')),
+                    })
                   }
                   testID={`settings-model-${m.id}`}
                 />

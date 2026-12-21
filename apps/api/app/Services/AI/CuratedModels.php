@@ -90,7 +90,13 @@ class CuratedModels
     {
         $configured = (string) config("ai.{$this->driver()}.default_model");
 
-        return $this->has($configured) ? $configured : (string) ($this->cheapest()['id'] ?? $configured);
+        if ($this->has($configured)) {
+            return $configured;
+        }
+
+        Log::warning('ai.default_model: not curated, using the cheapest', ['model' => $configured, 'driver' => $this->driver()]);
+
+        return (string) ($this->cheapest()['id'] ?? $configured);
     }
 
     /**

@@ -109,11 +109,19 @@ it('throws GenerationFailed on a 500', function () {
     openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
 })->throws(GenerationFailed::class);
 
-it('throws GenerationFailed on an empty message', function () {
-    Http::fake(['*/chat/completions' => Http::response(orResponse(['choices' => [['message' => ['content' => '']]]]))]);
+it('carries the cost of an empty message, which is billed too', function () {
+    Http::fake(['*/chat/completions' => Http::response(orResponse([
+        'choices' => [['message' => ['content' => '']]],
+        'usage' => ['prompt_tokens' => 900, 'completion_tokens' => 40, 'cost' => 0.0123],
+    ]))]);
 
-    openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
-})->throws(GenerationFailed::class);
+    try {
+        openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
+        $this->fail('an empty message must not be a result');
+    } catch (GenerationFailed $e) {
+        expect([$e->costUsd, $e->inputTokens, $e->outputTokens])->toBe([0.0123, 900, 40]);
+    }
+});
 
 it('throws EngineUnavailable when no API key is configured', function () {
     config()->set('ai.openrouter.api_key', '');

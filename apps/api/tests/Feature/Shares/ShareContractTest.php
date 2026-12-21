@@ -65,7 +65,7 @@ it('validates a succeeded run — the extraction conforms to the extraction cont
     Sanctum::actingAs($owner);
 
     $share = contractShare(ShareStatus::Published, $owner);
-    AnalysisRun::create([
+    $run = AnalysisRun::create([
         'share_id' => $share->id,
         'engine' => AnalysisEngine::Local,
         'model' => 'qwen2.5-vl:7b',
@@ -75,6 +75,7 @@ it('validates a succeeded run — the extraction conforms to the extraction cont
         'started_at' => now()->subSeconds(20),
         'finished_at' => now(),
     ]);
+    $share->forceFill(['analysis_run_id' => $run->id])->save(); // as ExtractPlaceData::gate() does
 
     $data = assertShareContract($share);
 
@@ -87,7 +88,7 @@ it('rejects an extraction that drifts from the extraction contract', function ()
     Sanctum::actingAs($owner);
 
     $share = contractShare(ShareStatus::Published, $owner);
-    AnalysisRun::create([
+    $run = AnalysisRun::create([
         'share_id' => $share->id,
         'engine' => AnalysisEngine::Local,
         'model' => 'qwen2.5-vl:7b',
@@ -97,6 +98,7 @@ it('rejects an extraction that drifts from the extraction contract', function ()
         'started_at' => now(),
         'finished_at' => now(),
     ]);
+    $share->forceFill(['analysis_run_id' => $run->id])->save(); // as ExtractPlaceData::gate() does
 
     $data = $this->getJson("/api/v1/shares/{$share->id}")->assertOk()->json('data');
     $errors = ApiSchema::errors(ApiSchema::validate($data, 'share'));
