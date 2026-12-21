@@ -4,6 +4,7 @@ namespace App\Models\Concerns;
 
 use App\Enums\PlaceStatus;
 use App\Models\Place;
+use App\Models\Builders\PlaceQueryBuilder;
 use Illuminate\Database\Eloquent\Builder;
 use Laravel\Scout\Searchable;
 
@@ -71,9 +72,10 @@ trait SearchesAsPlace
      */
     protected function makeAllSearchableUsing(Builder $query): Builder
     {
+        /** @var PlaceQueryBuilder $query */
         return $query
             ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng')
+            ->selectPoint()
             ->with('tags');
     }
 }

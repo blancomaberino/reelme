@@ -86,7 +86,6 @@ class PlaceController extends Controller
             }
         }
 
-        // tags[] pivot lands in T-031 — accepted now, no-op until it exists.
         $tags = $request->validated('tags');
         if (is_array($tags)) {
             $query->allTagSlugs($tags);
@@ -133,10 +132,9 @@ class PlaceController extends Controller
      */
     public function paymentCards(CardDiscountRepository $discounts): JsonResponse
     {
-        // The facet unnests every visible place's discount snapshots (no index on
-        // the jsonb) — cache it: the set only shifts as new extractions publish,
-        // and clients poll it on a 10-min staleTime. Short TTL keeps it fresh
-        // enough while collapsing the repeated full scan.
+        // The facet unnests every snapshot that mentions a discount — cache it: the
+        // set only shifts as new extractions publish, and clients poll it on a 10-min
+        // staleTime. A short TTL keeps it fresh enough.
         $data = Cache::remember('places:payment-cards', now()->addMinutes(5), function () use ($discounts) {
             return $discounts->cardFacet(40);
         });

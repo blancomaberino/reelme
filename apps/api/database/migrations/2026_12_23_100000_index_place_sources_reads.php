@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  * One table per migration: workers are still writing while a deploy migrates, and
  * a transaction that locks `place_sources` and then `shares` can deadlock with a
  * job that writes them in the other order. The lock is a plain CREATE INDEX's, as
- * {@see 2026_09_07_100000_index_places_created_at_id} explains.
+ * {@see 2026_09_07_100000_index_places_created_at_id} explains,
+ * and is held longer than usual: the partial index reads every snapshot once.
  */
 return new class extends Migration
 {

@@ -63,9 +63,10 @@ class PlaceQueryBuilder extends Builder
     }
 
     /**
-     * The columns of a place in a list or on the map, with its point. Leaves out the reviews, gallery and other JSON only the detail shows,
-     * which are most of the row. A column missing here reads as null, so a field
-     * added to a card is added here too.
+     * The columns of a place in a list or on the map, with its point. Leaves out
+     * the reviews, gallery and other JSON only the detail shows, which are most of
+     * the row. A column missing here reads as null, so a field added to a card is
+     * added here too.
      */
     public function selectSummary(): self
     {
@@ -473,7 +474,9 @@ class PlaceQueryBuilder extends Builder
      */
     public function followedBy(User $user): self
     {
-        // Two sets of ids rather than an OR over both, for the reason in mine().
+        // Two sets of ids rather than an OR over both, which probed every place in
+        // view: 150 ms on a city whoever you follow, against 7 to 180 as you follow
+        // more. A close-up pays for it, 5 ms against 11 (20 follows) to 180 (600).
         // Each needs its own followee type: a user and an influencer can have the same id.
         $followed = fn (string $type) => DB::table('follows')->select('followee_id')
             ->where('follower_user_id', $user->id)->where('followee_type', $type);

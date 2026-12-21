@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\DB;
  * Indexes for the feed's order and for two foreign keys that had none (T-184).
  *
  * The feed ({@see PublishedShareFeed}) sorted every published share to show 25.
- * The partial index is that order over exactly the rows it can show. The other two
- * leave out the shares still in the pipeline, which rewrite the row at every step.
+ * The partial index is that order over the published ones. The other two leave out
+ * the shares that have no run, or no published source, yet.
  */
 return new class extends Migration
 {

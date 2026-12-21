@@ -33,7 +33,14 @@ function plansOf(Closure $run): string
 
 it('reads the feed in the order of its index', function () {
     expect(plansOf(fn () => app(PublishedShareFeed::class)->paginate('t', null, 10)))
-        ->toContain('shares_feed_index');
+        ->toContain('shares_feed_index')->not->toContain('Sort');
+});
+
+it('finds the real discount in a snapshot that also has junk', function () {
+    $source = PlaceSource::factory()->create(['extraction_snapshot_json' => ['discounts' => [null, 'itau', ['issuer' => 'itau', 'terms' => '10%']]]]);
+
+    expect(Place::query()->withAnyPaymentCard(['itau'])->pluck('id')->all())->toBe([$source->place_id])
+        ->and(app(CardDiscountRepository::class)->cardFacet(10))->toHaveCount(1);
 });
 
 it('finds card discounts through the index of the sources that have any', function (Closure $run) {
