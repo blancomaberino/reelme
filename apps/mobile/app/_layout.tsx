@@ -113,22 +113,29 @@ function ShareIntentRedirect() {
     if (!hasShareIntent || !settled) return;
     const text = shareIntent.text ?? '';
     const url = shareIntent.webUrl ?? extractUrl(text) ?? '';
-    // An incoming `reelmap://` scheme URL is an in-app deep link (a push
-    // notification target like /shares/:id/status, a shared-list link), NOT a
-    // shared post — expo-share-intent captures every scheme open. Ignore it so
-    // expo-router routes it normally instead of bouncing the user to the composer
-    // (T-098). Check the raw intent fields (extractUrl only pulls http(s) links).
+    // A payload that IS a non-web URL is an app link (a push notification target
+    // like /shares/:id/status, a shared-list link), NOT a shared post —
+    // expo-share-intent captures every scheme open. Ignore it so expo-router
+    // routes it normally instead of bouncing the user to the composer (T-098).
+    // ANY scheme but http(s), never a list of ours: iOS also registers the bundle
+    // id as one, and `pet.one.reelmap://dataUrl=…;https://…` got past a check for
+    // `reelmap://` and submitted a share nobody had tapped.
+    // Check the raw intent fields (extractUrl only pulls http(s) links).
     // Trimmed, because everything downstream trims: an anchored test on the raw
     // value is defeated by a single leading space, and the payload would then
     // fall through into the caption instead of being dropped.
-    const scheme = /^reelmap:\/\//i;
-    if (scheme.test((shareIntent.webUrl ?? '').trim()) || scheme.test(text.trim())) {
+    const appLink = /^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i;
+    const isAppLink = appLink.test((shareIntent.webUrl ?? '').trim()) || appLink.test(text.trim());
+    // Nothing usable (a blank text, a file the module could not read) would only
+    // interrupt whatever the user is doing.
+    if (isAppLink || (!url && !text.trim())) {
       resetShareIntent();
       return;
     }
     // THIS LINE IS A TRUST BOUNDARY (T-137). Everything staged here is treated
-    // by the share screen as a deliberate share-sheet action — on iOS it can
-    // only come from the extension, which writes into the app group. Anything
+    // by the share screen as a deliberate share-sheet action. On iOS that holds
+    // ONLY because of the check above: the extension writes into the app group,
+    // but the module also hands over any scheme URL it could not parse. Anything
     // that widens what reaches this call (a relaxed scheme filter, a new
     // producer, an Android intent) must be weighed against the auto-submit at
     // `app/(main)/share.tsx`'s staged effect, which is the consequence.

@@ -1,11 +1,13 @@
 # T-144 — with the keyboard up, the button under the field can still be pressed.
 #
 # WHY A PRESS AND NOT AN ASSERTION. A control behind the keyboard is still in the
-# accessibility tree, so `assertVisible` passes on it. Each step below TAPS the
-# control while the keyboard is up and asserts what the tap did: a covered button
-# would hit a key instead and nothing would change.
+# accessibility tree, so `assertVisible` passes on it. The login, delete-account,
+# filter and country steps TAP the control while the keyboard is up and assert what
+# the tap did: a covered button would hit a key instead and nothing would change.
+# The invite and profile steps only take a screenshot, to be looked at.
 #
-# Runs unchanged on iOS and Android. There is no `hideKeyboard` anywhere, on
+# iOS only for now: typing on Android outlasts Maestro's deadline (e2e/README.md §3),
+# so there it is walked by hand. There is no `hideKeyboard` anywhere, on
 # purpose: that is the one step that would make a broken screen pass.
 #
 # PRECONDITIONS
@@ -70,13 +72,13 @@ appId: pet.one.reelmap
     timeout: 10000
 
 # === Screen with a pinned footer ============================================
-# Two addresses, the second left in the field: the send button is what is
-# checked for reach, by eye in the screenshot. Pressing it would send an email.
+# The send button is checked for reach by eye, in the screenshot: pressing it
+# would send an email.
 - openLink: reelmap:///invite
 - tapOn: "amigo@correo.com"
 - inputText: "amiga@example.com"
 - tapOn: "Agregar correo"
-- assertVisible: "amiga@example.com"
+- assertVisible: "Quitar amiga@example.com"
 - takeScreenshot: build/maestro/keyboard-3-invite
 
 # === Long form, then a tall sheet with a search field and a list ============
@@ -84,6 +86,7 @@ appId: pet.one.reelmap
 - tapOn:
     below: "Bio"
 - takeScreenshot: build/maestro/keyboard-4-profile
+# The header: closes the keyboard, so the form can scroll to its last field.
 - tapOn: "Editar perfil"
 - scrollUntilVisible:
     element:

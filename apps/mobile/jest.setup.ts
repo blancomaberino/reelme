@@ -151,9 +151,9 @@ jest.mock('expo-splash-screen', () => ({
   hideAsync: jest.fn(async () => {}),
 }));
 
-// expo-router: the single canonical mock for the whole suite. A mock declared in
-// setupFilesAfterEnv always overrides a test file's own jest.mock('expo-router'),
-// so every test shares this one — it captures imperative navigation (router.*),
+// expo-router: the canonical mock for the whole suite. A test file's own
+// jest.mock('expo-router') replaces it entirely, so do that only when the point
+// is behaviour this one does not have. It captures imperative navigation (router.*),
 // the entry Redirect target, and the Tabs wiring. Reset the capture fields in a
 // test's beforeEach as needed.
 export const mockRouter = {
@@ -169,13 +169,15 @@ export const mockRouter = {
   params: {} as Record<string, string>,
   // Current path returned by usePathname — set in a test's beforeEach.
   pathname: '' as string,
+  // Route segments returned by useSegments, e.g. ['(auth)', 'login'].
+  segments: [] as string[],
 };
 jest.mock('expo-router', () => {
   const React = require('react');
   return {
     router: mockRouter,
     useRouter: () => mockRouter,
-    useSegments: () => [],
+    useSegments: () => mockRouter.segments,
     usePathname: () => mockRouter.pathname,
     useLocalSearchParams: () => mockRouter.params,
     Link: ({ children }: { children: React.ReactNode }) => children,

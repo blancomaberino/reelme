@@ -152,7 +152,11 @@ function PlaceBody({
     shareLink(t('place.shareMessage', { name: place.name }), placeShareUrl(place.slug));
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      contentContainerStyle={styles.scroll}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* Business photos: a swipeable gallery when there's more than one (T-099),
           else the single hero (curated image → reel poster). */}
       {gallery.length > 1 ? (

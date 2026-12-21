@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
-import { type Href, router, usePathname } from 'expo-router';
+import { type Href, router, usePathname, useSegments } from 'expo-router';
 import { useEffect } from 'react';
 
 import { queryKeys } from '@/api/keys';
@@ -18,6 +18,10 @@ import { dataFromNotification, dataFromResponse, shareIdFromData, urlFromData } 
 
 // The deep-link is a validated in-app path (urlFromData enforces a leading `/`)
 // resolved at runtime, so it can't be a compile-time typed-route literal.
+//
+// UNTRUSTED on Android: MainActivity is exported, and any app can start it with
+// extras that look like a tapped push. That buys no more than a `reelmap://` link
+// does, and it has to stay so: no route may write on mount because of its params.
 function pushUrl(url: string): void {
   router.push(url as Href);
 }
@@ -35,6 +39,9 @@ export function usePushNotifications(): void {
   const status = useSessionStore((s) => s.status);
   const pathname = usePathname();
   const settled = useEntrySettled();
+  // The auth screens finish with a `dismissTo` of their own, which would replace
+  // whatever was pushed the moment the session appeared.
+  const signingIn = (useSegments() as string[])[0] === '(auth)';
   const pendingUrl = useUiStore((s) => s.pendingNotificationUrl);
 
   // Mirror the current route so the foreground handler can suppress a banner for
@@ -87,24 +94,26 @@ export function usePushNotifications(): void {
     return () => sub.remove();
   }, [qc]);
 
-  // Warm tap: the URL is the route.
+  // Warm tap: the URL is the route, unless the app is still on its way in.
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const url = urlFromData(dataFromResponse(response));
-      if (url) pushUrl(url);
+      if (!url) return;
+      if (settled) pushUrl(url);
+      else useUiStore.getState().setPendingNotificationUrl(url);
     });
     return () => sub.remove();
-  }, []);
+  }, [settled]);
 
   // Register on every authed session (first authed launch and after login).
   useEffect(() => {
     if (status === 'authed') void registerForPush();
   }, [status]);
 
-  // Open the cold-start deep-link staged above.
+  // Open the deep-link staged above.
   useEffect(() => {
-    if (status !== 'authed' || !settled || !pendingUrl) return;
+    if (status !== 'authed' || !settled || signingIn || !pendingUrl) return;
     useUiStore.getState().setPendingNotificationUrl(null);
     pushUrl(pendingUrl);
-  }, [status, settled, pendingUrl]);
+  }, [status, settled, signingIn, pendingUrl]);
 }

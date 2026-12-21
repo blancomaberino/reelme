@@ -76,29 +76,29 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
             <>
               {/* Scrolls on its own, so the new-list row stays in reach above the keyboard. */}
               <ScrollView style={styles.lists} keyboardShouldPersistTaps="handled" testID="save-lists">
-              {(lists ?? []).map((l) => {
-                const contains = !!l.contains;
-                return (
-                  <Pressable
-                    key={l.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={l.name}
-                    accessibilityState={{ selected: contains }}
-                    onPress={() => toggle(l.id, contains)}
-                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                  >
-                    <Ionicons
-                      name={contains ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={24}
-                      color={contains ? c.primary : c.placeholder}
-                    />
-                    <Text style={styles.rowName} numberOfLines={1}>
-                      {l.name}
-                    </Text>
-                    <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
-                  </Pressable>
-                );
-              })}
+                {(lists ?? []).map((l) => {
+                  const contains = !!l.contains;
+                  return (
+                    <Pressable
+                      key={l.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={l.name}
+                      accessibilityState={{ selected: contains }}
+                      onPress={() => toggle(l.id, contains)}
+                      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                    >
+                      <Ionicons
+                        name={contains ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={24}
+                        color={contains ? c.primary : c.placeholder}
+                      />
+                      <Text style={styles.rowName} numberOfLines={1}>
+                        {l.name}
+                      </Text>
+                      <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                    </Pressable>
+                  );
+                })}
               </ScrollView>
 
               {creating ? (

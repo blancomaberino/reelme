@@ -6,7 +6,7 @@
 #   ./scripts/dev.sh start          Boot backend + Metro only for iOS (fast; after a first build)
 #   ./scripts/dev.sh android        Boot backend + build & launch on a connected Android device
 #   ./scripts/dev.sh android-start  Boot backend + Metro only for Android (fast; after a first build)
-#   ./scripts/dev.sh android-emulator        Same, on an Android emulator (boots one if none is running)
+#   ./scripts/dev.sh android-emulator        Same, on an Android emulator (boots it; REELMAP_AVD names it)
 #   ./scripts/dev.sh android-emulator-start  Boot backend + Metro only for the emulator
 #   ./scripts/dev.sh backend        Boot backend services + a FRESH queue worker (re-run after code changes to reload it)
 #   ./scripts/dev.sh stop           Stop the backend stack
@@ -119,10 +119,10 @@ launch_ios() {
 }
 
 # $1 = API URL, $2 = `start` for Metro only, $3 = device for `expo run:android`
-# (empty: Expo asks, or takes the only one connected).
+# (empty: Expo asks).
 run_android() {
   local url="$1" mode="${2:-}" device="${3:-}"
-  [ -n "${GOOGLE_MAPS_ANDROID_KEY:-}" ] || echo "  (heads up: GOOGLE_MAPS_ANDROID_KEY is unset — the map screen will be blank on Android)"
+  [ -n "${GOOGLE_MAPS_ANDROID_KEY:-}" ] || echo "  (heads up: GOOGLE_MAPS_ANDROID_KEY is unset — the map screen will be blank on Android. After setting it, run: npx expo prebuild --platform android --clean)"
   use_node; cd "$MOBILE_DIR"
   if [ "$mode" = start ]; then
     # --clear: fresh Metro cache (see the iOS note) so a branch switch can't leave
@@ -142,32 +142,47 @@ launch_android() {
   run_android "$url" "${1:-}"
 }
 
-running_emulator() { "$1" devices | awk '/^emulator-.*device$/ { print $1; exit }'; }
+# The serial of the running emulator whose virtual device is $2.
+emulator_serial() {
+  local serial
+  for serial in $("$1" devices | awk '/^emulator-/ { print $1 }'); do
+    [ "$("$1" -s "$serial" emu avd name 2>/dev/null | head -n 1 | tr -d '\r')" = "$2" ] && { echo "$serial"; return; }
+  done
+  return 0
+}
 
-# Boot an emulator unless one is already up, and wait until Android answers.
-# Sets EMULATOR_AVD to the name `expo run:android --device` expects, so a phone
-# that is also plugged in is never picked by accident.
+# Boot the emulator unless it is already up, and wait until Android answers.
+# By NAME, never "whichever is running": that one may belong to another project.
+# The same name goes to `expo run:android --device`, so a phone that is also
+# plugged in is never picked by accident.
 ensure_emulator() {
   export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-  local adb="$ANDROID_HOME/platform-tools/adb" emulator="$ANDROID_HOME/emulator/emulator" serial
+  local adb="$ANDROID_HOME/platform-tools/adb" emulator="$ANDROID_HOME/emulator/emulator" avds serial booted=""
   [ -x "$adb" ] && [ -x "$emulator" ] \
     || die "Android SDK not found in $ANDROID_HOME — install platform-tools and emulator with Android Studio, or set ANDROID_HOME."
   export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
-  serial="$(running_emulator "$adb")"
-  if [ -z "$serial" ]; then
-    EMULATOR_AVD="${REELMAP_AVD:-$("$emulator" -list-avds | head -n 1)}"
-    [ -n "$EMULATOR_AVD" ] || die "No Android virtual device — create one in Android Studio (Device Manager)."
+  EMULATOR_AVD="${REELMAP_AVD:-}"
+  if [ -z "$EMULATOR_AVD" ]; then
+    # Names have no spaces; the emulator also prints log lines here, which do.
+    avds="$("$emulator" -list-avds | grep -v ' ' || true)"
+    [ -n "$avds" ] || die "No Android virtual device — create one in Android Studio (Device Manager)."
+    [ "$(echo "$avds" | wc -l)" -eq 1 ] || die "Several Android virtual devices; pick one with REELMAP_AVD=<name>: $(echo "$avds" | tr '\n' ' ')"
+    EMULATOR_AVD="$avds"
+  fi
+
+  if [ -z "$(emulator_serial "$adb" "$EMULATOR_AVD")" ]; then
     log "Starting the Android emulator ($EMULATOR_AVD)…"
     nohup "$emulator" -avd "$EMULATOR_AVD" >/dev/null 2>&1 &
-    for _ in $(seq 1 60); do
-      serial="$(running_emulator "$adb")"
-      [ -n "$serial" ] && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
-      sleep 2
-    done
-    [ -n "$serial" ] || die "The emulator never came up."
   fi
-  EMULATOR_AVD="$("$adb" -s "$serial" emu avd name | head -n 1 | tr -d '\r')"
+  for _ in $(seq 1 90); do
+    serial="$(emulator_serial "$adb" "$EMULATOR_AVD")"
+    if [ -n "$serial" ] && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+      booted=1; break
+    fi
+    sleep 2
+  done
+  [ -n "$booted" ] || die "The emulator $EMULATOR_AVD did not finish starting in 3 minutes."
 }
 
 launch_android_emulator() {
@@ -184,6 +199,6 @@ case "$MODE" in
   android-start) boot_backend; launch_android start ;;
   # The emulator first: a missing SDK should fail before the backend boots.
   android-emulator)       ensure_emulator; boot_backend; launch_android_emulator ;;
-  android-emulator-start) boot_backend; launch_android_emulator start ;;
+  android-emulator-start) ensure_emulator; boot_backend; launch_android_emulator start ;;
   *) die "Unknown mode '$MODE'. Use: run | start | android | android-start | android-emulator | android-emulator-start | backend | stop" ;;
 esac

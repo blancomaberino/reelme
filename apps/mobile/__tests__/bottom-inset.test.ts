@@ -8,21 +8,22 @@ import { join } from 'node:path';
  */
 const APP = join(__dirname, '..', 'app');
 
-/** Full-bleed maps: the map is meant to run under the bar, and nothing is pinned there. */
-const FULL_BLEED = ['influencer/[id]/map.tsx', 'offers/index.tsx', 'users/[username]/map.tsx'];
+/** Not the bottom inset on the root, and why each is right. */
+const EXCEPTIONS = [
+  'index.tsx', // only redirects
+  'influencer/[id]/map.tsx', // full-bleed map, nothing pinned to the bottom
+  'offers/index.tsx', // map or list: the list takes it, the map insets its own card
+  'users/[username]/map.tsx', // full-bleed map, nothing pinned to the bottom
+];
 
-const screens = readdirSync(APP, { recursive: true, encoding: 'utf8' })
-  .filter((file) => file.endsWith('.tsx') && !/__tests__|^\(main\)|^\(auth\)|_layout|\+/.test(file))
-  .map((file) => ({ file, source: readFileSync(join(APP, file), 'utf8') }));
+const screens = readdirSync(APP, { recursive: true, encoding: 'utf8' }).filter(
+  (file) => file.endsWith('.tsx') && !/__tests__|^\(main\)|^\(auth\)|_layout|\+/.test(file),
+);
 
-it('gives every pushed screen the bottom inset, except the full-bleed maps', () => {
-  const topOnly = screens.filter(({ source }) => source.includes("edges={['top']}")).map(({ file }) => file);
+it('gives every pushed screen the bottom inset, except the ones that say why not', () => {
+  const without = screens.filter(
+    (file) => !readFileSync(join(APP, file), 'utf8').includes("edges={['top', 'bottom']}"),
+  );
 
-  expect(topOnly.sort()).toEqual(FULL_BLEED);
-});
-
-it('is looking at the screens it claims to', () => {
-  const inset = screens.filter(({ source }) => source.includes("edges={['top', 'bottom']}")).map(({ file }) => file);
-
-  expect(inset).toEqual(expect.arrayContaining(['offers/[id]/redeem.tsx', 'restaurant/verify.tsx']));
+  expect(without.sort()).toEqual(EXCEPTIONS);
 });

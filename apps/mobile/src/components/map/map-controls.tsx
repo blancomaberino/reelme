@@ -85,7 +85,7 @@ export function useMapCamera(input: {
   const locate = useCallback(async () => {
     setLocating(true);
     try {
-      const result = await locateUser();
+      const result = await locateUser({ askToTurnOn: true });
       if (result.ok) {
         moveMap(result.region, 350);
         setLocateBlocked(false);

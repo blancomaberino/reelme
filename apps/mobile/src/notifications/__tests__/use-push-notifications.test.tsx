@@ -33,6 +33,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRouter.push.mockClear();
   mockRouter.pathname = '/map';
+  mockRouter.segments = [];
   useSessionStore.setState({ status: 'guest', user: null });
   useUiStore.setState({ pendingNotificationUrl: null });
   (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue(null);
@@ -102,4 +103,40 @@ it('holds a cold-start tap until the entry redirect is done, which would otherwi
 
   await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/place/tortoni'));
   expect(useUiStore.getState().pendingNotificationUrl).toBeNull();
+});
+
+it('holds the tap through sign-in, whose own navigation would otherwise replace it', async () => {
+  (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue(response('/place/tortoni'));
+  mockRouter.pathname = '/login';
+  mockRouter.segments = ['(auth)', 'login'];
+
+  const { rerender } = renderHook(() => usePushNotifications(), { wrapper });
+  await waitFor(() => expect(useUiStore.getState().pendingNotificationUrl).toBe('/place/tortoni'));
+
+  // Signed in, and the login screen has not left yet.
+  act(() => useSessionStore.setState({ status: 'authed' }));
+  rerender({});
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  mockRouter.pathname = '/map';
+  mockRouter.segments = ['(main)', 'map'];
+  rerender({});
+
+  await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/place/tortoni'));
+});
+
+it('keeps a tap that lands before the entry redirect instead of pushing it under the map', async () => {
+  useSessionStore.setState({ status: 'authed' });
+  mockRouter.pathname = '/';
+  const { rerender } = renderHook(() => usePushNotifications(), { wrapper });
+
+  const onTap = (Notifications.addNotificationResponseReceivedListener as jest.Mock).mock.calls[0][0];
+  act(() => onTap(response('/shares/7/review')));
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  mockRouter.pathname = '/map';
+  rerender({});
+
+  await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/shares/7/review'));
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
 });

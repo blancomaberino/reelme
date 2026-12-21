@@ -10,9 +10,10 @@ type Handler = () => boolean | null | undefined;
  */
 export function fakeBackButton(): { press: () => boolean } {
   let handlers: Handler[] = [];
-  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, listener) => {
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((name, listener) => {
     const handler = listener as Handler;
-    handlers.push(handler);
+    // The only event the OS sends; RN's types accept another that never fires.
+    if (name === 'hardwareBackPress') handlers.push(handler);
     return { remove: () => void (handlers = handlers.filter((h) => h !== handler)) };
   });
 

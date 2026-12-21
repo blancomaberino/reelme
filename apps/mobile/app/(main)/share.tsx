@@ -71,14 +71,15 @@ function splitPayload(rawUrl: string, rawText: string): { url: string; caption: 
  * test can exercise is a comment.
  *
  * iOS: yes. The share extension writes the payload into the app group, which no
- * other app can write, so its arrival IS the user's share-sheet tap.
+ * other app can write, so its arrival IS the user's share-sheet tap. That leans
+ * on `app/_layout.tsx` dropping every app link, which the module passes along too.
  *
  * Android: no. `app.config.ts` registers `androidIntentFilters: ['text/plain']` on
  * the exported MainActivity, so any installed app can `startActivity` an
  * EXPLICIT `ACTION_SEND` with `setPackage(us)` — no chooser, no tap — and reach
  * this same store. That is the shape T-137 closed for deep links, so it gets
- * the same answer: prefill and wait for the button. (Traced through
- * expo-share-intent's source; not yet reproduced on an Android device.)
+ * the same answer: prefill and wait for the button. (Seen on an API 36
+ * emulator with that same explicit intent: prefilled, not submitted.)
  */
 function stagedPayloadIsTrusted(): boolean {
   return Platform.OS === 'ios';

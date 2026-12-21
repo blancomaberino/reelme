@@ -89,29 +89,34 @@ describe('registerForPush', () => {
 describe('the notification channel', () => {
   let platform: ReturnType<typeof onPlatform> | undefined;
   afterEach(() => platform?.restore());
-  const registerOn = async (os: 'ios' | 'android') => {
-    platform = onPlatform(os);
-    const order: string[] = [];
-    (Notifications.setNotificationChannelAsync as jest.Mock).mockImplementationOnce(async () => {
-      await Promise.resolve();
-      order.push('channel ready');
-    });
+  beforeEach(() => {
     (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'undetermined', canAskAgain: true });
-    (Notifications.requestPermissionsAsync as jest.Mock).mockImplementationOnce(async () => {
-      order.push('permission');
-      return { status: 'granted' };
-    });
+    (Notifications.requestPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'granted' });
     mock.onPost('/devices').reply(201, {});
-    await registerForPush(jest.fn(async () => true));
-    return order;
-  };
+  });
 
-  it('exists before Android is asked for permission', async () => {
-    expect(await registerOn('android')).toEqual(['channel ready', 'permission']);
+  it('is ready before Android is asked for permission, however long it takes', async () => {
+    platform = onPlatform('android');
+    let ready: () => void = () => {};
+    (Notifications.setNotificationChannelAsync as jest.Mock).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (ready = resolve)),
+    );
+
+    const registered = registerForPush(jest.fn(async () => true));
+    await new Promise(setImmediate);
+    expect(Notifications.setNotificationChannelAsync).toHaveBeenCalled();
+    expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+
+    ready();
+    await registered;
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalled();
   });
 
   it('is never created on iOS, which has none', async () => {
-    expect(await registerOn('ios')).toEqual(['permission']);
+    platform = onPlatform('ios');
+    await registerForPush(jest.fn(async () => true));
+
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalled();
     expect(Notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
   });
 });

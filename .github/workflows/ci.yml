@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-# One in-flight run per ref; a new push cancels the previous run.
+# One in-flight run per PR; a new push cancels the previous run. On `main` every
+# commit keeps its own: `android-build` runs only for the push that changed its
+# inputs, so cancelling that one would leave the change never built.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -38,7 +40,8 @@ permissions:
 
 jobs:
   # Detect which areas a PR touches so unrelated jobs skip. On `main` pushes
-  # every job runs regardless (see each job's `if`) — the M0 exit criterion.
+  # every job but `android-build` runs regardless (see each job's `if`) — the M0
+  # exit criterion.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -276,6 +279,8 @@ jobs:
 
   # The iOS app is built by whoever runs it on a Mac; nobody was building the
   # Android one, so a plugin or dependency that breaks Gradle went unnoticed.
+  # No secrets, so what they switch on (Firebase, Sentry) is not compiled here,
+  # and neither is a release build.
   android-build:
     name: Android build
     needs: changes

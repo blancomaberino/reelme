@@ -68,14 +68,15 @@ Each run registers a fresh throwaway `e2e_<ts>@example.com` user in the dev DB.
 the device, because another emulator may be running:
 
 ```bash
-maestro --device emulator-5554 test .maestro/keyboard-reach.yaml
+maestro --device emulator-5554 test apps/mobile/.maestro/<flow>.yaml   # from the repo root
 ```
 
 What differs from iOS, seen on Maestro 2.6.1 with an API 36 emulator:
 
 - **`inputText` is too slow to finish.** It takes about ten seconds a character and
   dies on a 120 s deadline. Android's own Settings app does the same, so it is not
-  the app. Until that is solved, type with `adb -s emulator-5554 shell input text`.
+  the app. So a flow that types, `keyboard-reach.yaml` included, cannot pass on
+  Android yet: walk those by hand and type with `adb -s emulator-5554 shell input text`.
 - **Tab selectors such as `.*Perfil, tab.*` match iOS only.** Android's label is the
   icon glyph and the name, with no `, tab`.
 - **The map is blank without `GOOGLE_MAPS_ANDROID_KEY`,** so flows that tap a pin

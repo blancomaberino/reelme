@@ -57,6 +57,8 @@ it('extracts a URL from shared text and routes an authed user straight to ingest
     url: 'https://www.tiktok.com/@a/video/1',
     text: 'Best tacos! https://www.tiktok.com/@a/video/1 🌮',
   });
+  // Not even for the moment the session takes to load.
+  expect(mockRouter.replace).not.toHaveBeenCalledWith('/(auth)/login');
 });
 
 it('ignores an in-app reelmap:// deep link instead of hijacking it to the composer (T-098)', async () => {
@@ -91,4 +93,36 @@ it('waits for the entry redirect on a cold start, which would otherwise replace 
 
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login'));
   expect(useUiStore.getState().pendingShare).toEqual({ url: 'https://instagram.com/reel/x', text: '' });
+});
+
+// iOS registers the bundle id as a scheme too, and the share module hands over
+// what it cannot parse. Any page or app can open these, and on iOS a staged share
+// submits itself. Each row is what the module really delivers for that link.
+it.each([
+  ['the bundle id scheme', 'pet.one.reelmap://dataUrl=reelmapShareKey?a;https://example.com/reel/#x'],
+  ['the dev bundle id scheme', 'pet.one.reelmap.dev://dataUrl=reelmapShareKey?a;https://example.com/reel/#x'],
+  ['a scheme we do not know', '  other-app://x?u=https://example.com/reel/#x'],
+])('drops a link forged through %s', async (_name, text) => {
+  await setToken('tok_1');
+  mock.onGet('/me').reply(200, { data: { user: { id: '1', name: 'Ada', username: 'ada', email: 'a@example.com' } } });
+  mockIntent = { webUrl: 'https://example.com/reel/#x', text };
+
+  render(<RootLayout />);
+
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
+  await act(async () => {});
+  expect(useUiStore.getState().pendingShare).toBeNull();
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+it('does not interrupt anyone for a share with nothing in it', async () => {
+  await clearToken();
+  mockIntent = { webUrl: null, text: '  ' };
+
+  render(<RootLayout />);
+
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
+  await act(async () => {});
+  expect(useUiStore.getState().pendingShare).toBeNull();
+  expect(mockRouter.replace).not.toHaveBeenCalled();
 });

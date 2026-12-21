@@ -13,14 +13,14 @@ afterEach(() => jest.restoreAllMocks());
 
 it('puts the link in the text on Android, which drops `url`', () => {
   onPlatform('android');
-  shareLink('Mirá este lugar', 'https://example.test/p/bar');
+  shareLink('Mirá este lugar', 'reelmap://place/bar');
 
-  expect(share).toHaveBeenCalledWith({ message: 'Mirá este lugar\nhttps://example.test/p/bar' });
+  expect(share).toHaveBeenCalledWith({ message: 'Mirá este lugar\nreelmap://place/bar' });
 });
 
 it('sends the link once on iOS, as its own item', () => {
   onPlatform('ios');
-  shareLink('Mirá este lugar', 'https://example.test/p/bar');
+  shareLink('Mirá este lugar', 'reelmap://place/bar');
 
-  expect(share).toHaveBeenCalledWith({ message: 'Mirá este lugar', url: 'https://example.test/p/bar' });
+  expect(share).toHaveBeenCalledWith({ message: 'Mirá este lugar', url: 'reelmap://place/bar' });
 });

@@ -211,14 +211,19 @@ they are complete.**
    `releaseStatus` to `completed` after that. **Push:** Android also needs a
    Firebase project — its `google-services.json` as an EAS *file* variable named
    `GOOGLE_SERVICES_JSON`, and an FCM v1 service-account key in `eas credentials`.
-   Without the file the build succeeds and Android simply gets no push.
+   Without the file the build succeeds and Android simply gets no push. Register
+   both packages in Firebase (`pet.one.reelmap` and `pet.one.reelmap.dev`): Gradle
+   fails when the file has no entry for the one being built. Download every
+   service-account key outside the repo, which is public.
 7. **Sentry project + EAS secrets:** `SENTRY_ORG`, `SENTRY_PROJECT`,
    `SENTRY_AUTH_TOKEN` (as an EAS secret, never committed) and
    `EXPO_PUBLIC_SENTRY_DSN`. Without the org/project the config plugin is simply
    not registered and the build still succeeds — so a missing key here is silent.
 8. **`GOOGLE_MAPS_ANDROID_KEY`** — Android renders Google Maps and shows a blank
-   map without it. iOS uses Apple Maps and needs no key, so this gap is invisible
-   on the platform most likely to be tested first.
+   map without it, so a production Android build refuses to start until it is set.
+   Every APK carries it in plain text: restrict it to the Maps SDK for Android, the
+   package `pet.one.reelmap` and the SHA-1 of Play App Signing (plus the upload
+   key's, for internal builds).
 9. **Run the production builds and submit:**
    ```bash
    eas build --profile production --platform all
@@ -231,7 +236,8 @@ they are complete.**
 
 ## 7. Pre-submission smoke test (once §6 is done)
 
-Walk these on a **TestFlight build**, not a dev client — the difference is where
+Walk these on a **TestFlight build** and on a **Play internal-track build**, not a
+dev client — the difference is where
 release-only problems live:
 
 - Sign up → verify email → share a link → see the place appear on the map.

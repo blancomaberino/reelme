@@ -12,7 +12,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDeleteAccount, useExportMyData } from '@/api/hooks/useGdpr';
 import { Button } from '@/components/button';
@@ -196,6 +196,7 @@ function DeleteConfirmSheet({
   const c = useColors();
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
+  const insets = useSafeAreaInsets();
   const [typed, setTyped] = useState('');
 
   const word = t('privacy.delete.typeWord');
@@ -222,13 +223,15 @@ function DeleteConfirmSheet({
     if (!visible) setTyped('');
   }
 
-  const close = onCancel;
+  // Once it is sent there is nothing left to cancel, and closing would say there was.
+  const close = pending ? () => {} : onCancel;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
       {/* The confirm field sits directly above both buttons, so without this
-          the keyboard covers the decision itself. */}
-      <KeyboardAvoider>
+          the keyboard covers the decision itself. On a short phone what is left
+          is less than the sheet, so its text scrolls and the buttons stay. */}
+      <KeyboardAvoider style={{ paddingTop: insets.top }}>
         {/* Unlabelled deliberately: a labelled full-bleed backdrop becomes
             VoiceOver's FIRST stop and announces "Cancel" before the question it
             is asking — and there is a real Cancel button right below. */}
@@ -241,35 +244,43 @@ function DeleteConfirmSheet({
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
 
-          <View style={[styles.badge, styles.badgeDelete]}>
-            <Ionicons name="warning-outline" size={18} color={c.danger} />
-          </View>
+          <ScrollView
+            style={styles.sheetBodyScroll}
+            contentContainerStyle={styles.sheetScroll}
+            keyboardShouldPersistTaps="handled"
+            alwaysBounceVertical={false}
+          >
+            <View style={[styles.badge, styles.badgeDelete]}>
+              <Ionicons name="warning-outline" size={18} color={c.danger} />
+            </View>
 
-          <Text style={styles.sheetTitle}>{t('privacy.delete.confirmTitle')}</Text>
-          <Text style={styles.sheetBody}>{t('privacy.delete.confirmBody')}</Text>
+            <Text style={styles.sheetTitle}>{t('privacy.delete.confirmTitle')}</Text>
+            <Text style={styles.sheetBody}>{t('privacy.delete.confirmBody')}</Text>
 
-          <TextField
-            label={t('privacy.delete.typePrompt', { word })}
-            value={typed}
-            onChangeText={setTyped}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            returnKeyType="done"
-            // No placeholder. Putting the word itself in one makes an empty
-            // field read as already filled — seen on the first device run,
-            // sitting above a disabled "delete everything" with no visible
-            // reason why.
-            testID="privacy-delete-confirm-input"
-          />
+            <TextField
+              label={t('privacy.delete.typePrompt', { word })}
+              value={typed}
+              onChangeText={setTyped}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="done"
+              // No placeholder. Putting the word itself in one makes an empty
+              // field read as already filled — seen on the first device run,
+              // sitting above a disabled "delete everything" with no visible
+              // reason why.
+              testID="privacy-delete-confirm-input"
+            />
 
             <Text style={styles.sheetFine}>
-            {t('privacy.delete.graceNote', { days: DELETION_GRACE_DAYS })}
-          </Text>
+              {t('privacy.delete.graceNote', { days: DELETION_GRACE_DAYS })}
+            </Text>
+          </ScrollView>
 
           <View style={styles.sheetActions}>
             <Button
               title={t('common.cancel')}
               variant="secondary"
+              disabled={pending}
               onPress={close}
               style={styles.sheetButton}
               testID="privacy-delete-cancel"
@@ -428,7 +439,10 @@ const makeStyles = (c: Palette) =>
       borderTopRightRadius: radius.lg,
       padding: space.md,
       gap: space.sm,
+      flexShrink: 1,
     },
+    sheetBodyScroll: { flexGrow: 0, flexShrink: 1 },
+    sheetScroll: { gap: space.sm },
     handle: {
       alignSelf: 'center',
       width: 40,

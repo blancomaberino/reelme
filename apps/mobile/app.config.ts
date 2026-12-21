@@ -3,6 +3,24 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 // Dev/prod variants share a codebase but install side-by-side (distinct bundle IDs).
 const IS_DEV = process.env.APP_VARIANT === 'development';
 
+/**
+ * react-native-maps on Android is Google Maps and needs an API key (iOS uses
+ * Apple Maps, no key). With NO key in the manifest the SDK throws as the map
+ * mounts, and the map is the first screen, so the app cannot be opened. A key
+ * Google rejects only leaves the map blank, so builds without the real one carry
+ * a stand-in and everything else still works.
+ *
+ * Except the build that reaches people: there a blank map would hide behind a
+ * green build, so it fails instead. EAS sets both variables on its builders.
+ */
+function googleMapsKey(): string {
+  const key = process.env.GOOGLE_MAPS_ANDROID_KEY;
+  if (!key && process.env.EAS_BUILD_PROFILE === 'production' && process.env.EAS_BUILD_PLATFORM === 'android') {
+    throw new Error('GOOGLE_MAPS_ANDROID_KEY is not set: this production build would ship a blank map.');
+  }
+  return key || 'no-google-maps-key';
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: IS_DEV ? 'Reelmap (Dev)' : 'Reelmap',
@@ -27,12 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: IS_DEV ? 'pet.one.reelmap.dev' : 'pet.one.reelmap',
-    // react-native-maps on Android is Google Maps and needs an API key (iOS uses
-    // Apple Maps, no key). With NO key in the manifest the SDK throws as the map
-    // mounts, and the map is the first screen, so the app cannot be opened. A key
-    // Google rejects only leaves the map blank, so builds without the real one
-    // carry this stand-in and everything else still works.
-    config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_ANDROID_KEY || 'no-google-maps-key' } },
+    config: { googleMaps: { apiKey: googleMapsKey() } },
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -91,7 +104,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
      * build time is uploading source maps, and without an org it fails the
      * prebuild rather than degrading — which would break every build for
      * anybody who has not been given Sentry credentials. Same conditional
-     * idiom as GOOGLE_MAPS_ANDROID_KEY above.
+     * idiom as GOOGLE_SERVICES_JSON above.
      *
      * Runtime activation is separate and independent: EXPO_PUBLIC_SENTRY_DSN,
      * read by src/lib/crash-reporting.ts.
@@ -200,7 +213,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         // sheet; `text/plain` is what Instagram, TikTok, Chrome and WhatsApp
         // send a link or caption as. Not `text/*`: the native module reads only
         // `text/plain` as text and treats a .csv or .vcf as a file, so Reelmap
-        // would be offered for those and then open on nothing. No image/video
+        // would be offered for those and then open on nothing. (A .txt FILE is
+        // `text/plain` too and still does that: it carries no text.) No image/video
         // rules in M1 — screen recordings go through the in-app picker, and
         // media rules would put Reelmap in every photo share sheet.
         androidIntentFilters: ['text/plain'],

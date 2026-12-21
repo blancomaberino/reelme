@@ -114,10 +114,14 @@ export async function requestLocationPermission(): Promise<PermissionOutcome> {
  * `timeoutMs` so a hanging GPS never blocks the map.
  *
  * Assumes permission is already granted — callers own the prompt.
+ *
+ * `askToTurnOn` lets Android offer to switch the device's location on. Pass it
+ * only for a press that asks for a position, never for a read on mount.
  */
 export async function getUserRegion(
   timeoutMs: number = FIX_TIMEOUT_MS,
   bounds?: FixBounds,
+  askToTurnOn = false,
 ): Promise<Region | null> {
   const m = locationModule();
   if (!m) return null;
@@ -143,7 +147,7 @@ export async function getUserRegion(
     // — the coarse cached fix was refused, a fresh, equally coarse one was
     // fetched at radio cost, and the sheet rendered "713 m" off a ±2 km reading
     // anyway. The guard cost battery and prevented nothing.
-    return await firstFixWithin(m, timeoutMs, bounds?.requiredAccuracy);
+    return await firstFixWithin(m, timeoutMs, bounds?.requiredAccuracy, askToTurnOn);
   } catch {
     return null;
   }
@@ -187,7 +191,8 @@ export async function lastKnownRegion(bounds?: FixBounds): Promise<Region | null
 function firstFixWithin(
   m: LocationModule,
   timeoutMs: number,
-  requiredAccuracy?: number,
+  requiredAccuracy: number | undefined,
+  askToTurnOn: boolean,
 ): Promise<Region | null> {
   return new Promise((resolve) => {
     let subscription: { remove: () => void } | null = null;
@@ -204,11 +209,10 @@ function firstFixWithin(
     const timer = setTimeout(() => finish(null), timeoutMs);
 
     m.watchPositionAsync(
-      // Android only: by default every watch may open Google's "Location Accuracy"
+      // Android only: by default every watch may open Google's "turn on location"
       // dialog, and it came back after each "No thanks", because several callers
-      // here read a position on mount. Nobody asked, so nobody is interrupted; with
-      // location off the watch times out and the caller shows its own message.
-      { accuracy: m.Accuracy.Balanced, mayShowUserSettingsDialog: false },
+      // here read a position on mount. Only a tap that ASKS for a position opens it.
+      { accuracy: m.Accuracy.Balanced, mayShowUserSettingsDialog: askToTurnOn },
       (location) => {
         // One bogus reading does not end the watch — keep listening for a good
         // fix until the timeout, rather than reporting "no location" because a

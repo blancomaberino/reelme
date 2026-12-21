@@ -73,7 +73,7 @@ export default function TwoFactorScreen() {
       <ScreenHeader title={t('twoFactor.title')} />
 
       <KeyboardAvoider>
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {isLoading ? (
             <ActivityIndicator color={c.primary} style={styles.loading} />
           ) : codes ? (

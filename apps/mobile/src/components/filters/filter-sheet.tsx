@@ -1,5 +1,5 @@
-import { type ReactNode, useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { SheetShell } from '@/components/sheet-shell';
@@ -29,6 +29,22 @@ export function FilterSheet({ visible, onClose, title, activeCount, onClear, chi
   const t = useT();
   const c = useColors();
   const styles = useMemo(() => makeStyles(c), [c]);
+  const scroll = useRef<ScrollView>(null);
+  const content = useRef<View>(null);
+
+  // The keyboard shrinks this body from below, and iOS does not follow the field
+  // it was opened for: with a few cards listed, the tag search ended up behind
+  // the footer. Bring it to the top, where its suggestions fit under it.
+  useEffect(() => {
+    if (!visible) return;
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      if (!content.current) return;
+      TextInput.State.currentlyFocusedInput()?.measureLayout(content.current, (_x, y) =>
+        scroll.current?.scrollTo({ y, animated: true }),
+      );
+    });
+    return () => sub.remove();
+  }, [visible]);
 
   return (
     <SheetShell
@@ -39,12 +55,13 @@ export function FilterSheet({ visible, onClose, title, activeCount, onClear, chi
       footer={<Button title={t('filters.apply')} onPress={onClose} />}
     >
       <ScrollView
+        ref={scroll}
         style={styles.bodyScroll}
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {children}
+        <View ref={content}>{children}</View>
       </ScrollView>
     </SheetShell>
   );

@@ -259,18 +259,32 @@ describe('getUserRegion', () => {
     jest.useRealTimers();
   });
 
-  it('never lets Android interrupt with its Location Accuracy dialog', async () => {
-    // Stands in for the native module, whose default is to open the dialog.
+  // Stands in for the native module, whose default is to open the dialog.
+  const watchWithDialog = () => {
     const dialog = jest.fn();
-    watchPos.mockImplementation(async (options) => {
+    lastKnown.mockResolvedValueOnce(null);
+    watchPos.mockImplementationOnce(async (options) => {
       if (options.mayShowUserSettingsDialog ?? true) dialog();
       return { remove: jest.fn() };
     });
+    return dialog;
+  };
+
+  it('does not open the Android location dialog for a read nobody asked for', async () => {
+    const dialog = watchWithDialog();
 
     await getUserRegion(10);
 
     expect(watchPos).toHaveBeenCalled();
     expect(dialog).not.toHaveBeenCalled();
+  });
+
+  it('lets Android offer to turn location on when the user asked for a position', async () => {
+    const dialog = watchWithDialog();
+
+    await getUserRegion(10, undefined, true);
+
+    expect(dialog).toHaveBeenCalledTimes(1);
   });
 
   it('removes the watch once it has its fix', async () => {

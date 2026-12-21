@@ -177,7 +177,8 @@ have written anyway (T-158, `lessons.md`).
 
 ## 7. Dev environment (hard facts)
 
-- Start everything with `./scripts/dev.sh` (`backend` / `run` / `start` / `stop`).
+- Start everything with `./scripts/dev.sh` (`backend` / `run` / `start` /
+  `android-emulator` / `stop`).
 - Local PHP is 8.2; **all API tooling runs in the Sail container**
   (`docker compose exec -T laravel.test composer lint|stan|test`). API on `:8080`.
 - Pest flags after `--`. Exit 124 = stopped by a bound, 137 = SIGKILL or OOM,

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 import { Alert } from 'react-native';
@@ -169,6 +169,23 @@ it('abandons cleanly and forgets what was typed', () => {
 
   expect(screen.getByTestId('privacy-delete-confirm').props.accessibilityState.disabled).toBe(true);
   expect(mock.history.delete).toHaveLength(0);
+});
+
+it('offers no way to cancel a deletion that was already sent', async () => {
+  let answer: (reply: [number, object]) => void = () => {};
+  mock.onDelete('/me').reply(() => new Promise((resolve) => (answer = resolve)));
+  render(<PrivacyScreen />, { wrapper: Providers });
+  typeConfirmation();
+  fireEvent.press(screen.getByTestId('privacy-delete-confirm'));
+  await waitFor(() => expect(mock.history.delete).toHaveLength(1));
+
+  expect(screen.getByTestId('privacy-delete-cancel').props.accessibilityState.disabled).toBe(true);
+  // Android's back button reaches the sheet through here.
+  act(() => screen.UNSAFE_getByProps({ animationType: 'slide', visible: true }).props.onRequestClose());
+  expect(screen.getByTestId('privacy-delete-confirm-input')).toBeOnTheScreen();
+
+  answer([200, { data: { status: 'scheduled', purge_at: '2026-08-20T00:00:00+00:00', grace_days: 14 }, meta: {} }]);
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
 });
 
 it('keeps the session when the server refuses the delete', async () => {
