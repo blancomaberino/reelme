@@ -14,6 +14,15 @@ use App\Services\Media\Data\ProcessedMedia;
  */
 class MediaProcessor
 {
+    /**
+     * JPEG encoder options for every still we write. The explicit full-range
+     * pixel format is required since FFmpeg 8: its mjpeg encoder refuses
+     * limited-range YUV, and when scene detection selects no frames it opens
+     * the encoder with the source's limited range and fails instead of writing
+     * nothing (which is what lets the uniform-sampling fallback run).
+     */
+    private const JPEG_OUT = ['-pix_fmt', 'yuvj420p', '-q:v', '3'];
+
     public function __construct(private readonly FfmpegRunner $ffmpeg) {}
 
     public function process(string $inPath, string $outDir, MediaProbe $probe): ProcessedMedia
@@ -57,7 +66,7 @@ class MediaProcessor
         $stderr = $this->ffmpeg->run([
             '-i', $inPath,
             '-vf', "select='gt(scene,{$threshold})',showinfo,scale='min({$edge},iw)':-2",
-            '-vsync', 'vfr', '-q:v', '3', "{$sceneDir}/frame_%03d.jpg",
+            '-fps_mode', 'vfr', ...self::JPEG_OUT, "{$sceneDir}/frame_%03d.jpg",
         ]);
 
         $files = glob("{$sceneDir}/frame_*.jpg") ?: [];
@@ -99,7 +108,7 @@ class MediaProcessor
             $path = "{$outDir}/frame_{$i}_{$ms}.jpg";
             $this->ffmpeg->run([
                 '-ss', sprintf('%.3f', $ms / 1000), '-i', $inPath,
-                '-frames:v', '1', '-vf', "scale='min({$edge},iw)':-2", '-q:v', '3', $path,
+                '-frames:v', '1', '-vf', "scale='min({$edge},iw)':-2", ...self::JPEG_OUT, $path,
             ]);
             $frames[] = new ExtractedFrame($i, $ms, $path);
         }
@@ -124,7 +133,7 @@ class MediaProcessor
 
         $this->ffmpeg->run([
             '-i', $candidates[0]->path,
-            '-vf', "scale='min({$edge},iw)':-2", '-q:v', '3', $outPath,
+            '-vf', "scale='min({$edge},iw)':-2", ...self::JPEG_OUT, $outPath,
         ]);
 
         return $outPath;
