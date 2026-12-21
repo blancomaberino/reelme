@@ -66,7 +66,8 @@ export function useDeleteAccount() {
     // is not automatic — without this, a user who tapped delete and got a 500
     // stays signed in but silently stops receiving notifications. Re-registering
     // is silent when permission is already granted (no second OS prompt) and is
-    // best-effort internally, so this cannot turn one failure into two.
-    onError: () => registerForPush(),
+    // best-effort internally, so this cannot turn one failure into two. Not
+    // returned: React Query would wait for it, with the sheet locked meanwhile.
+    onError: () => void registerForPush(),
   });
 }

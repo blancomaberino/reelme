@@ -95,7 +95,7 @@ export function usePushNotifications(): void {
   }, [qc]);
 
   // Warm tap: staged like a cold one, because the app may be mid-entry or on the
-  // login screen. The last effect opens it at once when neither is true.
+  // login screen. With a session and neither of those, the last effect opens it at once.
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const url = urlFromData(dataFromResponse(response));

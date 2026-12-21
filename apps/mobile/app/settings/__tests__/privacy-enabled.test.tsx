@@ -214,6 +214,7 @@ it('keeps the session when the server refuses the delete', async () => {
 
 it('does not wait for ever, nor claim a failure it cannot know about', async () => {
   jest.mocked(unregisterPush).mockReturnValueOnce(new Promise(() => {}));
+  jest.mocked(registerForPush).mockReturnValueOnce(new Promise(() => {}));
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mock.onDelete('/me').timeout();
   render(<PrivacyScreen />, { wrapper: Providers });
