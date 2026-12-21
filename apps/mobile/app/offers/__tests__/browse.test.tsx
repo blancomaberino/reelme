@@ -170,7 +170,7 @@ describe('when the request fails', () => {
 describe('the map toggle', () => {
   /*
    * The offers map is not a second, lesser map. It carries the same control
-   * stack as the home map — locate, reset, zoom — because a user who learns
+   * stack as the home map — locate, zoom — because a user who learns
    * those on one screen should not find them missing on the other.
    */
   it('carries the same controls as the home map', async () => {
@@ -182,7 +182,6 @@ describe('the map toggle', () => {
     fireEvent.press(screen.getByTestId('offers-toggle-map'));
 
     await waitFor(() => expect(screen.getByTestId('map-locate')).toBeTruthy());
-    expect(screen.getByTestId('map-reset')).toBeTruthy();
     expect(screen.getByTestId('map-zoom-in')).toBeTruthy();
     expect(screen.getByTestId('map-zoom-out')).toBeTruthy();
   });

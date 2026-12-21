@@ -4,6 +4,7 @@ namespace App\Models\Builders;
 
 use App\Enums\PlaceStatus;
 use App\Enums\ShareStatus;
+use App\Models\CardDiscount;
 use App\Models\Dish;
 use App\Models\HiddenPlace;
 use App\Models\Influencer;
@@ -154,13 +155,6 @@ class PlaceQueryBuilder extends Builder
         return $this;
     }
 
-    /**
-     * Places offering a payment discount for the given card/bank/wallet (T-079).
-     * Matches a place_source snapshot whose `discounts[]` carries the token as its
-     * resolved issuer, scheme, or `@handle` — the SAME label
-     * `PlaceAggregations::discountCard()` computes for display, so the map/index
-     * filter and the shown chips agree. Case-insensitive; a blank token is a no-op.
-     */
     /**
      * Select `has_active_offer` — whether the place has something redeemable
      * RIGHT NOW (T-042 badge, T-047 filter).
@@ -385,20 +379,48 @@ class PlaceQueryBuilder extends Builder
             ->notSoldOut();
     }
 
+    /**
+     * Places with a discount for this card, bank or wallet (T-079), by the same
+     * label they are shown with. Case-insensitive; blank is a no-op.
+     */
     public function withPaymentCard(string $card): self
     {
-        $card = mb_strtolower(trim($card));
-        if ($card === '') {
+        return $this->withAnyPaymentCard([$card]);
+    }
+
+    /**
+     * Places with a discount for at least one of these cards; none is a no-op.
+     *
+     * @param  list<string>  $cards
+     */
+    public function withAnyPaymentCard(array $cards): self
+    {
+        $cards = array_values(array_unique(array_filter(
+            array_map(fn (string $card) => mb_strtolower(trim($card)), $cards),
+            fn (string $card) => $card !== '',
+        )));
+        if ($cards === []) {
             return $this;
         }
+        $in = 'IN ('.implode(', ', array_fill(0, count($cards), '?')).')';
 
-        $this->whereExists(fn ($sub) => $sub->from('place_sources')
-            ->whereColumn('place_sources.place_id', 'places.id')
-            ->whereRaw(
-                'EXISTS (SELECT 1 FROM jsonb_array_elements('.Place::DISCOUNTS_JSONB.
-                ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.') = ? AND '.Place::DISCOUNT_HAS_TERMS.')',
-                [$card],
-            ));
+        // Both kinds of discount the place shows: what its videos mentioned, and the
+        // imported list. Grouped, or the OR would escape every other filter here,
+        // visibility included.
+        $this->where(function (self $either) use ($cards, $in): void {
+            // The indexed lookup first: a place it finds needs no JSON unpacked.
+            $either->whereExists(CardDiscount::query()->current()
+                ->join('place_card_discount', 'place_card_discount.card_discount_id', '=', 'card_discounts.id')
+                ->whereColumn('place_card_discount.place_id', 'places.id')
+                ->whereRaw("lower(card_discounts.card) {$in}", $cards)
+            )->orWhereExists(fn ($sub) => $sub->from('place_sources')
+                ->whereColumn('place_sources.place_id', 'places.id')
+                ->whereRaw(
+                    'EXISTS (SELECT 1 FROM jsonb_array_elements('.Place::DISCOUNTS_JSONB.
+                    ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.") {$in} AND ".Place::DISCOUNT_HAS_TERMS.')',
+                    $cards,
+                ));
+        });
 
         return $this;
     }

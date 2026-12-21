@@ -1,6 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateList, useListMembership, useLists } from '@/api/hooks/useLists';
@@ -23,7 +33,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
 
-  const { data: lists, isLoading } = useLists(visible ? placeId : undefined);
+  const { data: lists, isLoading } = useLists(placeId, { enabled: visible });
   const { add, remove } = useListMembership();
   const create = useCreateList();
   const [newName, setNewName] = useState('');
@@ -48,85 +58,92 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <SafeAreaView style={styles.sheet} edges={['bottom']}>
-        <View style={styles.handle} />
-        <View style={styles.header}>
-          <Text style={styles.title}>{t('save.title')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={onClose} hitSlop={8}>
-            <Text style={styles.done}>{t('save.done')}</Text>
-          </Pressable>
-        </View>
+      {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+        <Pressable style={styles.backdrop} onPress={onClose} />
+        <SafeAreaView style={styles.sheet} edges={['bottom']}>
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <Text style={styles.title}>{t('save.title')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={onClose} hitSlop={8}>
+              <Text style={styles.done}>{t('save.done')}</Text>
+            </Pressable>
+          </View>
 
-        {isLoading ? (
-          <ActivityIndicator color={c.primary} style={styles.loading} />
-        ) : (
-          <View>
-            {(lists ?? []).map((l) => {
-              const contains = !!l.contains;
-              return (
+          {isLoading ? (
+            <ActivityIndicator color={c.primary} style={styles.loading} />
+          ) : (
+            <>
+              {/* Scrolls on its own, so the new-list row stays in reach above the keyboard. */}
+              <ScrollView style={styles.lists} keyboardShouldPersistTaps="handled" testID="save-lists">
+              {(lists ?? []).map((l) => {
+                const contains = !!l.contains;
+                return (
+                  <Pressable
+                    key={l.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={l.name}
+                    accessibilityState={{ selected: contains }}
+                    onPress={() => toggle(l.id, contains)}
+                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                  >
+                    <Ionicons
+                      name={contains ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={24}
+                      color={contains ? c.primary : c.placeholder}
+                    />
+                    <Text style={styles.rowName} numberOfLines={1}>
+                      {l.name}
+                    </Text>
+                    <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                  </Pressable>
+                );
+              })}
+              </ScrollView>
+
+              {creating ? (
+                <View style={styles.createRow}>
+                  <TextInput
+                    style={styles.input}
+                    value={newName}
+                    onChangeText={setNewName}
+                    placeholder={t('lists.namePlaceholder')}
+                    placeholderTextColor={c.placeholder}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={createAndAdd}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('lists.create')}
+                    onPress={createAndAdd}
+                    style={styles.createBtn}
+                  >
+                    <Text style={styles.createBtnText}>{t('lists.create')}</Text>
+                  </Pressable>
+                </View>
+              ) : (
                 <Pressable
-                  key={l.id}
                   accessibilityRole="button"
-                  accessibilityLabel={l.name}
-                  accessibilityState={{ selected: contains }}
-                  onPress={() => toggle(l.id, contains)}
+                  accessibilityLabel={t('save.newList')}
+                  onPress={() => setCreating(true)}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 >
-                  <Ionicons
-                    name={contains ? 'checkmark-circle' : 'ellipse-outline'}
-                    size={24}
-                    color={contains ? c.primary : c.placeholder}
-                  />
-                  <Text style={styles.rowName} numberOfLines={1}>
-                    {l.name}
-                  </Text>
-                  <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                  <Ionicons name="add-circle-outline" size={24} color={c.primary} />
+                  <Text style={[styles.rowName, styles.newLabel]}>{t('save.newList')}</Text>
                 </Pressable>
-              );
-            })}
-
-            {creating ? (
-              <View style={styles.createRow}>
-                <TextInput
-                  style={styles.input}
-                  value={newName}
-                  onChangeText={setNewName}
-                  placeholder={t('lists.namePlaceholder')}
-                  placeholderTextColor={c.placeholder}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={createAndAdd}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('lists.create')}
-                  onPress={createAndAdd}
-                  style={styles.createBtn}
-                >
-                  <Text style={styles.createBtnText}>{t('lists.create')}</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('save.newList')}
-                onPress={() => setCreating(true)}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <Ionicons name="add-circle-outline" size={24} color={c.primary} />
-                <Text style={[styles.rowName, styles.newLabel]}>{t('save.newList')}</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-      </SafeAreaView>
+              )}
+            </>
+          )}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
+    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,
@@ -135,7 +152,9 @@ const makeStyles = (c: Palette) =>
       paddingHorizontal: 20,
       paddingTop: 8,
       paddingBottom: 12,
+      maxHeight: '85%',
     },
+    lists: { flexGrow: 0, flexShrink: 1 },
     handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: c.border, marginBottom: 10 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
     title: { fontFamily: fonts.display, fontSize: 19, fontWeight: '700', color: c.text },

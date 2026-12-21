@@ -10,6 +10,7 @@ import { queryKeys } from '@/api/keys';
 import { getToken, setToken } from '@/api/token';
 import { queryPersister } from '@/lib/query-persist';
 import { useSessionStore } from '@/stores/session';
+import { useSettingsStore } from '@/stores/settings';
 
 import { mockAsyncStorage } from '../../../../jest.setup';
 
@@ -77,4 +78,17 @@ it('still wipes the disk cache when the Keychain wipe throws', async () => {
   await waitFor(() => expect(mockAsyncStorage.store.size).toBe(0));
   expect(qc.getQueryData(queryKeys.me)).toBeUndefined();
   expect(useSessionStore.getState().status).toBe('guest');
+});
+
+it("forgets which cards the person uses, so the next one on this phone doesn't see them", async () => {
+  useSettingsStore.getState().toggleMyCard('Santander');
+  await waitFor(async () => expect(await SecureStore.getItemAsync('my_cards')).toContain('Santander'));
+
+  const { result } = renderHook(() => useLogout(), { wrapper });
+  await act(async () => {
+    await result.current.mutateAsync();
+  });
+
+  expect(useSettingsStore.getState().myCards).toEqual([]);
+  await waitFor(async () => expect(await SecureStore.getItemAsync('my_cards')).toBeNull());
 });

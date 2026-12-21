@@ -91,7 +91,7 @@ export default function OffersBrowseScreen() {
     ? { ...at, latitudeDelta: USER_REGION_DELTA, longitudeDelta: USER_REGION_DELTA }
     : (savedRegion ?? DEFAULT_REGION);
 
-  const camera = useMapCamera({ initialRegion: mapRegion, initialUserRegion: at });
+  const camera = useMapCamera({ initialRegion: mapRegion });
 
   /*
    * The map searches WHAT IS ON SCREEN; the list searches around you.

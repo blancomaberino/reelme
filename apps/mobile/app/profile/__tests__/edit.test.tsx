@@ -53,7 +53,7 @@ it('prefills from the session, edits fields + tags, and PATCHes /me', async () =
   expect(screen.getByText('ramen')).toBeOnTheScreen();
 
   fireEvent.changeText(screen.getByLabelText('Name'), 'Marcelo');
-  fireEvent.changeText(screen.getByLabelText('Date of birth'), '1990-05-20');
+  fireEvent.changeText(screen.getByLabelText('Date of birth'), '20051990');
 
   // Add a topic via the inline input.
   fireEvent.changeText(screen.getByPlaceholderText('Add a topic (e.g. ramen)'), 'coffee');
@@ -218,4 +218,27 @@ it('removes a tag chip when tapped', async () => {
 
   fireEvent.press(screen.getByLabelText('ramen ✕'));
   expect(screen.queryByText('ramen')).toBeNull();
+});
+
+it('shows the stored birthdate day first, and never erases it over a half-typed edit', async () => {
+  useSessionStore.setState({ status: 'authed', user: makeMe({ ...ME, birthdate: '1990-05-20' }) });
+  render(<EditProfileScreen />, { wrapper: Providers });
+  expect(screen.getByLabelText('Date of birth').props.value).toBe('20/05/1990');
+
+  fireEvent.changeText(screen.getByLabelText('Date of birth'), '20/05/19');
+  fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+  expect(screen.getByText('Type the full date: day, month and year.')).toBeOnTheScreen();
+
+  fireEvent.changeText(screen.getByLabelText('Date of birth'), '31/02/1990');
+  fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByText('That date does not exist. Check the day and the month.')).toBeOnTheScreen();
+  expect(mock.history.patch).toHaveLength(0);
+
+  // Emptied on purpose is an answer: no date.
+  mock.onPatch('/me').reply(200, { data: { user: ME } });
+  fireEvent.changeText(screen.getByLabelText('Date of birth'), '');
+  fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+  expect(JSON.parse(mock.history.patch[0].data).birthdate).toBeNull();
 });

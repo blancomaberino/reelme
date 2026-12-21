@@ -22,7 +22,7 @@ function Providers({ children }: { children: ReactNode }) {
 beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   mock = new AxiosMockAdapter(api);
-  mockRouter.replace.mockClear();
+  mockRouter.dismissTo.mockClear();
   mockRouter.params = {};
   useSessionStore.setState({ user: null, status: 'guest' });
   useUiStore.setState({ pendingShare: null });
@@ -47,7 +47,7 @@ it('shows the share banner and resumes on the ingest screen after login', async 
   fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
   fireEvent.press(screen.getByText('Log in'));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/share'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/share'));
 });
 
 it('hides the banner and goes to the map when no share is staged', async () => {
@@ -60,7 +60,7 @@ it('hides the banner and goes to the map when no share is staged', async () => {
   fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
   fireEvent.press(screen.getByText('Log in'));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/map'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/map'));
 });
 
 it('resumes on the ingest screen after registration (a first-time sharer has no account)', async () => {
@@ -74,9 +74,10 @@ it('resumes on the ingest screen after registration (a first-time sharer has no 
   fireEvent.changeText(screen.getByLabelText('Username'), 'ada');
   fireEvent.changeText(screen.getByLabelText('Email'), 'a@example.com');
   fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
+  fireEvent.changeText(screen.getByTestId('register-date-of-birth'), '20/05/1990');
   fireEvent.press(screen.getByText('Create account'));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/share'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/share'));
 });
 
 it('resumes on the ingest screen after email verification', async () => {
@@ -88,5 +89,5 @@ it('resumes on the ingest screen after email verification', async () => {
   fireEvent.changeText(screen.getByLabelText('Code'), '123456');
   fireEvent.press(screen.getByText('Confirm'));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/share'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/share'));
 });

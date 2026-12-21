@@ -37,7 +37,7 @@ describe('i18n dictionaries', () => {
 
 describe('translate()', () => {
   it('returns Spanish for the es locale and English for en', () => {
-    expect(translate('es', 'myPlaces.empty.title')).toBe('Aún no tienes lugares');
+    expect(translate('es', 'myPlaces.empty.title')).toBe('Todavía no tenés lugares');
     expect(translate('en', 'myPlaces.empty.title')).toBe('No places yet');
   });
 
@@ -55,6 +55,15 @@ describe('translate()', () => {
 
   it('falls back to the Spanish dictionary for an unknown locale (never throws)', () => {
     // @ts-expect-error — exercising the runtime guard for a bad locale value.
-    expect(translate('fr', 'myPlaces.empty.title')).toBe('Aún no tienes lugares');
+    expect(translate('fr', 'myPlaces.empty.title')).toBe('Todavía no tenés lugares');
   });
+});
+
+// Rioplatense throughout: a "tú" form reads as a different person talking. Only
+// words that are unambiguous are listed ("busca" is also "he searches").
+it('addresses the reader as "vos", never "tú"', () => {
+  const tuteo =
+    /(?<![\p{L}])(tú|tienes|puedes|quieres|eres|debes|necesitas|inténtalo|intenta|inicia|comparte|escribe|añade|espera|descártalo|agrégalo|contigo|aquí)(?![\p{L}])/iu;
+  const offenders = Object.entries(es).filter(([, text]) => tuteo.test(text));
+  expect(offenders).toEqual([]);
 });

@@ -90,7 +90,7 @@ it('prompts a guest to sign in without ever fetching /me/places', async () => {
   expect(screen.getByText('Your collection lives here')).toBeOnTheScreen();
   // enabled:false must actually suppress the (auth-only) request — a real fetch
   // would 401 and bounce the guest to login. Flush microtasks, then assert none.
-  await waitFor(() => expect(screen.getByText('Sign in')).toBeOnTheScreen());
+  await waitFor(() => expect(screen.getByText('Log in')).toBeOnTheScreen());
   expect(mock.history.get.filter((r) => r.url === '/me/places')).toHaveLength(0);
 });
 

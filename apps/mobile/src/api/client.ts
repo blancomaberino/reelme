@@ -7,8 +7,9 @@ import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 
-import { resetClientCache } from './query-client';
-import { clearToken, getToken } from './token';
+import { clearLocalSession } from './local-session';
+import { queryClient } from './query-client';
+import { getToken } from './token';
 import { AgeRestrictedError, EmailNotVerifiedError, NetworkError, ValidationError, type FieldErrors } from './types';
 
 type ApiErrorEnvelope = {
@@ -32,7 +33,8 @@ api.interceptors.request.use(async (config) => {
     const headers = AxiosHeaders.from(config.headers);
     // Tells the API which locale to localize tag labels (etc.) to (ADR-084 #2).
     headers.set('Accept-Language', useSettingsStore.getState().locale);
-    const token = await getToken();
+    // A caller that names a session keeps it, even if another has begun since.
+    const token = headers.has('Authorization') ? null : await getToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
@@ -52,8 +54,10 @@ api.interceptors.response.use(
   async (error: AxiosError<ApiErrorEnvelope>) => {
     // Scrub the bearer token from the error so it can never travel to a logger
     // or crash reporter attached later (the error object outlives this handler).
+    let sent: string | null = null;
     if (error.config?.headers) {
       const headers = AxiosHeaders.from(error.config.headers);
+      sent = headers.get('Authorization')?.toString() ?? null;
       headers.delete('Authorization');
       error.config.headers = headers;
     }
@@ -62,19 +66,27 @@ api.interceptors.response.use(
     const url = error.config?.url ?? '';
     const isAuthPath = url.startsWith('/auth/'); // never self-trigger on login/register/logout
 
-    if (status === 401 && !isAuthPath) {
-      // Capture before clear() flips the status to 'guest'.
-      const bootstrapping = useSessionStore.getState().status === 'loading';
-      await clearToken();
-      useSessionStore.getState().clear();
-      // The cache holds this account's private collection (T-103) — a revoked
-      // session must not leave it in memory for the next user to see, nor on
-      // disk for the next launch to rehydrate.
-      await resetClientCache();
-      // During bootstrap the root-layout gate + index own navigation; redirecting
-      // here would race them (login vs welcome). Only redirect a live session.
-      if (!bootstrapping) {
-        router.replace('/(auth)/login');
+    const unauthorized = status === 401 && !isAuthPath;
+
+    if (unauthorized) {
+      // Only the token held now can end the session held now. The answer may come
+      // back late, after they signed out or in again, and says nothing about that.
+      // With no token held, somebody still signed in has lost theirs.
+      const token = await getToken();
+      const { status: session } = useSessionStore.getState();
+      const sessionEnded = token ? sent === `Bearer ${token}` : session !== 'guest';
+
+      if (sessionEnded) {
+        await clearLocalSession(queryClient);
+        // During bootstrap the root-layout gate + index own navigation; redirecting
+        // here would race them (login vs welcome). Only redirect a live session.
+        if (session !== 'loading') {
+          router.replace('/(auth)/login');
+        }
+      } else if (!sent && (error.config?.method ?? 'get').toLowerCase() !== 'get') {
+        // Doing something that needs an account asks for one; reading something that
+        // does must not throw a guest out of the screen they were looking at.
+        router.push('/(auth)/login');
       }
     }
 

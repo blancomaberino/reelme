@@ -71,6 +71,19 @@ it('refetches when a filter changes', async () => {
   expect(mock.history.get[first].params.price_range).toBe(3);
 });
 
+it('asks again for places with any of my cards, and only then sends them', async () => {
+  const { result, rerender } = renderHook<ReturnType<typeof useMapPlaces>, { f: { cards?: string[] } }>(
+    ({ f }) => useMapPlaces(REGION, f),
+    { wrapper, initialProps: { f: {} } },
+  );
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(mock.history.get[0].params).not.toHaveProperty(['cards[]']);
+
+  rerender({ f: { cards: ['Santander', 'Itaú'] } });
+  await waitFor(() => expect(mock.history.get).toHaveLength(2));
+  expect(mock.history.get[1].params['cards[]']).toEqual(['Santander', 'Itaú']);
+});
+
 it('does not fetch when region is null', async () => {
   const { result } = renderHook(() => useMapPlaces(null, {}), { wrapper });
   // Give react-query a tick; it must stay disabled (no request).

@@ -159,6 +159,7 @@ jest.mock('expo-splash-screen', () => ({
 export const mockRouter = {
   replace: jest.fn(),
   push: jest.fn(),
+  dismissTo: jest.fn(),
   back: jest.fn(),
   canGoBack: jest.fn(() => true),
   redirectHref: null as string | null,

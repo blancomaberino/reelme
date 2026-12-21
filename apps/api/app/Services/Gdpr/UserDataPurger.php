@@ -516,6 +516,7 @@ class UserDataPurger
             'age_verified_at' => null,
             'favorite_topics' => null,
             'favorite_foods' => null,
+            'payment_cards' => null,
             // Self-declared and publicly displayed — the same class of personal
             // data as `bio`, so erasure has to reach it too (T-110).
             'country_code' => null,

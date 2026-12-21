@@ -61,8 +61,10 @@ appId: pet.one.reelmap
 - tapOn:
     text: "Kraken"
     index: 0
-- extendedWaitUntil:
-    visible: "Abrir en el mapa"
+- scrollUntilVisible:
+    element:
+      text: "Abrir en el mapa"
+    direction: DOWN
     timeout: 30000
 
 # === PART 1 — the handle leads to the profile, and to Block =================
@@ -126,8 +128,10 @@ appId: pet.one.reelmap
     timeout: 20000
 - takeScreenshot: build/maestro/reach-1b-influencer
 - tapOn: "Kraken"
-- extendedWaitUntil:
-    visible: "Abrir en el mapa"
+- scrollUntilVisible:
+    element:
+      text: "Abrir en el mapa"
+    direction: DOWN
     timeout: 30000
 
 # === PART 2 — a review can be reported ======================================

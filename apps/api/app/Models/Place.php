@@ -117,6 +117,15 @@ class Place extends Model
      */
     public const DISCOUNT_HAS_TERMS = "NULLIF(trim(d->>'terms'), '') IS NOT NULL";
 
+    /**
+     * Where the imported card discounts can apply: Uruguay, and `XX`, which is a
+     * place whose country nobody could tell (it then needs a shop at its spot).
+     */
+    public const DISCOUNT_COUNTRIES = ['UY', 'XX'];
+
+    /** What the matcher reads of a place besides its point; a change to any of them matches it again. */
+    public const DISCOUNT_MATCH_FIELDS = ['name', 'region', 'city', 'country_code'];
+
     // Written by the resolver/merger only; `location` is set via setPoint(), not
     // mass-assignment (it carries a raw SQL expression, not a scalar).
     protected $fillable = [
@@ -362,6 +371,18 @@ class Place extends Model
     public function tags(): BelongsToMany
     {
         return $this->belongsToMany(Tag::class)->withPivot(['source', 'confidence']);
+    }
+
+    /**
+     * Discounts from the imported list. {@see PlaceAggregations::discounts()} shows
+     * the ones loaded here, so load them through
+     * {@see CardDiscountRepository::loadCurrentFor()}: a bare load brings expired ones.
+     *
+     * @return BelongsToMany<CardDiscount, $this>
+     */
+    public function cardDiscounts(): BelongsToMany
+    {
+        return $this->belongsToMany(CardDiscount::class, 'place_card_discount');
     }
 
     /**

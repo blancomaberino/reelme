@@ -67,6 +67,8 @@ jest.mock('@/api/hooks/useTags', () => ({
   useMapTagCatalog: () => [],
 }));
 jest.mock('@/api/hooks/usePaymentCards', () => ({ usePaymentCards: () => ({ data: [] }) }));
+// The empty-map hint asks this; its own behaviour is pinned in map-offline.test.
+jest.mock('@/api/hooks/useMyPlaces', () => ({ useMyPlaces: () => ({ data: undefined }) }));
 // The map screen removes a list-scoped pin via useListMembership().remove; the
 // map test has no QueryClientProvider, so stub the hook and capture the mutate.
 const mockRemoveMutate = jest.fn();
@@ -182,6 +184,28 @@ it('drops the personal scope while a saved list is the active view', () => {
   render(<MapScreen />);
   expect(mockFiltersSeen.current?.filter).toBeNull();
   expect(mockFiltersSeen.current?.list?.id).toBe('7');
+});
+
+it('asks for the cards chosen today, and closes a pin they may have left out', () => {
+  useSettingsStore.setState({ myCards: ['Santander'] });
+  useMapStore.getState().setWithMyCards(true);
+  render(<MapScreen />);
+  expect(mockFiltersSeen.current?.cards).toEqual(['Santander']);
+
+  act(() => {
+    useMapStore.getState().select(pin('1'));
+    useSettingsStore.getState().toggleMyCard('Visa');
+  });
+  expect(mockFiltersSeen.current?.cards).toEqual(['Santander', 'Visa']);
+  expect(useMapStore.getState().selected).toBeNull();
+
+  act(() => {
+    useSettingsStore.getState().toggleMyCard('Visa');
+    useSettingsStore.getState().toggleMyCard('Santander');
+  });
+  expect(mockFiltersSeen.current?.cards).toBeUndefined();
+  // Off, not waiting for the next card to be chosen.
+  expect(useMapStore.getState().withMyCards).toBe(false);
 });
 
 it('renders a marker per pin', () => {
@@ -303,27 +327,25 @@ it('shows the "zoom in for more" chip when the response is truncated', () => {
   expect(screen.getByText(/Zoom in for more/)).toBeOnTheScreen();
 });
 
-it('routes to search from the header search button', () => {
+it('has one way to search (the tab) and one way back to me, not two of each', () => {
   render(<MapScreen />);
-  fireEvent.press(screen.getByLabelText('Search'));
-  expect(mockRouter.push).toHaveBeenCalledWith('/search');
+  expect(screen.queryByLabelText('Search')).toBeNull();
+  expect(screen.queryByTestId('map-reset')).toBeNull();
+  expect(screen.getByTestId('map-locate')).toBeOnTheScreen();
 });
 
-// T-078: the reset control snaps the viewport back to the default city view.
-it('resets the viewport to the default region on reset button press', () => {
-  render(<MapScreen />);
-  animateToRegion.mockClear(); // ignore any mount-time moves
+it('says "Add" on the add button, and asks a guest to sign in instead of opening a form that would fail', () => {
+  render(<MapScreen />); // guest, per beforeEach
+  expect(screen.getByText('Add')).toBeOnTheScreen();
 
-  fireEvent.press(screen.getByLabelText('Reset map view'));
+  fireEvent.press(screen.getByTestId('map-quick-add'));
 
-  expect(animateToRegion).toHaveBeenCalledTimes(1);
-  expect(animateToRegion).toHaveBeenCalledWith(
-    { latitude: -34.9, longitude: -56.16, latitudeDelta: 0.15, longitudeDelta: 0.15 },
-    expect.any(Number),
-  );
+  expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
+  expect(screen.queryByText('quick-share-open')).toBeNull();
 });
 
 it('opens the quick-add popup from the header "+" button', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
   render(<MapScreen />);
   expect(screen.queryByText('quick-share-open')).toBeNull();
   fireEvent.press(screen.getByLabelText('Add from a link'));
@@ -332,6 +354,7 @@ it('opens the quick-add popup from the header "+" button', () => {
 
 // T-076: publishing from the map quick-add opens the new place's detail.
 it('opens the new place detail after a quick-add publish', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
   render(<MapScreen />);
   fireEvent.press(screen.getByLabelText('Add from a link'));
   fireEvent.press(screen.getByLabelText('stub-publish'));
@@ -374,6 +397,17 @@ it('offers save (not remove-from-list) on the personal map with no active list',
 
   expect(screen.getByLabelText('Save to a list')).toBeOnTheScreen();
   expect(screen.queryByLabelText('Remove from list')).toBeNull();
+});
+
+it('asks a guest to sign in to save a pin', () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
+  render(<MapScreen />);
+  fireEvent.press(screen.getByLabelText('Place 1'));
+  mockRouter.push.mockClear();
+
+  fireEvent.press(screen.getByLabelText('Save to a list'));
+
+  expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
 });
 
 /*

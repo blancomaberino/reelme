@@ -5,7 +5,7 @@
 @section('updated-label', 'Vigente desde el')
 @section('toc-label', 'Contenido')
 @section('other-doc', 'Términos y condiciones →')
-@section('footer-contact', 'Consultas sobre privacidad: {{ $contact }}')
+@section('footer-contact', 'Consultas sobre privacidad: '.$contact)
 
 @section('toc')
   <li><a href="#responsable">Quién es responsable de tus datos</a></li>
@@ -56,6 +56,18 @@
     opcional, lo editás vos y podés borrarlo cuando quieras. Tu perfil puede ser público o privado; vos elegís.
   </p>
 
+  <h3>Tus tarjetas (opcional)</h3>
+  <p>
+    En <em>Mis tarjetas</em> podés marcar qué bancos, tarjetas y billeteras usás, para ver primero sus
+    descuentos. Guardamos <strong>solo los nombres</strong> (por ejemplo, «Santander»), nunca un número de
+    tarjeta ni de cuenta. Sin cuenta quedan en tu teléfono; cuando iniciás sesión se guardan en tu cuenta,
+    cifrados, para que los tengas en cualquier teléfono. No aparecen en tu perfil ni los ve nadie más.
+  </p>
+  <p>
+    Cuando filtrás por tus tarjetas, sus nombres viajan con el pedido a nuestros servidores, tengas cuenta o
+    no, y pueden quedar en los registros del servidor durante 14 días. Podés desmarcarlas cuando quieras.
+  </p>
+
   <h3>Lo que creás en la aplicación</h3>
   <p>
     Los enlaces a publicaciones que compartís y los datos de lugares que se extraen de ellos, tus reseñas,
@@ -79,7 +91,7 @@
   <h3>Pagos y canjes</h3>
   <p>
     Si canjeás una promoción o cobrás como creador, guardamos el registro del canje y los asientos contables
-    correspondientes. <strong>No guardamos datos de tarjetas.</strong> La verificación de identidad y el pago
+    correspondientes. <strong>No guardamos números de tarjeta ni de cuenta bancaria.</strong> La verificación de identidad y el pago
     los realiza Stripe a través de una cuenta Stripe Connect Express que es tuya, y esos datos quedan en Stripe.
   </p>
 
@@ -90,8 +102,9 @@
   <div class="note">
     <p>
       Ese reporte <strong>no lleva datos personales por construcción, no por promesa</strong>: el envío de
-      información personal y de parámetros de consultas está desactivado en el código y no es configurable
-      por variable de entorno, justamente para que nadie pueda activarlo en medio de un incidente. Lo que
+      información personal está desactivado en el código, y dónde estás y qué tarjetas usás se borran
+      antes de enviarlo. Nada de eso es configurable por variable de entorno, justamente para que
+      nadie pueda activarlo en medio de un incidente. Lo que
       recibe Sentry es la traza del error y unos identificadores técnicos.
     </p>
   </div>
@@ -140,6 +153,11 @@
              no «aproximada». --}}
         <td>Ubicación del dispositivo, redondeada a unos 10 metros</td>
         <td>Consentimiento (permiso del sistema)</td>
+      </tr>
+      <tr>
+        <td>Mostrar primero los descuentos de tus tarjetas y filtrar los lugares que los tienen</td>
+        <td>Nombres de los bancos, tarjetas y billeteras que marcás</td>
+        <td>Consentimiento (los marcás vos y los podés quitar)</td>
       </tr>
       <tr>
         <td>Avisarte de novedades relevantes</td>
@@ -255,7 +273,7 @@
     La mayoría se resuelve dentro de la aplicación, sin escribirle a nadie:
   </p>
   <ul>
-    <li><strong>Acceso y portabilidad:</strong> <em>Ajustes → Privacidad y datos → Obtener una copia de mis datos</em>. Te generamos un archivo con tu perfil, publicaciones compartidas, lugares, listas, etiquetas, reseñas, correcciones sugeridas, reportes, seguimientos, notificaciones, dispositivos, canjes y movimientos de tu cuenta.</li>
+    <li><strong>Acceso y portabilidad:</strong> <em>Ajustes → Privacidad y datos → Obtener una copia de mis datos</em>. Te generamos un archivo con tu perfil, tarjetas marcadas, publicaciones compartidas, lugares, listas, etiquetas, reseñas, correcciones sugeridas, reportes, seguimientos, notificaciones, dispositivos, canjes y movimientos de tu cuenta.</li>
     <li><strong>Rectificación:</strong> editás tu perfil directamente en la aplicación.</li>
     <li><strong>Supresión:</strong> <em>Ajustes → Privacidad y datos → Borrar mi cuenta</em>.</li>
   </ul>
@@ -281,7 +299,7 @@
   <p>Cuando se ejecuta el borrado definitivo:</p>
   <ul>
     <li>
-      <strong>Se elimina</strong> tu perfil, tu foto, tus tokens de redes vinculadas, tus dispositivos y
+      <strong>Se elimina</strong> tu perfil, tu foto, las tarjetas que marcaste, tus tokens de redes vinculadas, tus dispositivos y
       sesiones, tus notificaciones, tus seguidores y seguidos, tus reseñas, tus listas, tus etiquetas
       privadas, tus reportes (y los que te mencionan), tus invitaciones, tus reclamos de perfil o local,
       tus publicaciones compartidas que no llegaron a publicarse junto con sus archivos, y tu copia de datos

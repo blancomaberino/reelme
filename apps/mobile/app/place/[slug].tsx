@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePlace } from '@/api/hooks/usePlace';
 import type { PlaceDetail } from '@/api/places';
 import { Chip } from '@/components/place/chip';
+import { DiscountList } from '@/components/place/discount-list';
 import { Button } from '@/components/button';
 import { OfferCard } from '@/components/offer/offer-card';
 import { MiniMap } from '@/components/place/mini-map';
@@ -21,10 +22,11 @@ import { SourceCard } from '@/components/place/source-card';
 import { SuggestEditSheet } from '@/components/place/suggest-edit-sheet';
 import { Thumbnail } from '@/components/place/thumbnail';
 import { Skeleton, SkeletonGroup } from '@/components/skeleton';
-import { useT } from '@/i18n';
+import { type MessageKey, useT } from '@/i18n';
 import { useFormat } from '@/lib/use-format';
-import { hourLines, openStateLabel } from '@/lib/opening-hours';
-import { useAgeOf } from '@/lib/use-age-of';
+import { hourLines } from '@/lib/opening-hours';
+import { type LoadFailure, loadFailure } from '@/lib/load-failure';
+import { usePlaceStatus } from '@/lib/use-place-status';
 import { directionsUrl, googleMapsUrl, googleReviewsUrl, placeShareUrl } from '@/lib/directions';
 import { openExternal, openWebUrl } from '@/lib/linking';
 import { useSessionStore } from '@/stores/session';
@@ -36,7 +38,7 @@ export default function PlaceDetailScreen() {
   const styles = useMemo(() => makeStyles(c), [c]);
   // usePlace polls while the gallery is empty (a just-shared place enriches
   // async), so the carousel fills in on its own — no route flag needed.
-  const { data: place, isLoading, isError, refetch, dataUpdatedAt } = usePlace(slug ?? '');
+  const { data: place, isLoading, error, isPaused, refetch, dataUpdatedAt } = usePlace(slug ?? '');
   const authed = useSessionStore((s) => s.status === 'authed');
   const [saveOpen, setSaveOpen] = useState(false);
 
@@ -45,14 +47,17 @@ export default function PlaceDetailScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <Header
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(main)/map'))}
-        onSave={authed && place ? () => setSaveOpen(true) : undefined}
+        // Shown to a guest too: saving is what an account is for.
+        onSave={place ? () => (authed ? setSaveOpen(true) : router.push('/(auth)/login')) : undefined}
         styles={styles}
         c={c}
       />
       {isLoading ? (
         <PlaceSkeleton styles={styles} authed={authed} />
-      ) : isError || !place ? (
-        <ErrorState styles={styles} c={c} onRetry={() => void refetch()} />
+      ) : !place ? (
+        // Cached content beats an error: a failed background refetch must not
+        // take away a page the reader already has.
+        <ErrorState reason={loadFailure(error, isPaused)} styles={styles} c={c} onRetry={() => void refetch()} />
       ) : (
         <PlaceBody place={place} authed={authed} styles={styles} c={c} fetchedAt={dataUpdatedAt} />
       )}
@@ -112,13 +117,8 @@ function PlaceBody({
   // back is that nobody reports the wrong row.
   const [reportReview, setReportReview] = useState<{ id: string; subject: string } | null>(null);
   const hours = useMemo(() => hourLines(place.opening_hours), [place.opening_hours]);
-  // The second argument is the payload's AGE: past a few minutes the cue is
-  // dropped rather than shown stale (see `openStateLabel`). The clock is read in
-  // an effect, not during render — `Date.now()` in a render body is impure, and
-  // the React Compiler rejects it. Reading it on a timer is also better
-  // behaviour: a screen left open past the window loses the claim on its own
-  // instead of holding a verdict that quietly went out of date.
-  const openState = openStateLabel(place.open_state, useAgeOf(fetchedAt));
+  // The place alone, without the distance: this row answers only "is it open".
+  const status = usePlaceStatus({ open_state: place.open_state }, fetchedAt);
   const tags = useMemo(
     () => Array.from(new Set([...place.cuisines, ...place.vibe_tags, ...place.dietary_tags])),
     [place.cuisines, place.vibe_tags, place.dietary_tags],
@@ -183,52 +183,11 @@ function PlaceBody({
         ) : null}
       </View>
 
-      {/* My tags — private, owner-only annotations (T-064) */}
-      {authed ? <MyTags slug={place.slug} tags={place.my_tags ?? []} /> : null}
-
-      {/* Live Reelmap offers (T-047). Placed directly ABOVE the card discounts
-          so the two "what you can save here" blocks read as one idea, with the
-          actionable, time-boxed one first — a card discount is a standing fact,
-          an offer is a thing you claim before you walk in. Only ever `active`
-          ones: the API filters the embed, so this section cannot advertise a
-          promotion the till would refuse. */}
-      {place.offers && place.offers.length > 0 ? (
-        <View style={styles.block} testID="place-offers">
-          <Text style={styles.sectionTitle}>{t('place.offers')}</Text>
-          {place.offers.map((offer) => (
-            <OfferCard
-              key={offer.id}
-              offer={offer}
-              // No venue name — you are standing on the venue's page.
-              onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
-              actions={
-                <Button
-                  title={t('offers.browse.getCode')}
-                  size="sm"
-                  onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
-                  testID={`place-offer-cta-${offer.id}`}
-                />
-              }
-            />
-          ))}
-        </View>
-      ) : null}
-
-      {/* Card/bank/wallet payment discounts mentioned in the reels (T-079) */}
-      {place.discounts.length > 0 ? (
-        <View style={styles.block}>
-          <Text style={styles.sectionTitle}>{t('place.discounts')}</Text>
-          <View style={styles.chips}>
-            {place.discounts.map((d) => (
-              <View key={`${d.card}-${d.terms}`} style={styles.discount}>
-                <Text style={styles.discountText}>
-                  💳 {d.card} · {d.terms}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      ) : null}
+      {/* The two things people open this page to do, before anything to read. */}
+      <View style={styles.actions}>
+        <Button title={t('place.directions')} icon="navigate" onPress={openDirections} style={styles.action} />
+        <Button title={t('place.share')} icon="share-outline" variant="secondary" onPress={share} style={styles.action} />
+      </View>
 
       {/* Info: address / hours / phone / website */}
       <View style={styles.block}>
@@ -280,7 +239,7 @@ function PlaceBody({
               // "Abierto middle dot cierra 23:00" — the right information,
               // delivered badly. The visual string keeps the dot.
               accessibilityLabel={[
-                openState ? t(openState.key, openState.vars).replace(' · ', ', ') : null,
+                status.spoken,
                 hoursOpen ? t('place.hoursHide') : t('place.hoursShow'),
               ]
                 .filter(Boolean)
@@ -294,10 +253,8 @@ function PlaceBody({
                     collapses into one node, which would fold the neutral label
                     and the status claim into a single string for a screen
                     reader and for any test reading the row. */}
-                {openState ? (
-                  <Text style={openState.open ? styles.openCue : styles.closedCue}>
-                    {t(openState.key, openState.vars)}
-                  </Text>
+                {status.openText ? (
+                  <Text style={status.open ? styles.openCue : styles.closedCue}>{status.openText}</Text>
                 ) : null}
                 <Ionicons
                   name={hoursOpen ? 'chevron-up' : 'chevron-down'}
@@ -377,29 +334,54 @@ function PlaceBody({
             <Ionicons name="chevron-forward" size={16} color={c.muted} />
           </Pressable>
         ) : null}
-      </View>
 
-      {/* Mini-map */}
-      <View style={styles.block}>
-        <MiniMap place={place} onPress={openMap} />
-      </View>
-
-      {/* Actions */}
-      <View style={styles.actions}>
-        <ActionButton icon="navigate" label={t('place.directions')} onPress={openDirections} c={c} styles={styles} />
-        <ActionButton icon="share-outline" label={t('place.share')} onPress={share} c={c} styles={styles} />
-        {/* Report sits in the primary action row, not behind an overflow menu:
-            Apple 1.2 reviewers look for a VISIBLE report path on user-generated
-            content, and a control nobody can find is one that does not exist. */}
-        <ActionButton
-          icon="flag-outline"
-          label={t('report.action')}
+        {/* Visible, but not a peer of "Directions". Apple 1.2 reviewers look for
+            a report path on user-generated content, so it stays on the page and
+            never behind an overflow menu; it is still about the listing being
+            wrong, which is what this row's neighbour is about too. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('report.action')}
           onPress={() => setReportOpen(true)}
-          c={c}
-          styles={styles}
           testID="place-report"
-        />
+          style={({ pressed }) => [styles.suggestRow, pressed && styles.suggestRowPressed]}
+        >
+          <Ionicons name="flag-outline" size={17} color={c.muted} />
+          <Text style={styles.suggestText}>{t('report.action')}</Text>
+          <Ionicons name="chevron-forward" size={16} color={c.muted} />
+        </Pressable>
       </View>
+
+      {/* Live Reelmap offers (T-047). Placed directly ABOVE the card discounts
+          so the two "what you can save here" blocks read as one idea, with the
+          actionable, time-boxed one first — a card discount is a standing fact,
+          an offer is a thing you claim before you walk in. Only ever `active`
+          ones: the API filters the embed, so this section cannot advertise a
+          promotion the till would refuse. */}
+      {place.offers && place.offers.length > 0 ? (
+        <View style={styles.block} testID="place-offers">
+          <Text style={styles.sectionTitle}>{t('place.offers')}</Text>
+          {place.offers.map((offer) => (
+            <OfferCard
+              key={offer.id}
+              offer={offer}
+              // No venue name — you are standing on the venue's page.
+              onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
+              actions={
+                <Button
+                  title={t('offers.browse.getCode')}
+                  size="sm"
+                  onPress={() => router.push({ pathname: '/offers/[id]/redeem', params: { id: offer.id } })}
+                  testID={`place-offer-cta-${offer.id}`}
+                />
+              }
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {/* Card/bank/wallet payment discounts (T-079), the viewer's own cards first */}
+      <DiscountList discounts={place.discounts} />
 
       {/* Menu — a button into the full dish/price list + its source & date */}
       {place.dishes.length > 0 ? (
@@ -417,6 +399,14 @@ function PlaceBody({
           </Pressable>
         </View>
       ) : null}
+
+      {/* Mini-map */}
+      <View style={styles.block}>
+        <MiniMap place={place} onPress={openMap} />
+      </View>
+
+      {/* My tags — private, owner-only annotations (T-064) */}
+      {authed ? <MyTags slug={place.slug} tags={place.my_tags ?? []} /> : null}
 
       {/* Sources */}
       {place.sources && place.sources.length > 0 ? (
@@ -436,7 +426,9 @@ function PlaceBody({
       {/* Reviews: your composer, then in-app + Google (with reviewer photos) */}
       <View style={styles.block}>
         <Text style={styles.sectionTitle}>{t('place.reviews')}</Text>
-        <ReviewComposer placeId={place.id} slug={place.slug} own={ownReview} />
+        {/* Keyed: it fills in from the review it mounts with, and somebody who has just
+            signed in gets theirs a moment later. */}
+        <ReviewComposer key={ownReview?.id ?? 'new'} placeId={place.id} slug={place.slug} own={ownReview} />
         {otherReviews.map((r) => (
           <ReviewRow
             key={`a-${r.id}`}
@@ -546,35 +538,6 @@ function Row({
   );
 }
 
-function ActionButton({
-  icon,
-  label,
-  onPress,
-  c,
-  styles,
-  testID,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-  c: Palette;
-  styles: Styles;
-  testID?: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      testID={testID}
-      style={({ pressed }) => [styles.action, pressed ? styles.actionPressed : null]}
-    >
-      <Ionicons name={icon} size={20} color={c.onPrimary} />
-      <Text style={styles.actionLabel}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function ReviewRow({
   name,
   suffix,
@@ -624,7 +587,7 @@ function ReviewRow({
           accessibilityLabel={reportLabel}
           onPress={onReport}
           hitSlop={10}
-          style={({ pressed }) => [styles.reviewReport, pressed ? styles.actionPressed : null]}
+          style={({ pressed }) => [styles.reviewReport, pressed && styles.suggestRowPressed]}
         >
           <Ionicons name="flag-outline" size={15} color={c.muted} />
         </Pressable>
@@ -636,8 +599,8 @@ function ReviewRow({
 /**
  * Stands in for {@link PlaceBody} above the fold (T-108). Every block matches
  * the real element's height, so landing content settles in place instead of
- * shoving the page around: hero 190, title 27pt, three info rows at 33, the
- * 160pt mini-map, and the 48pt action pair.
+ * shoving the page around: hero 190, title 27pt, the 50pt action pair,
+ * three info rows at 33, and the 160pt mini-map.
  *
  * `authed` is not decoration: the my-tags block only renders for a signed-in
  * viewer, and leaving it out shifted everything below the chips by ~90pt on the
@@ -665,14 +628,10 @@ function PlaceSkeleton({ styles, authed }: { styles: Styles; authed: boolean }) 
           </View>
         </View>
 
-        {/* My tags: heading, hint, and the add-a-tag field */}
-        {authed ? (
-          <View style={styles.block}>
-            <Skeleton height={20} width="42%" />
-            <Skeleton height={14} width="62%" />
-            <Skeleton height={44} shape="block" />
-          </View>
-        ) : null}
+        <View style={styles.actions}>
+          <Skeleton height={50} shape="block" style={styles.skelAction} />
+          <Skeleton height={50} shape="block" style={styles.skelAction} />
+        </View>
 
         {/* Address / hours / phone — icon plus its line */}
         <View style={styles.block}>
@@ -686,22 +645,44 @@ function PlaceSkeleton({ styles, authed }: { styles: Styles; authed: boolean }) 
 
         <Skeleton height={160} shape="block" />
 
-        <View style={styles.actions}>
-          <Skeleton height={48} shape="block" style={styles.skelAction} />
-          <Skeleton height={48} shape="block" style={styles.skelAction} />
-        </View>
+        {/* My tags: heading, hint, and the add-a-tag field */}
+        {authed ? (
+          <View style={styles.block}>
+            <Skeleton height={20} width="42%" />
+            <Skeleton height={14} width="62%" />
+            <Skeleton height={44} shape="block" />
+          </View>
+        ) : null}
       </SkeletonGroup>
     </ScrollView>
   );
 }
 
-function ErrorState({ styles, c, onRetry }: { styles: Styles; c: Palette; onRetry: () => void }) {
+/** Icon and words per reason — a table so a new reason cannot ship without copy. */
+const FAILURE_COPY = {
+  notFound: { icon: 'sad-outline', title: 'place.notFound.title', body: 'place.notFound.body' },
+  offline: { icon: 'cloud-offline-outline', title: 'place.offline.title', body: 'place.offline.body' },
+  error: { icon: 'alert-circle-outline', title: 'place.error.title', body: 'place.error.body' },
+} as const satisfies Record<LoadFailure, { icon: keyof typeof Ionicons.glyphMap; title: MessageKey; body: MessageKey }>;
+
+function ErrorState({
+  reason,
+  styles,
+  c,
+  onRetry,
+}: {
+  reason: LoadFailure;
+  styles: Styles;
+  c: Palette;
+  onRetry: () => void;
+}) {
   const t = useT();
+  const copy = FAILURE_COPY[reason];
   return (
     <View style={styles.center}>
-      <Ionicons name="sad-outline" size={40} color={c.muted} />
-      <Text style={styles.errorTitle}>{t('place.notFound.title')}</Text>
-      <Text style={styles.errorBody}>{t('place.notFound.body')}</Text>
+      <Ionicons name={copy.icon} size={40} color={c.muted} />
+      <Text style={styles.errorTitle}>{t(copy.title)}</Text>
+      <Text style={styles.errorBody}>{t(copy.body)}</Text>
       <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
         <Text style={styles.retryText}>{t('common.tryAgain')}</Text>
       </Pressable>
@@ -723,15 +704,6 @@ const makeStyles = (c: Palette) =>
     metaMuted: { fontSize: 14, color: c.muted },
     rating: { fontSize: 14, color: c.text, fontWeight: '600' },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    discount: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: c.secondarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.secondary,
-    },
-    discountText: { color: c.secondary, fontSize: 13, fontWeight: '700' },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 6 },
     rowIcon: { marginTop: 1 },
     rowBody: { flex: 1, flexDirection: 'row', alignItems: 'center' },
@@ -759,18 +731,7 @@ const makeStyles = (c: Palette) =>
     suggestRowPressed: { opacity: 0.6 },
     suggestText: { flex: 1, fontSize: 14, color: c.muted, fontWeight: '600' },
     actions: { flexDirection: 'row', gap: 12 },
-    action: {
-      flex: 1,
-      flexDirection: 'row',
-      gap: 8,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.primary,
-      borderRadius: 14,
-      paddingVertical: 14,
-    },
-    actionPressed: { backgroundColor: c.primaryPressed },
-    actionLabel: { color: c.onPrimary, fontSize: 15, fontWeight: '600' },
+    action: { flex: 1, paddingHorizontal: 12 },
     hero: { width: '100%', height: 190, borderRadius: 16, marginBottom: 4 },
     sectionTitle: { fontFamily: fonts.display, fontSize: 19, fontWeight: '700', color: c.text, letterSpacing: -0.2 },
     updatedAt: { fontSize: 12, color: c.muted, marginTop: 6 },

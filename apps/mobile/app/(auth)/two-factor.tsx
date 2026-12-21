@@ -44,7 +44,7 @@ export default function TwoFactorChallengeScreen() {
         ? { challenge_token: token, recovery_code: value }
         : { challenge_token: token, code: value },
       {
-        onSuccess: () => router.replace(pendingShare ? '/(main)/share' : '/(main)/map'),
+        onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map'),
         // Clear only the field that was wrong, so switching modes doesn't wipe
         // a code the user is mid-way through typing.
         onError: () => (useRecovery ? setRecovery('') : setCode('')),

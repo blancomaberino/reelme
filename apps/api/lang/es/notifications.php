@@ -15,7 +15,7 @@ return [
 
     'share' => [
         'published' => [
-            'title' => '¡Lugar añadido!',
+            'title' => '¡Lugar agregado!',
             'body' => ':place ya está en tu mapa.',
             'body_fallback' => 'Tu lugar ya está en el mapa.',
         ],

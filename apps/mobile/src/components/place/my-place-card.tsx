@@ -8,6 +8,7 @@ import { Thumbnail } from '@/components/place/thumbnail';
 import { Skeleton } from '@/components/skeleton';
 import { useT } from '@/i18n';
 import { useFormat } from '@/lib/use-format';
+import type { PlaceStatus } from '@/lib/use-place-status';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
 type Props = {
@@ -15,6 +16,8 @@ type Props = {
   onPress: (slug: string) => void;
   /** When provided, enables "remove from my map" — a ⋯ button + left-swipe. */
   onRemove?: (place: PlaceSummary) => void;
+  /** How far and whether it is open — see `NearbyPlaceCard`, which supplies it. */
+  status?: PlaceStatus;
 };
 
 /**
@@ -22,7 +25,7 @@ type Props = {
  * pin: poster, name, cuisine/price, city, and a saved marker. Left-swipe or the
  * ⋯ button removes it from my collection (dismiss my share / un-save).
  */
-function MyPlaceCardBase({ place, onPress, onRemove }: Props) {
+function MyPlaceCardBase({ place, onPress, onRemove, status }: Props) {
   const c = useColors();
   const t = useT();
   const fmt = useFormat();
@@ -58,7 +61,9 @@ function MyPlaceCardBase({ place, onPress, onRemove }: Props) {
   const card = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={place.name}
+      // The status belongs IN the label: a labelled Pressable is one element on
+      // iOS, and its children vanish from the accessibility tree.
+      accessibilityLabel={[place.name, status?.spoken].filter(Boolean).join(', ')}
       onPress={() => onPress(place.slug)}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
       // Stable handle for the E2E flows. Matching these rows on `text: ".*"`
@@ -71,6 +76,14 @@ function MyPlaceCardBase({ place, onPress, onRemove }: Props) {
         <Text style={styles.name} numberOfLines={1}>
           {place.name}
         </Text>
+        {status?.spoken ? (
+          <View style={styles.metaRow} testID="place-card-status">
+            {status.distance ? <Text style={styles.distance}>{status.distance}</Text> : null}
+            {status.openText ? (
+              <Text style={status.open ? styles.openCue : styles.closedCue}>{status.openText}</Text>
+            ) : null}
+          </View>
+        ) : null}
         <View style={styles.metaRow}>
           {line ? <Text style={styles.meta}>{line}</Text> : null}
           {place.city ? <Text style={styles.muted}>{place.city}</Text> : null}
@@ -160,6 +173,9 @@ const makeStyles = (c: Palette) =>
     metaRow: { flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
     meta: { fontSize: 14, color: c.text, textTransform: 'capitalize' },
     muted: { fontSize: 13, color: c.muted },
+    distance: { fontSize: 13, fontWeight: '700', color: c.text },
+    openCue: { fontSize: 13, fontWeight: '600', color: c.green },
+    closedCue: { fontSize: 13, fontWeight: '600', color: c.muted },
     badgeRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
     savedChip: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: c.primarySoft, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
     savedText: { color: c.primary, fontSize: 11, fontWeight: '700' },

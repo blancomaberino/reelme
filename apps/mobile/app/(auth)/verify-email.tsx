@@ -38,7 +38,7 @@ export default function VerifyEmailScreen() {
   function submit() {
     verify.mutate(
       { email: address, code: code.trim() },
-      { onSuccess: () => router.replace(pendingShare ? '/(main)/share' : '/(main)/map') },
+      { onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map') },
     );
   }
 

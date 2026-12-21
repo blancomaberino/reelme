@@ -32,7 +32,7 @@ beforeEach(async () => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: 0 } } });
   mock = new AxiosMockAdapter(api);
   useSessionStore.setState({ user: null });
-  mockRouter.replace.mockClear();
+  mockRouter.dismissTo.mockClear();
   // The suite's single canonical expo-router mock reads route params from here.
   mockRouter.params = { challenge: 'challenge-abc' };
   // The SecureStore mock is a module-level Map, so a token from an earlier test
@@ -47,18 +47,20 @@ afterEach(() => {
 
 it('exchanges a TOTP code for a session and lands on the map', async () => {
   mock.onPost('/auth/two-factor-challenge').reply(200, { data: { token: 'tok-2fa', user: ME } });
+  qc.setQueryData(['places', 'detail', 'trouville'], 'as a guest sees it');
 
   render(<TwoFactorChallengeScreen />, { wrapper });
   fireEvent.changeText(screen.getByTestId('code-input'), '123456');
   fireEvent.press(screen.getByTestId('challenge-submit'));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/map'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/map'));
 
   // The session is fully established — token, store, and the `me` cache entry
   // that the offline cold start restores from (T-103).
   expect(await getToken()).toBe('tok-2fa');
   expect(useSessionStore.getState().user).toEqual(ME);
   expect(qc.getQueryData(['me'])).toEqual(ME);
+  expect(qc.getQueryState(['places', 'detail', 'trouville'])?.isInvalidated).toBe(true);
 });
 
 it('sends the challenge token and the device name with the code', async () => {
@@ -111,6 +113,6 @@ it('keeps the user on the screen and clears the field when the code is wrong', a
   fireEvent.press(screen.getByTestId('challenge-submit'));
 
   await waitFor(() => expect(screen.getByTestId('code-input').props.value).toBe(''));
-  expect(mockRouter.replace).not.toHaveBeenCalled();
+  expect(mockRouter.dismissTo).not.toHaveBeenCalled();
   expect(await getToken()).toBeNull();
 });

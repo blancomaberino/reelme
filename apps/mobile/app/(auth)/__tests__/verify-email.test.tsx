@@ -30,7 +30,7 @@ beforeEach(async () => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   mock = new AxiosMockAdapter(api);
   mockRouter.params = { email: 'v@example.com' };
-  mockRouter.replace.mockClear();
+  mockRouter.dismissTo.mockClear();
   await clearToken();
   useSessionStore.setState({ user: null, status: 'guest' });
 });
@@ -52,7 +52,7 @@ it('confirms with the code, logs in, and navigates to the map', async () => {
 
   await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
   expect(body).toMatchObject({ email: 'v@example.com', code: '123456' });
-  expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/map');
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/map');
   expect(await getToken()).toBe('tok_verified');
 });
 

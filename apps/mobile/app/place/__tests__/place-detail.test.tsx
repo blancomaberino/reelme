@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 import { Linking, Share, StyleSheet } from 'react-native';
@@ -8,7 +8,9 @@ import PlaceDetailScreen from '../[slug]';
 
 import { LA_DIECISIETE, SCHEMA_ORG, SPANISH } from '@/test/opening-hours-fixtures';
 import { api } from '@/api/client';
+import { useSettingsStore } from '@/stores/settings';
 import type { PlaceDetail } from '@/api/places';
+import { makeMe } from '@/test/me-fixture';
 import { useSessionStore } from '@/stores/session';
 import { schemes } from '@/theme/colors';
 
@@ -135,7 +137,7 @@ it('opens the native share sheet with the deep link', async () => {
 
   render(<PlaceDetailScreen />, { wrapper: Providers });
 
-  fireEvent.press(await screen.findByLabelText('Share'));
+  fireEvent.press(await screen.findByRole('button', { name: 'Share' }));
   expect(Share.share).toHaveBeenCalledWith(
     expect.objectContaining({ url: 'reelmap://place/1921-restaurant-ljunrd' }),
   );
@@ -155,7 +157,7 @@ it('opens directions in the maps app', async () => {
 
   render(<PlaceDetailScreen />, { wrapper: Providers });
 
-  fireEvent.press(await screen.findByLabelText('Directions'));
+  fireEvent.press(await screen.findByRole('button', { name: 'Directions' }));
   // Default Platform.OS in jest-expo is 'ios' → Apple Maps URL.
   expect(Linking.openURL).toHaveBeenCalledWith(expect.stringContaining('maps.apple.com'));
 });
@@ -339,9 +341,27 @@ describe('loading state (T-108)', () => {
 
     render(<PlaceDetailScreen />, { wrapper: Providers });
 
-    expect(await screen.findByText('Place not found')).toBeOnTheScreen();
+    expect(await screen.findByText('Couldn’t load this place')).toBeOnTheScreen();
     expect(screen.queryByTestId('place-skeleton')).toBeNull();
     expect(screen.getByText('Try again')).toBeOnTheScreen();
+  });
+
+  it('says "not found" only when the API says so', async () => {
+    mock.onGet(`/places/${PLACE.slug}`).reply(404);
+
+    render(<PlaceDetailScreen />, { wrapper: Providers });
+
+    expect(await screen.findByText('Place not found')).toBeOnTheScreen();
+    expect(screen.queryByText('Couldn’t load this place')).toBeNull();
+  });
+
+  it('blames the connection, not the place, when the request never arrived', async () => {
+    mock.onGet(`/places/${PLACE.slug}`).networkError();
+
+    render(<PlaceDetailScreen />, { wrapper: Providers });
+
+    expect(await screen.findByText('You’re offline')).toBeOnTheScreen();
+    expect(screen.queryByText('Place not found')).toBeNull();
   });
 });
 
@@ -564,12 +584,13 @@ it('navigates to the map tab when the mini-map is tapped', async () => {
   );
 });
 
-it('renders card discount chips when the place has discounts', async () => {
+it("puts the discounts for the viewer's own cards first", async () => {
+  useSettingsStore.setState({ myCards: ['visa'] });
   const withDiscounts: PlaceDetail = {
     ...PLACE,
     discounts: [
-      { card: 'Santander', terms: '20% off', percent: 20 },
-      { card: 'Visa', terms: '3 cuotas sin interés', percent: null },
+      { card: 'Santander', terms: '20% off', percent: 20, up_to: true },
+      { card: 'Visa', terms: '3 cuotas sin interés', percent: null, up_to: false },
     ],
   };
   mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: withDiscounts });
@@ -577,8 +598,53 @@ it('renders card discount chips when the place has discounts', async () => {
   render(<PlaceDetailScreen />, { wrapper: Providers });
 
   expect(await screen.findByText('Card discounts')).toBeOnTheScreen();
-  expect(screen.getByText(/Santander · 20% off/)).toBeOnTheScreen();
-  expect(screen.getByText(/Visa · 3 cuotas sin interés/)).toBeOnTheScreen();
+  const mine = within(screen.getByTestId('discount-mine'));
+  expect(mine.getByText('Visa')).toBeOnTheScreen();
+  expect(mine.getByText('3 cuotas sin interés')).toBeOnTheScreen();
+  const other = within(screen.getByTestId('discount-other'));
+  expect(other.getByText('Santander')).toBeOnTheScreen();
+  expect(other.getByText('20%')).toBeOnTheScreen();
+  expect(other.getByText('up to')).toBeOnTheScreen();
+  expect(mine.queryByText('up to')).toBeNull();
+  const tree = JSON.stringify(screen.toJSON());
+  expect(tree.indexOf('"3 cuotas')).toBeLessThan(tree.indexOf('"20% off"'));
+  useSettingsStore.setState({ myCards: [] });
+});
+
+it('cuts long terms until they are tapped, and always reads them whole aloud', async () => {
+  const terms = 'Todos los jueves '.repeat(12).trim();
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, {
+    data: {
+      ...PLACE,
+      discounts: [
+        { card: 'Santander', terms, percent: 25, up_to: true },
+        { card: 'OCA', terms: '2x1', percent: null, up_to: false },
+      ],
+    },
+  });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+
+  const row = await screen.findByLabelText(`Santander, up to 25%. ${terms}`);
+  expect(screen.getByText(terms).props.numberOfLines).toBe(3);
+  expect(screen.getAllByText('Show more')).toHaveLength(1);
+
+  fireEvent.press(row);
+  expect(screen.getByText(terms).props.numberOfLines).toBeUndefined();
+  expect(screen.getByText('Show less')).toBeOnTheScreen();
+  // Nothing to open is not the same as unavailable.
+  expect(screen.getByLabelText('OCA. 2x1')).toBeEnabled();
+});
+
+it('offers someone with no cards chosen the way to choose them', async () => {
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, {
+    data: { ...PLACE, discounts: [{ card: 'Santander', terms: '20% off', percent: 20, up_to: false }] },
+  });
+
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByText('Choose your cards to see their discounts first'));
+
+  expect(screen.queryByText('With your cards')).toBeNull();
+  expect(mockRouter.push).toHaveBeenCalledWith('/cards');
 });
 
 it('omits the discounts section when there are none', async () => {
@@ -662,6 +728,10 @@ describe('reporting (T-049)', () => {
 
     expect(await screen.findByTestId('report-signed-out')).toBeTruthy();
     expect(screen.queryByTestId('report-submit')).toBeNull();
+
+    mockRouter.push.mockClear();
+    fireEvent.press(screen.getByTestId('report-sign-in'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
   });
 
   it('is reachable from the place page and files against the place', async () => {
@@ -857,4 +927,101 @@ describe('open/closed cue (T-155)', () => {
 
     expect(visibleText(screen.getByTestId('place-hours-weekly'))).toEqual(LA_DIECISIETE);
   });
+});
+
+it('puts what you came to do first: actions, then the facts, then everything else', async () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, {
+    data: { ...PLACE, discounts: [{ card: 'BROU', terms: '20%', percent: 20, up_to: false }] },
+  });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByRole('button', { name: 'Directions' });
+
+  const page = JSON.stringify(screen.toJSON());
+  const order = ['"Directions"', PLACE.address!, '"Report"', '"Card discounts"', '"View menu"', '"My tags"'].map((s) =>
+    page.indexOf(s),
+  );
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+it('keeps the report control on the page for a guest, who has no edit row beside it', async () => {
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: PLACE });
+  useSessionStore.setState({ user: null, status: 'guest' });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+
+  expect(await screen.findByTestId('place-report')).toBeOnTheScreen();
+  expect(screen.queryByTestId('place-suggest-edit')).toBeNull();
+});
+
+it('leaves a guest reading the place: opening it asks for nothing that needs an account', async () => {
+  mockRouter.replace.mockClear();
+  useSessionStore.setState({ user: null, status: 'guest' });
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: PLACE });
+  // What the server really answers a guest; the default 404 of the mock hid it.
+  mock.onAny().reply(401, { error: { code: 'unauthenticated', message: 'no' } });
+
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByText(PLACE.name);
+  await waitFor(() => expect(qc.isFetching()).toBe(0));
+
+  expect(mock.history.get.map((r) => r.url)).not.toContain('/me/lists');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+it('takes a guest who wants to save or review to sign in, and an account to the lists', async () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: PLACE });
+  mock.onGet('/me/lists').reply(200, { data: [] });
+  const { unmount } = render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByText(PLACE.name);
+
+  mockRouter.push.mockClear();
+  fireEvent.press(screen.getByLabelText('Save to a list'));
+  fireEvent.press(screen.getByTestId('review-sign-in'));
+  expect(mockRouter.push.mock.calls).toEqual([['/(auth)/login'], ['/(auth)/login']]);
+  expect(screen.queryByText('New list')).toBeNull();
+  unmount();
+
+  mockRouter.push.mockClear();
+  useSessionStore.setState({ user: null, status: 'authed' });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByLabelText('Save to a list'));
+  expect(await screen.findByText('New list')).toBeOnTheScreen();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+it('keeps the place on screen when asking for it again fails', async () => {
+  mock.onGet(`/places/${PLACE.slug}`).replyOnce(200, { data: PLACE });
+  mock.onGet(`/places/${PLACE.slug}`).reply(500);
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByText(PLACE.name);
+
+  await act(() => qc.refetchQueries({ queryKey: ['places'] }).catch(() => undefined));
+
+  const asked = mock.history.get.filter((r) => r.url === `/places/${PLACE.slug}`);
+  expect(asked.length).toBeGreaterThan(1);
+  expect(screen.getByText(PLACE.name)).toBeOnTheScreen();
+});
+
+it('fills the review box when somebody signs in over a place they had already reviewed', async () => {
+  useSessionStore.setState({ user: makeMe(), status: 'authed' });
+  const review = {
+    id: '9',
+    rating: 4,
+    body: 'Volvería por la pasta.',
+    author: { id: '1', username: 'ana', name: 'Ana', avatar_path: null },
+    is_own: false,
+    created_at: '2026-07-01T00:00:00Z',
+    updated_at: '2026-07-01T00:00:00Z',
+  };
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: { ...PLACE, reviews: [review] } });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  expect(await screen.findByText('Volvería por la pasta.')).toBeOnTheScreen();
+  expect(screen.queryByDisplayValue('Volvería por la pasta.')).toBeNull();
+
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: { ...PLACE, reviews: [{ ...review, is_own: true }] } });
+  await act(async () => void (await qc.invalidateQueries()));
+
+  expect(await screen.findByDisplayValue('Volvería por la pasta.')).toBeOnTheScreen();
 });

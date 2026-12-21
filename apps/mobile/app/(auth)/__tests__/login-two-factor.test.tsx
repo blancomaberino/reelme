@@ -30,7 +30,7 @@ beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: 0 } } });
   mock = new AxiosMockAdapter(api);
   mockRouter.push.mockClear();
-  mockRouter.replace.mockClear();
+  mockRouter.dismissTo.mockClear();
   useSessionStore.setState({ user: null, status: 'guest' });
 });
 
@@ -62,7 +62,7 @@ it('routes a 2FA account to the challenge screen, carrying the token', async () 
   // all no token — the 200 makes this the easy thing to get wrong.
   expect(useSessionStore.getState().status).toBe('guest');
   expect(await getToken()).toBeNull();
-  expect(mockRouter.replace).not.toHaveBeenCalled();
+  expect(mockRouter.dismissTo).not.toHaveBeenCalled();
 });
 
 it('still signs in normally when the account has no second factor', async () => {
@@ -75,6 +75,6 @@ it('still signs in normally when the account has no second factor', async () => 
   fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
   fireEvent.press(screen.getByText('Log in'));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/map'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/map'));
   expect(mockRouter.push).not.toHaveBeenCalled();
 });

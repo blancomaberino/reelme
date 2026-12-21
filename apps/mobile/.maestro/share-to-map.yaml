@@ -133,8 +133,10 @@ appId: pet.one.reelmap
 - tapOn:
     text: ".*, Publicado"
     index: 0
-- extendedWaitUntil:
-    visible: "Abrir en el mapa"
+- scrollUntilVisible:
+    element:
+      text: "Abrir en el mapa"
+    direction: DOWN
     timeout: 30000
 - takeScreenshot: build/maestro/share-to-map-3-place
 

@@ -55,6 +55,9 @@ it('invalidates the share query when a share notification arrives in foreground'
   act(() => onReceive({ request: { content: { data: { url: '/place/x', share_id: 42 } } } }));
 
   expect(spy).toHaveBeenCalledWith({ queryKey: ['shares', '42'] });
+  // The quick add may have been closed while it worked: the new pin has to show up.
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['places', 'map'] });
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['me', 'places'] });
 });
 
 it('registers the push token once the session is authed', async () => {
