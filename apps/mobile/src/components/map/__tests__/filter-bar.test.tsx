@@ -9,6 +9,8 @@ import { FilterBar } from '@/components/map/filter-bar';
 import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 
+import { mockRouter } from '../../../../jest.setup';
+
 let mock: AxiosMockAdapter;
 let qc: QueryClient;
 
@@ -95,4 +97,34 @@ it('clear resets the facet filters but preserves an active list scope', async ()
   await waitFor(() => expect(useMapStore.getState().filters.price_range).toBeNull());
   // The saved-list scope (shown as the map banner) survives a facet clear.
   expect(useMapStore.getState().filters.list).toEqual({ id: 'l1', name: 'Lisbon' });
+});
+
+describe('with my cards', () => {
+  beforeEach(() => {
+    mock.onGet('/places/payment-cards').reply(200, { data: [{ card: 'Santander', count: 5 }] });
+  });
+  afterEach(() => useSettingsStore.setState({ myCards: [] }));
+
+  it('is one tap in the sheet and one chip to take off', async () => {
+    useSettingsStore.setState({ myCards: ['Visa', 'Santander'] });
+    render(<FilterBar />, { wrapper: Providers });
+    fireEvent.press(screen.getByLabelText('Filters'));
+
+    fireEvent.press(await screen.findByText('With my cards'));
+    expect(useMapStore.getState().withMyCards).toBe(true);
+
+    fireEvent.press(await screen.findByLabelText('Remove With my cards filter'));
+    expect(useMapStore.getState().withMyCards).toBe(false);
+  });
+
+  it('sends someone who has chosen none to choose them, and filters nothing', async () => {
+    useSettingsStore.setState({ myCards: [] });
+    useMapStore.getState().setWithMyCards(true);
+    render(<FilterBar />, { wrapper: Providers });
+    expect(screen.queryByLabelText('Remove With my cards filter')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Filters'));
+
+    fireEvent.press(await screen.findByText('Choose my cards'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/cards');
+  });
 });

@@ -8,12 +8,15 @@ import type { MapPin } from '@/api/places';
 // with scoped selectors (e.g. `useMapStore((s) => s.filters)`).
 type MapState = {
   filters: MapFilters;
+  /** Only places with a discount for the cards in "Mis tarjetas"; read through `useMapFilters`. */
+  withMyCards: boolean;
   /** The pin backing the open bottom sheet, or null when dismissed. */
   selected: MapPin | null;
   setFilters: (filters: MapFilters) => void;
   toggleCuisine: (cuisine: string) => void;
   togglePrice: (price: number) => void;
   toggleCard: (card: string) => void;
+  setWithMyCards: (on: boolean) => void;
   toggleTag: (tag: string) => void;
   /** Restrict the map to a list (or null to clear); keeps other filters. */
   setList: (list: { id: string; name: string } | null) => void;
@@ -27,6 +30,7 @@ const EMPTY: MapFilters = { cuisine: null, price_range: null, card: null, tags: 
 
 export const useMapStore = create<MapState>((set) => ({
   filters: EMPTY,
+  withMyCards: false,
   selected: null,
   setFilters: (filters) => set({ filters, selected: null }),
   // Changing a filter refetches; clear the selection so the open sheet can't
@@ -44,8 +48,12 @@ export const useMapStore = create<MapState>((set) => ({
   toggleCard: (card) =>
     set((s) => ({
       filters: { ...s.filters, card: s.filters.card === card ? null : card },
+      withMyCards: false,
       selected: null,
     })),
+  // One card or all of mine, never both: together they would ask for a place with each.
+  setWithMyCards: (withMyCards) =>
+    set((s) => ({ withMyCards, filters: { ...s.filters, card: null }, selected: null })),
   toggleTag: (tag) =>
     set((s) => {
       const tags = s.filters.tags ?? [];
@@ -57,8 +65,8 @@ export const useMapStore = create<MapState>((set) => ({
   // A list scope overrides the personal scope while it's active (its places are
   // already mine); clearing the list restores the personal default (map.tsx).
   setList: (list) => set((s) => ({ filters: { ...s.filters, list, filter: list ? null : s.filters.filter }, selected: null })),
-  clearFilters: () => set({ filters: EMPTY, selected: null }),
+  clearFilters: () => set({ filters: EMPTY, withMyCards: false, selected: null }),
   clearFacets: () =>
-    set((s) => ({ filters: { ...EMPTY, list: s.filters.list, filter: s.filters.filter }, selected: null })),
+    set((s) => ({ filters: { ...EMPTY, list: s.filters.list, filter: s.filters.filter }, withMyCards: false, selected: null })),
   select: (selected) => set({ selected }),
 }));

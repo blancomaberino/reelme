@@ -426,7 +426,9 @@ function PlaceBody({
       {/* Reviews: your composer, then in-app + Google (with reviewer photos) */}
       <View style={styles.block}>
         <Text style={styles.sectionTitle}>{t('place.reviews')}</Text>
-        <ReviewComposer placeId={place.id} slug={place.slug} own={ownReview} />
+        {/* Keyed: it fills in from the review it mounts with, and somebody who has just
+            signed in gets theirs a moment later. */}
+        <ReviewComposer key={ownReview?.id ?? 'new'} placeId={place.id} slug={place.slug} own={ownReview} />
         {otherReviews.map((r) => (
           <ReviewRow
             key={`a-${r.id}`}

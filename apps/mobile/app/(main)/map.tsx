@@ -29,6 +29,7 @@ import {
 } from '@/lib/initial-region';
 import { useT } from '@/i18n';
 import { useRefreshViewerPosition, useViewerPosition } from '@/lib/use-viewer-position';
+import { useMapFilters } from '@/lib/use-map-filters';
 import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useViewportStore } from '@/stores/viewport';
@@ -157,7 +158,7 @@ function MapCanvas({
   // per gesture frame, and never the MapView's own region prop (uncontrolled).
   const [queryRegion, setQueryRegion] = useState<Region>(initialRegion);
 
-  const filters = useMapStore((s) => s.filters);
+  const filters = useMapFilters();
   const selected = useMapStore((s) => s.selected);
   const select = useMapStore((s) => s.select);
   const clearFacets = useMapStore((s) => s.clearFacets);
@@ -606,7 +607,7 @@ function MapCanvas({
           />
         ) : viewportEmpty && !activeList && authed ? (
           <EmptyMapHint onAdd={openQuickAdd} />
-        ) : viewportEmpty && !activeList ? (
+        ) : viewportEmpty ? (
           <EmptyMapChip
             text={t('map.empty.guest')}
             action={t('map.empty.guestCta')}

@@ -97,6 +97,7 @@ class PlaceController extends Controller
         if (($card = (string) ($request->validated('card') ?? '')) !== '') {
             $query->withPaymentCard($card);
         }
+        $query->withAnyPaymentCard(array_values($request->validated('cards') ?? []));
 
         // Filter to places serving a matching dish (T-157).
         if (($dish = (string) ($request->validated('dish') ?? '')) !== '') {

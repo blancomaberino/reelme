@@ -56,6 +56,8 @@ return [
         | stored is refused as a broken read rather than believed.
         */
         'catalog' => [
+            // Off also hides what was imported. After turning it back on, run
+            // `reelmap:discounts:sync`: until then places show the old list.
             'enabled' => (bool) env('PLACES_DISCOUNT_CATALOG_ENABLED', true),
             'url' => (string) env('PLACES_DISCOUNT_CATALOG_URL', 'https://www.divicuenta.com/api/descuentos'),
             'timeout_seconds' => (int) env('PLACES_DISCOUNT_CATALOG_TIMEOUT', 30),

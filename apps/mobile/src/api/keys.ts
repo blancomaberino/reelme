@@ -18,6 +18,8 @@ export type MapFilters = {
   price_range?: number | null;
   /** Card/bank/wallet with a payment discount (T-079), or null for all. */
   card?: string | null;
+  /** Any of these cards: the person's own, while "with my cards" is on. */
+  cards?: string[];
   tags?: string[];
   /** Restrict the map to a single owned place list (T-062). */
   list?: { id: string; name: string } | null;
@@ -130,8 +132,8 @@ export const queryKeys = {
    * empty-string sentinel kept coming back after the parameter itself stopped
    * using one.
    */
-  tonight: (near: string | null, radiusM: number, dish: string, openNow: boolean) =>
-    ['places', 'tonight', near, radiusM, dish, openNow] as const,
+  tonight: (near: string | null, radiusM: number, dish: string, openNow: boolean, cards: string[]) =>
+    ['places', 'tonight', near, radiusM, dish, openNow, cards] as const,
   share: (id: string) => ['shares', id] as const,
   /** The viewer's recent-shares list (ingest history), keyed by page size. */
   sharesList: (limit: number) => ['shares', 'list', limit] as const,

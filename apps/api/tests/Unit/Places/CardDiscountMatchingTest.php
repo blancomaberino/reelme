@@ -47,9 +47,9 @@ function discountAt(int $id, string $merchant, ?float $metresNorth, array $attri
  * @param  list<CardDiscount>  $catalog
  * @return list<int>
  */
-function matchesFor(string $name, array $catalog, string $country = 'UY', ?string $region = 'Montevideo'): array
+function matchesFor(string $name, array $catalog, string $country = 'UY', ?string $region = 'Montevideo', ?string $city = null): array
 {
-    $place = new Place(['name' => $name, 'country_code' => $country, 'region' => $region]);
+    $place = new Place(['name' => $name, 'country_code' => $country, 'region' => $region, 'city' => $city]);
 
     return app(CardDiscountMatcher::class)->match($place, ['lat' => -34.9, 'lng' => -56.15], $catalog);
 }
@@ -167,3 +167,11 @@ it('says "up to" only when the bank gives several rates', function (array $item,
     [['rules' => [['value' => 250]]], null, false],
     [['benefit' => 'cuotas', 'rules' => [['value' => 3]]], null, false],
 ]);
+
+it('knows the town of a shop without a point from the city of the place', function () {
+    $list = [discountAt(1, 'Rex La Barra', null, ['departments' => ['Maldonado']])];
+
+    expect(matchesFor('Rex', $list, region: 'Maldonado', city: 'La Barra'))->toBe([1])
+        ->and(matchesFor('Rex', $list, region: 'Maldonado', city: 'Punta del Este'))->toBe([])
+        ->and(matchesFor('Rex', $list, region: 'Maldonado'))->toBe([]);
+});

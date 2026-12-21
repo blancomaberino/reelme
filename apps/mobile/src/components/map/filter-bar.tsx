@@ -3,8 +3,10 @@ import { useMemo, useState } from 'react';
 import { useMapTagCatalog } from '@/api/hooks/useTags';
 import { type AppliedChip, FilterTriggerBar } from '@/components/filters/filter-trigger-bar';
 import { MapFilterSheet, mapFilterCount } from '@/components/map/map-filter-sheet';
+import { useT } from '@/i18n';
 import { tagLabelForSlug } from '@/lib/tags';
 import { useFormat } from '@/lib/use-format';
+import { useMapFilters } from '@/lib/use-map-filters';
 import { useMapStore } from '@/stores/map';
 
 /**
@@ -17,10 +19,12 @@ import { useMapStore } from '@/stores/map';
  */
 export function FilterBar() {
   const fmt = useFormat();
+  const t = useT();
   const [open, setOpen] = useState(false);
-  const filters = useMapStore((s) => s.filters);
+  const filters = useMapFilters();
   const togglePrice = useMapStore((s) => s.togglePrice);
   const toggleCard = useMapStore((s) => s.toggleCard);
+  const setWithMyCards = useMapStore((s) => s.setWithMyCards);
   const toggleTag = useMapStore((s) => s.toggleTag);
   // Same catalog the sheet selects from, so a chip's label always resolves
   // (not just for tags in the global top-N).
@@ -37,11 +41,14 @@ export function FilterBar() {
       const card = filters.card;
       out.push({ key: 'card', label: `💳 ${card}`, onRemove: () => toggleCard(card) });
     }
+    if (filters.cards) {
+      out.push({ key: 'my-cards', label: t('filters.myCards'), onRemove: () => setWithMyCards(false) });
+    }
     for (const slug of filters.tags ?? []) {
       out.push({ key: `tag-${slug}`, label: tagLabelForSlug(catalog, slug, fmt.tag), onRemove: () => toggleTag(slug) });
     }
     return out;
-  }, [filters.price_range, filters.card, filters.tags, catalog, fmt, togglePrice, toggleCard, toggleTag]);
+  }, [filters.price_range, filters.card, filters.cards, filters.tags, catalog, fmt, t, togglePrice, toggleCard, setWithMyCards, toggleTag]);
 
   return (
     <>

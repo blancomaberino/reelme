@@ -47,6 +47,7 @@ afterEach(() => {
 
 it('exchanges a TOTP code for a session and lands on the map', async () => {
   mock.onPost('/auth/two-factor-challenge').reply(200, { data: { token: 'tok-2fa', user: ME } });
+  qc.setQueryData(['places', 'detail', 'trouville'], 'as a guest sees it');
 
   render(<TwoFactorChallengeScreen />, { wrapper });
   fireEvent.changeText(screen.getByTestId('code-input'), '123456');
@@ -59,6 +60,7 @@ it('exchanges a TOTP code for a session and lands on the map', async () => {
   expect(await getToken()).toBe('tok-2fa');
   expect(useSessionStore.getState().user).toEqual(ME);
   expect(qc.getQueryData(['me'])).toEqual(ME);
+  expect(qc.getQueryState(['places', 'detail', 'trouville'])?.isInvalidated).toBe(true);
 });
 
 it('sends the challenge token and the device name with the code', async () => {

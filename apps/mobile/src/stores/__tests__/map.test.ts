@@ -54,3 +54,20 @@ it('clearFilters resets everything', () => {
     filter: null,
   });
 });
+
+it('filters by one card or by all of mine, never both, and drops either with the facets', () => {
+  const { toggleCard, setWithMyCards, clearFacets, clearFilters } = useMapStore.getState();
+  toggleCard('Santander');
+  setWithMyCards(true);
+  expect(useMapStore.getState()).toMatchObject({ withMyCards: true, filters: { card: null } });
+
+  toggleCard('Visa');
+  expect(useMapStore.getState()).toMatchObject({ withMyCards: false, filters: { card: 'Visa' } });
+
+  setWithMyCards(true);
+  clearFacets();
+  expect(useMapStore.getState().withMyCards).toBe(false);
+  setWithMyCards(true);
+  clearFilters();
+  expect(useMapStore.getState().withMyCards).toBe(false);
+});

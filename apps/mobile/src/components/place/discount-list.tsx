@@ -71,8 +71,8 @@ function DiscountRow({ discount: d, isMine }: { discount: Discount; isMine: bool
       accessibilityRole={long ? 'button' : undefined}
       accessibilityState={long ? { expanded: open } : undefined}
       accessibilityLabel={`${d.card}${rate}. ${d.terms}`}
-      disabled={!long}
-      onPress={() => setOpen((was) => !was)}
+      // Not `disabled`: a screen reader would call a short discount unavailable.
+      onPress={long ? () => setOpen((was) => !was) : undefined}
       style={[styles.row, isMine && styles.rowMine]}
       testID={isMine ? 'discount-mine' : 'discount-other'}
     >

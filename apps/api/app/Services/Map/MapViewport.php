@@ -104,6 +104,7 @@ class MapViewport
         if (($card = (string) ($request->validated('card') ?? '')) !== '') {
             $query->withPaymentCard($card);
         }
+        $query->withAnyPaymentCard(array_values($request->validated('cards') ?? []));
 
         if (($dish = (string) ($request->validated('dish') ?? '')) !== '') {
             $query->servingDish($dish);

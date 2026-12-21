@@ -210,6 +210,7 @@ it('believes the list over a video for a card the list covers, and counts the ca
             // However the video spelled the bank.
             ['issuer' => 'Banco Santander', 'terms' => '35% off', 'percent' => 35],
             ['issuer' => '@santander.uy', 'terms' => '30% off', 'percent' => 30],
+            ['issuer' => '@santander_uy', 'terms' => '30% off', 'percent' => 30],
             ['issuer' => 'Prex', 'terms' => '2x1', 'percent' => null],
         ]],
     ]);
@@ -368,6 +369,22 @@ it('waits for whoever is replacing the list before it locks a place', function (
         expect(fn () => app(CardDiscountRepository::class)->reassign($place->id, fn () => []))
             ->toThrow(QueryException::class, 'lock timeout')
             ->and(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $sql) => str_contains($sql, 'for update')))->toBe([])
+            ->and(fn () => app(CardDiscountRepository::class)->replaceCatalog([], fn () => []))
+            ->toThrow(QueryException::class, 'lock timeout');
+    } finally {
+        DB::purge('other');
+    }
+});
+
+it('replaces the list only when nobody is matching against it', function () {
+    config(['places.card_discounts.catalog.enabled' => false]);
+    config(['database.connections.other' => config('database.connections.'.config('database.default'))]);
+    // Another connection is matching a place, which many can do at once.
+    $held = DB::connection('other')->selectOne('SELECT pg_try_advisory_lock_shared(?) AS held', [EloquentCardDiscountRepository::CATALOG_LOCK]);
+    DB::statement("SET LOCAL lock_timeout = '200ms'");
+
+    try {
+        expect($held->held)->toBeTrue()
             ->and(fn () => app(CardDiscountRepository::class)->replaceCatalog([], fn () => []))
             ->toThrow(QueryException::class, 'lock timeout');
     } finally {

@@ -7,6 +7,9 @@ import TonightScreen from '../(main)/tonight';
 import { api } from '@/api/client';
 import type { PlaceSummary } from '@/api/places';
 import { locateUser } from '@/lib/initial-region';
+import { useSettingsStore } from '@/stores/settings';
+
+import { mockRouter } from '../../jest.setup';
 
 jest.mock('@/lib/initial-region', () => ({
   ...jest.requireActual('@/lib/initial-region'),
@@ -352,4 +355,31 @@ it('ages each page on its own: a second page does not make the first one fresh',
   await screen.findByText('Tona');
 
   expect(screen.getAllByText('450 m')).toHaveLength(1);
+});
+
+describe('with my cards', () => {
+  afterEach(() => useSettingsStore.setState({ myCards: [] }));
+
+  it('RE-ASKS for places with any of them, and an empty answer offers to take it off', async () => {
+    useSettingsStore.setState({ myCards: ['Santander', 'Itaú'] });
+    await renderTonight();
+    expect(requests().at(-1)).not.toHaveProperty('cards[]');
+    mock.onGet('/places').reply(200, { data: [], meta: { pagination: { next_cursor: null, prev_cursor: null, limit: 20 } } });
+
+    fireEvent.press(screen.getByText('With my cards'));
+    await waitFor(() => expect(mock.history.get.at(-1)?.params['cards[]']).toEqual(['Santander', 'Itaú']));
+
+    fireEvent.press(await screen.findByText('Include places with no discount for my cards'));
+    await waitFor(() => expect(requests().at(-1)).not.toHaveProperty('cards[]'));
+  });
+
+  it('sends someone who has chosen none to choose them', async () => {
+    await renderTonight();
+    const before = requests().length;
+
+    fireEvent.press(screen.getByText('Choose my cards'));
+
+    expect(mockRouter.push).toHaveBeenCalledWith('/cards');
+    expect(requests()).toHaveLength(before);
+  });
 });

@@ -65,7 +65,7 @@ class CardDiscountMatcher
             $knowsEveryShop = $discount->points !== [] && ! $discount->points_incomplete;
             if ($isSame && ! $knowsEveryShop && $department !== null
                 && in_array($department, $discount->departments, true)
-                && $name->isInAreasOf($merchant)) {
+                && $name->isInAreasOf($merchant, $place->city)) {
                 $same[] = $discount->id;
             }
         }

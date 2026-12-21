@@ -7,6 +7,7 @@ import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
+import { useViewportStore } from '@/stores/viewport';
 
 import { resetClientCache } from './query-client';
 import { clearToken, getToken } from './token';
@@ -53,8 +54,10 @@ api.interceptors.response.use(
   async (error: AxiosError<ApiErrorEnvelope>) => {
     // Scrub the bearer token from the error so it can never travel to a logger
     // or crash reporter attached later (the error object outlives this handler).
+    let sentToken = false;
     if (error.config?.headers) {
       const headers = AxiosHeaders.from(error.config.headers);
+      sentToken = headers.has('Authorization');
       headers.delete('Authorization');
       error.config.headers = headers;
     }
@@ -65,9 +68,11 @@ api.interceptors.response.use(
 
     const unauthorized = status === 401 && !isAuthPath;
 
-    // A stored token with no session is a cold start that could not ask who it
-    // belongs to; if the API now refuses it, that session did end.
-    if (unauthorized && useSessionStore.getState().status === 'guest' && !(await getToken())) {
+    // Asked by what the request carried, not by who is signed in now: a cold start
+    // may hold a token it could not check yet, and a guest's request may come back
+    // after they signed in. A session that lost its token is over too.
+    const sessionEnded = sentToken || (useSessionStore.getState().status !== 'guest' && !(await getToken()));
+    if (unauthorized && !sessionEnded) {
       // No session ended, so there is nothing to tear down. Doing something that
       // needs an account asks for one; reading something that does must not throw
       // a guest out of the screen they were looking at.
@@ -81,6 +86,10 @@ api.interceptors.response.use(
       useSessionStore.getState().clear();
       // A list of that account must not stay as the guest map's scope.
       useMapStore.getState().clearFilters();
+      // Nor their banks and last map position, as when they sign out. Each on its
+      // own: storage that fails must not keep the cache below from being wiped.
+      await useSettingsStore.getState().clearMyCards().catch(() => undefined);
+      await useViewportStore.getState().clear().catch(() => undefined);
       // The cache holds this account's private collection (T-103) — a revoked
       // session must not leave it in memory for the next user to see, nor on
       // disk for the next launch to rehydrate.

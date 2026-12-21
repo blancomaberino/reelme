@@ -4,17 +4,19 @@ import { usePaymentCards } from '@/api/hooks/usePaymentCards';
 import { useMapTagCatalog } from '@/api/hooks/useTags';
 import type { MapFilters } from '@/api/keys';
 import { FilterGroup, FilterSheet } from '@/components/filters/filter-sheet';
+import { MyCardsPill } from '@/components/filters/my-cards-pill';
 import { OptionPill } from '@/components/filters/option-pill';
 import { TagAutocomplete } from '@/components/filters/tag-autocomplete';
 import { useT } from '@/i18n';
 import { splitByMyCards } from '@/lib/my-cards';
 import { useFormat } from '@/lib/use-format';
+import { useMapFilters } from '@/lib/use-map-filters';
 import { useMapStore } from '@/stores/map';
 import { useSettingsStore } from '@/stores/settings';
 
 /** Active map filters that surface as chips/badge (price + card + tags). */
 export function mapFilterCount(f: MapFilters): number {
-  return (f.price_range ? 1 : 0) + (f.card ? 1 : 0) + (f.tags?.length ?? 0);
+  return (f.price_range ? 1 : 0) + (f.card ? 1 : 0) + (f.cards?.length ? 1 : 0) + (f.tags?.length ?? 0);
 }
 
 /**
@@ -26,10 +28,12 @@ export function mapFilterCount(f: MapFilters): number {
 export function MapFilterSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const fmt = useFormat();
   const t = useT();
-  const filters = useMapStore((s) => s.filters);
+  const filters = useMapFilters();
   const togglePrice = useMapStore((s) => s.togglePrice);
   const toggleCard = useMapStore((s) => s.toggleCard);
+  const setWithMyCards = useMapStore((s) => s.setWithMyCards);
   const toggleTag = useMapStore((s) => s.toggleTag);
+  const clearFacets = useMapStore((s) => s.clearFacets);
   const { data: cards } = usePaymentCards();
   const myCards = useSettingsStore((s) => s.myCards);
   const orderedCards = useMemo(() => {
@@ -39,12 +43,6 @@ export function MapFilterSheet({ visible, onClose }: { visible: boolean; onClose
   const tagCatalog = useMapTagCatalog();
 
   const activeTags = useMemo(() => filters.tags ?? [], [filters.tags]);
-
-  const clearFacets = () => {
-    const s = useMapStore.getState();
-    // Preserve list/filter scope; only drop the facet filters.
-    s.setFilters({ ...s.filters, price_range: null, card: null, tags: [] });
-  };
 
   return (
     <FilterSheet visible={visible} onClose={onClose} activeCount={mapFilterCount(filters)} onClear={clearFacets}>
@@ -61,6 +59,7 @@ export function MapFilterSheet({ visible, onClose }: { visible: boolean; onClose
 
       {orderedCards.length > 0 ? (
         <FilterGroup label={t('filters.cards')}>
+          <MyCardsPill selected={!!filters.cards} onChange={setWithMyCards} onLeave={onClose} />
           {orderedCards.map((card) => (
             <OptionPill
               key={`card-${card.card}`}

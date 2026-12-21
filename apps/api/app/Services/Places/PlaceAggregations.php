@@ -143,7 +143,9 @@ class PlaceAggregations
     /** The bank behind a label: a video may say "Itau", "Banco Itaú" or "@itau.uy" for "Itaú". */
     private static function cardKey(string $card): string
     {
-        return (string) preg_replace('/\b(banco|uruguay|uy)\b|[^a-z0-9]/', '', Str::of($card)->ascii()->lower()->toString());
+        $words = Str::of($card)->ascii()->lower()->split('/[^a-z0-9]+/', flags: PREG_SPLIT_NO_EMPTY);
+
+        return $words->diff(['banco', 'uruguay', 'uy'])->implode('');
     }
 
     /**

@@ -5,7 +5,10 @@ import type { ReactNode } from 'react';
 
 import MyCardsScreen from '../cards';
 import { api } from '@/api/client';
+import { useMapStore } from '@/stores/map';
 import { useSettingsStore } from '@/stores/settings';
+
+import { mockRouter } from '../../jest.setup';
 
 let qc: QueryClient;
 let mock: AxiosMockAdapter;
@@ -74,4 +77,18 @@ it('says there is no connection instead of loading for ever, and asks by itself 
 
   act(() => onlineManager.setOnline(true));
   expect(await screen.findByLabelText('OCA, 1 place')).toBeOnTheScreen();
+});
+
+it('shows on the map the places with a discount for the chosen cards, once there are any', async () => {
+  mock.onGet('/places/payment-cards').reply(200, { data: [{ card: 'Santander', count: 5 }] });
+  render(<MyCardsScreen />, { wrapper: Providers });
+  const santander = await screen.findByLabelText('Santander, 5 places');
+  expect(screen.queryByTestId('cards-show-on-map')).toBeNull();
+
+  fireEvent.press(santander);
+  fireEvent.press(screen.getByTestId('cards-show-on-map'));
+
+  expect(useMapStore.getState().withMyCards).toBe(true);
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/map');
+  useMapStore.getState().clearFilters();
 });

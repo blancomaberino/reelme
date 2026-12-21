@@ -10,6 +10,7 @@ import { useTagCatalog } from '@/api/hooks/useTags';
 import { DEFAULT_ZONE_M, MIN_DISH_QUERY, useTonight, type ZoneM, ZONES_M } from '@/api/hooks/useTonight';
 import type { PlaceSummary } from '@/api/places';
 import { Button } from '@/components/button';
+import { MyCardsPill } from '@/components/filters/my-cards-pill';
 import { OptionPill } from '@/components/filters/option-pill';
 import { Chip } from '@/components/place/chip';
 import { NearbyPlaceCard } from '@/components/place/nearby-place-card';
@@ -22,6 +23,7 @@ import {
   type RefusalPresentation,
   type RefusalReason,
 } from '@/lib/location';
+import { useSettingsStore } from '@/stores/settings';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
 
@@ -77,12 +79,15 @@ export default function TonightScreen() {
   const [zone, setZone] = useState<ZoneM>(DEFAULT_ZONE_M);
   const [openNow, setOpenNow] = useState(true);
   const [dish, setDish] = useState('');
+  const [withMyCards, setWithMyCards] = useState(false);
+  const myCards = useSettingsStore((s) => s.myCards);
+  const byCard = withMyCards && myCards.length > 0;
   // Debounced so typing "milanesa" is one request at the end, not eight.
   const debouncedDish = useDebounced(dish, 300);
 
   const { fix, at, blocked } = useDeviceLocation();
 
-  const list = useTonight({ at, radiusM: zone, dish: debouncedDish, openNow });
+  const list = useTonight({ at, radiusM: zone, dish: debouncedDish, openNow, cards: byCard ? myCards : [] });
   // Each row keeps the age of the PAGE it came from: the query's own timestamp
   // moves every time another page loads, which would call the first page fresh.
   const places = useMemo<Row[]>(
@@ -134,6 +139,7 @@ export default function TonightScreen() {
       ? [{ label: t('tonight.relax.zone', { km: widerZone / 1000 }), onPress: () => setZone(widerZone) }]
       : []),
     ...(openNow ? [{ label: t('tonight.relax.closed'), onPress: () => setOpenNow(false) }] : []),
+    ...(byCard ? [{ label: t('tonight.relax.cards'), onPress: () => setWithMyCards(false) }] : []),
     // Shorter than this it was never sent, so taking it off changes nothing.
     ...(dish.trim().length >= MIN_DISH_QUERY ? [{ label: t('tonight.relax.dish', { dish: dish.trim() }), onPress: () => setDish('') }] : []),
   ];
@@ -157,6 +163,7 @@ export default function TonightScreen() {
           {ZONES_M.map((m) => (
             <OptionPill key={m} label={t('tonight.zone', { km: m / 1000 })} selected={zone === m} onPress={() => setZone(m)} />
           ))}
+          <MyCardsPill selected={byCard} onChange={setWithMyCards} />
         </View>
 
         <View style={styles.inputWrap}>

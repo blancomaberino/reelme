@@ -38,6 +38,7 @@ async function fetchMapPlaces(region: Region, filters: MapFilters, near: string 
   if (filters.cuisine) params.cuisine = filters.cuisine;
   if (filters.price_range) params.price_range = filters.price_range;
   if (filters.card) params.card = filters.card;
+  if (filters.cards && filters.cards.length > 0) params['cards[]'] = filters.cards;
   if (filters.tags && filters.tags.length > 0) params['tags[]'] = filters.tags;
   if (filters.list) params.list = Number(filters.list.id);
   if (filters.filter) params.filter = filters.filter;

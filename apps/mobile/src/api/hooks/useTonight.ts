@@ -25,13 +25,15 @@ export type TonightQuery = {
   radiusM: ZoneM;
   dish: string;
   openNow: boolean;
+  /** Only places with a discount for one of these; empty for all. */
+  cards: string[];
 };
 
 /** A page of results plus when it was fetched, so its open/closed cues can age out. */
 type TonightPage = Paginated<PlaceSummary> & { fetchedAt: number };
 
 async function fetchPage(q: TonightQuery, cursor: string | null): Promise<TonightPage> {
-  const params: Record<string, string | number> = {
+  const params: Record<string, string | number | string[]> = {
     radius_m: q.radiusM,
     // Distance, not recency: the screen's question is "here, now", and a place
     // that was shared this morning is not a better answer than one 200m away.
@@ -57,6 +59,7 @@ async function fetchPage(q: TonightQuery, cursor: string | null): Promise<Tonigh
   // to the API, but sending the flag either way would put it in the query key of
   // requests that do not filter, which makes the cache harder to read.
   if (q.openNow) params.open_now = 1;
+  if (q.cards.length > 0) params['cards[]'] = q.cards;
 
   const { data } = await api.get<Paginated<PlaceSummary>>('/places', { params });
   return { ...data, fetchedAt: Date.now() };
@@ -84,7 +87,7 @@ export function useTonight(q: TonightQuery) {
   const near = nearParam(q.at);
 
   return useInfiniteQuery({
-    queryKey: queryKeys.tonight(near, q.radiusM, dish, q.openNow),
+    queryKey: queryKeys.tonight(near, q.radiusM, dish, q.openNow, q.cards),
     queryFn: ({ pageParam }) => fetchPage(effective, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.meta.pagination.next_cursor,

@@ -10,6 +10,7 @@ import { LA_DIECISIETE, SCHEMA_ORG, SPANISH } from '@/test/opening-hours-fixture
 import { api } from '@/api/client';
 import { useSettingsStore } from '@/stores/settings';
 import type { PlaceDetail } from '@/api/places';
+import { makeMe } from '@/test/me-fixture';
 import { useSessionStore } from '@/stores/session';
 import { schemes } from '@/theme/colors';
 
@@ -630,7 +631,8 @@ it('cuts long terms until they are tapped, and always reads them whole aloud', a
   fireEvent.press(row);
   expect(screen.getByText(terms).props.numberOfLines).toBeUndefined();
   expect(screen.getByText('Show less')).toBeOnTheScreen();
-  expect(screen.getByLabelText('OCA. 2x1')).toBeOnTheScreen();
+  // Nothing to open is not the same as unavailable.
+  expect(screen.getByLabelText('OCA. 2x1')).toBeEnabled();
 });
 
 it('offers someone with no cards chosen the way to choose them', async () => {
@@ -1000,4 +1002,26 @@ it('keeps the place on screen when asking for it again fails', async () => {
   const asked = mock.history.get.filter((r) => r.url === `/places/${PLACE.slug}`);
   expect(asked.length).toBeGreaterThan(1);
   expect(screen.getByText(PLACE.name)).toBeOnTheScreen();
+});
+
+it('fills the review box when somebody signs in over a place they had already reviewed', async () => {
+  useSessionStore.setState({ user: makeMe(), status: 'authed' });
+  const review = {
+    id: '9',
+    rating: 4,
+    body: 'Volvería por la pasta.',
+    author: { id: '1', username: 'ana', name: 'Ana', avatar_path: null },
+    is_own: false,
+    created_at: '2026-07-01T00:00:00Z',
+    updated_at: '2026-07-01T00:00:00Z',
+  };
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: { ...PLACE, reviews: [review] } });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  expect(await screen.findByText('Volvería por la pasta.')).toBeOnTheScreen();
+  expect(screen.queryByDisplayValue('Volvería por la pasta.')).toBeNull();
+
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: { ...PLACE, reviews: [{ ...review, is_own: true }] } });
+  await act(async () => void (await qc.invalidateQueries()));
+
+  expect(await screen.findByDisplayValue('Volvería por la pasta.')).toBeOnTheScreen();
 });

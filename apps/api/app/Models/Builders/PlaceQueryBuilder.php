@@ -388,26 +388,40 @@ class PlaceQueryBuilder extends Builder
 
     public function withPaymentCard(string $card): self
     {
-        $card = mb_strtolower(trim($card));
-        if ($card === '') {
+        return $this->withAnyPaymentCard([$card]);
+    }
+
+    /**
+     * Places with a discount for at least one of these cards; none is a no-op.
+     *
+     * @param  list<string>  $cards
+     */
+    public function withAnyPaymentCard(array $cards): self
+    {
+        $cards = array_values(array_unique(array_filter(
+            array_map(fn (string $card) => mb_strtolower(trim($card)), $cards),
+            fn (string $card) => $card !== '',
+        )));
+        if ($cards === []) {
             return $this;
         }
+        $in = 'IN ('.implode(', ', array_fill(0, count($cards), '?')).')';
 
         // Both kinds of discount the place shows: what its videos mentioned, and the
         // imported list. Grouped, or the OR would escape every other filter here,
         // visibility included.
-        $this->where(function (self $either) use ($card): void {
+        $this->where(function (self $either) use ($cards, $in): void {
             // The indexed lookup first: a place it finds needs no JSON unpacked.
             $either->whereExists(CardDiscount::query()->current()
                 ->join('place_card_discount', 'place_card_discount.card_discount_id', '=', 'card_discounts.id')
                 ->whereColumn('place_card_discount.place_id', 'places.id')
-                ->whereRaw('lower(card_discounts.card) = ?', [$card])
+                ->whereRaw("lower(card_discounts.card) {$in}", $cards)
             )->orWhereExists(fn ($sub) => $sub->from('place_sources')
                 ->whereColumn('place_sources.place_id', 'places.id')
                 ->whereRaw(
                     'EXISTS (SELECT 1 FROM jsonb_array_elements('.Place::DISCOUNTS_JSONB.
-                    ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.') = ? AND '.Place::DISCOUNT_HAS_TERMS.')',
-                    [$card],
+                    ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.") {$in} AND ".Place::DISCOUNT_HAS_TERMS.')',
+                    $cards,
                 ));
         });
 

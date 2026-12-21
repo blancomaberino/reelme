@@ -140,6 +140,15 @@ it('gives a private post a way out: adding it by hand', async () => {
   expect(mockRouter.push).toHaveBeenCalledWith('/(main)/share');
 });
 
+it('sends someone out of analyses to the settings that change it', async () => {
+  const onClose = await submitInto({ status: 'review', failure: { code: 'quota_exhausted', message: 'x' } });
+
+  fireEvent.press(screen.getByText('AI model settings'));
+
+  expect(onClose).toHaveBeenCalled();
+  expect(mockRouter.push).toHaveBeenCalledWith('/settings');
+});
+
 it('names the stage and says closing is safe while the share is processing', async () => {
   mock.onPost('/shares').reply(202, { data: { id: 's4', status: 'pending' } });
   mock.onGet('/shares/s4').reply(200, { data: { id: 's4', status: 'analyzing', status_history: [], source_post: {} } });

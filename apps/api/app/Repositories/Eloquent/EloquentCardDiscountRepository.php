@@ -76,8 +76,9 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
     public function reassign(int $placeId, Closure $match): void
     {
         DB::transaction(function () use ($placeId, $match): void {
-            // Before the place is locked and the list is read, so this never makes a
-            // sync wait for the place, nor matches against the list it replaced.
+            // Before the place is locked: the other way round deadlocks with a sync,
+            // whose insert locks the place while it holds this. And before the list is
+            // read, so it is never the one being replaced.
             DB::select('SELECT pg_advisory_xact_lock_shared(?)', [self::CATALOG_LOCK]);
 
             $place = $this->placesWithPoint()->lockForUpdate()->find($placeId);

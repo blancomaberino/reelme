@@ -35,7 +35,12 @@ export function AuthScreenLayout({
         >
           <Ionicons name="chevron-back" size={26} color={c.text} />
         </Pressable>
-      ) : null}
+      ) : (
+        // Sent here because a session ended: the map does not need one.
+        <Pressable accessibilityRole="button" onPress={() => router.replace('/(main)/map')} hitSlop={12} style={styles.explore} testID="auth-explore">
+          <Text style={styles.exploreText}>{t('auth.welcome.explore')}</Text>
+        </Pressable>
+      )}
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.heading}>
@@ -54,6 +59,8 @@ const makeStyles = (c: Palette) =>
     safe: { flex: 1, backgroundColor: c.background },
     flex: { flex: 1 },
     back: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
+    explore: { alignSelf: 'flex-end', paddingHorizontal: 16, paddingVertical: 12 },
+    exploreText: { fontSize: 15, fontWeight: '600', color: c.primary },
     content: { padding: 24, gap: 16, flexGrow: 1, justifyContent: 'center' },
     heading: { gap: 6, marginBottom: 8 },
     title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.4, color: c.text },

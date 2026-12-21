@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CardDiscount;
 use App\Models\Influencer;
 use App\Models\Place;
 use App\Models\PlaceSource;
@@ -180,3 +181,33 @@ it('lists distinct discount cards, most-offered first, via the facet endpoint', 
     expect($cards[0])->toBe(['card' => 'Santander', 'count' => 2])
         ->and($cards)->toContain(['card' => 'Visa', 'count' => 1]);
 });
+
+it('filters by several cards: a place with any of them, once, and none without', function () {
+    config(['places.card_discounts.catalog.enabled' => true]);
+    placeWithDiscounts([
+        ['issuer' => 'Santander', 'terms' => '20% off', 'percent' => 20],
+        ['scheme' => 'Visa', 'terms' => '10% off', 'percent' => 10],
+    ], 51.5117, -0.1300, 'Both Bar');
+    placeWithDiscounts([['scheme' => 'Visa', 'terms' => '10% off', 'percent' => 10]], 51.5000, -0.1000, 'Visa Bar');
+    placeWithDiscounts([['issuer' => 'OCA', 'terms' => '15% off', 'percent' => 15]], 51.5050, -0.1100, 'OCA Bar');
+    $imported = Place::factory()->active()->atPoint(51.5060, -0.1150)->create(['name' => 'Listed Bar']);
+    $imported->cardDiscounts()->attach(CardDiscount::query()->create([
+        'external_id' => fake()->uuid(), 'issuer' => 'santander', 'card' => 'Santander', 'merchant' => 'Listed Bar',
+        'terms' => '25%', 'percent' => 25, 'up_to' => false, 'departments' => ['Montevideo'], 'points' => [],
+    ]));
+
+    $query = http_build_query(['cards' => [' SANTANDER ', 'visa', 'amex']]);
+    $index = $this->getJson("/api/v1/places?{$query}")->assertOk()->json('data');
+    $map = $this->getJson("/api/v1/map/places?bbox=-0.20,51.45,-0.05,51.55&zoom=16&{$query}")->assertOk();
+
+    expect(collect($index)->pluck('name')->sort()->values()->all())->toBe(['Both Bar', 'Listed Bar', 'Visa Bar'])
+        ->and(collect($map->json('data.pins'))->pluck('name')->sort()->values()->all())->toBe(['Both Bar', 'Listed Bar', 'Visa Bar'])
+        ->and($map->json('meta.total_in_bbox'))->toBe(3)
+        // Nobody offers it: nothing, rather than everything.
+        ->and($this->getJson('/api/v1/places?cards[]=amex')->assertOk()->json('data'))->toBe([]);
+});
+
+it('refuses a list of cards it cannot read', function (string $url) {
+    $this->getJson("{$url}cards=visa")->assertStatus(422)->assertJsonPath('error.details.cards.0', fn ($m) => is_string($m));
+    $this->getJson($url.http_build_query(['cards' => array_fill(0, 51, 'visa')]))->assertStatus(422);
+})->with(['/api/v1/places?', '/api/v1/map/places?bbox=-0.20,51.45,-0.05,51.55&zoom=16&']);

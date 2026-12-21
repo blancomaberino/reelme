@@ -11,6 +11,8 @@ import MapScreen from '../map';
 
 import { mockRouter } from '../../../jest.setup';
 
+const { __animateToRegion: animateToRegion } = jest.requireMock('react-native-maps') as { __animateToRegion: jest.Mock };
+
 /**
  * An empty map has three causes and looks identical in all three (T-103). The
  * app-wide ConnectionBanner owns "offline"; the map itself has to own "the
@@ -211,6 +213,17 @@ describe('why a filtered map has no pins', () => {
 
   it('tells a guest with no filters that the area is empty', () => {
     act(() => useMapStore.getState().clearFacets());
+    render(<MapScreen />);
+
+    expect(screen.queryByTestId('map-empty')).toBeNull();
+    fireEvent.press(screen.getByTestId('map-empty-guest'));
+    expect(animateToRegion.mock.lastCall[0].latitudeDelta).toBeGreaterThan(DEFAULT_REGION.latitudeDelta);
+  });
+
+  it('offers a way out of a list with nothing in this area', () => {
+    act(() => useMapStore.getState().clearFacets());
+    useSessionStore.setState({ status: 'authed' });
+    useMapStore.getState().setList({ id: '1', name: 'Viaje' });
     render(<MapScreen />);
 
     expect(screen.getByTestId('map-empty-guest')).toBeOnTheScreen();

@@ -45,7 +45,8 @@ async function authenticate(path: string, body: Record<string, unknown>): Promis
   return data.data;
 }
 
-async function onAuthenticated(qc: ReturnType<typeof useQueryClient>, { token, user }: AuthResponse) {
+/** Every way to sign in ends here, the two-factor challenge included. */
+export async function onAuthenticated(qc: ReturnType<typeof useQueryClient>, { token, user }: AuthResponse) {
   await setToken(token);
   useSessionStore.getState().setUser(user);
   // What a guest was browsing carries nothing of this account; the screens below
