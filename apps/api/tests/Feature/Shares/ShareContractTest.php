@@ -157,7 +157,19 @@ it('validates the whole failure taxonomy on failed and review shares', function 
     'ollama_unreachable' => ['ollama_unreachable', ShareStatus::Failed],
     'invalid_model_output' => ['invalid_model_output', ShareStatus::Failed],
     'cost_cap_exceeded' => ['cost_cap_exceeded', ShareStatus::Failed],
+    'quota_exhausted' => ['quota_exhausted', ShareStatus::Failed],
     'unknown code falls back to generic copy' => ['some_future_code', ShareStatus::Failed],
+]);
+
+it('blames the daily limit only when the daily limit is the reason', function (string $code, bool $blamed) {
+    $owner = User::factory()->create();
+    Sanctum::actingAs($owner);
+    $share = Share::factory()->for($owner)->create(['status' => ShareStatus::Failed, 'failure_reason' => $code]);
+
+    expect(str_contains(assertShareContract($share)['failure']['message'], 'Daily analysis limit'))->toBe($blamed);
+})->with([
+    'daily budget used up' => ['quota_exhausted', true],
+    'no model fits the per-video cap' => ['cost_cap_exceeded', false],
 ]);
 
 it('validates a status_history derived from stage metrics', function () {

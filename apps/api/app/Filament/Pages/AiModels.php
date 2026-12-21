@@ -133,11 +133,7 @@ class AiModels extends Page
         /** @var non-empty-list<string> $steps the form requires one */
         $steps = array_values($this->form->getState()['steps']);
 
-        if ($this->change()?->id !== $this->loadedChangeId) {
-            $this->fillForm();
-            Notification::make()->warning()->title('Not saved: the order changed while this page was open')
-                ->body('The list now shows the order in use. Make your change again.')->send();
-
+        if ($this->changedSinceLoaded()) {
             return;
         }
 
@@ -176,6 +172,10 @@ class AiModels extends Page
                     app(CuratedModels::class)->chain(),
                 )).'.')
                 ->action(function (): void {
+                    if ($this->changedSinceLoaded()) {
+                        return;
+                    }
+
                     app(RoutingChain::class)->restoreServerOrder($this->admin());
                     $this->fillForm();
                     Notification::make()->success()->title('Server order restored')->send();
@@ -189,6 +189,20 @@ class AiModels extends Page
         $admin = auth()->user();
 
         return $admin;
+    }
+
+    /** Whether another admin changed the order since this page read it; if so, shows theirs and says so. */
+    private function changedSinceLoaded(): bool
+    {
+        if ($this->change()?->id === $this->loadedChangeId) {
+            return false;
+        }
+
+        $this->fillForm();
+        Notification::make()->warning()->title('Not saved: the order changed while this page was open')
+            ->body('The list now shows the order in use. Make your change again.')->send();
+
+        return true;
     }
 
     private function fillForm(): void

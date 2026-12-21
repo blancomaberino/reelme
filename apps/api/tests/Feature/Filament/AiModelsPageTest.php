@@ -166,6 +166,18 @@ it('does not undo a change another admin made while the page was open', function
     expect(app(RoutingChain::class)->steps())->toBe(['claude-sonnet-5-5']);
 });
 
+it('does not restore the server order over a change made while the page was open', function () {
+    $this->actingAs($this->admin);
+    $orders = app(AiModelChainRepository::class);
+    $orders->record('anthropic', ['claude-haiku-5-5'], $this->admin);
+    $page = Livewire::test(AiModels::class);
+    $orders->record('anthropic', ['local'], User::factory()->admin()->create());
+
+    $page->callAction('useServerOrder')->assertNotified('Not saved: the order changed while this page was open');
+
+    expect(app(RoutingChain::class)->steps())->toBe(['local']);
+});
+
 it('says the server order is in use when no saved model is available any more', function () {
     $this->actingAs($this->admin);
     app(AiModelChainRepository::class)->record('anthropic', ['claude-retired'], $this->admin);

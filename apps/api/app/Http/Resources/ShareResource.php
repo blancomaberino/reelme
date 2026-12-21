@@ -219,6 +219,7 @@ class ShareResource extends JsonResource
             'media_too_large' => 'The video is too large to process.',
             'ffmpeg_error', 'transcribe_error' => "We couldn't process the video.",
             'ollama_unreachable', 'invalid_model_output', 'cost_cap_exceeded' => 'Analysis failed. Please try again.',
+            'quota_exhausted' => 'Daily analysis limit reached. Try again tomorrow.',
             'geocode_failed', 'resolve_conflict' => "We couldn't pin this place.",
             default => 'Something went wrong.',
         };
