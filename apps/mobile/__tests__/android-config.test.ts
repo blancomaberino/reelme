@@ -9,6 +9,7 @@ const pluginOptions = (name: string) =>
 
 afterEach(() => {
   delete process.env.GOOGLE_SERVICES_JSON;
+  delete process.env.GOOGLE_MAPS_ANDROID_KEY;
 });
 
 it('leaves push out of an Android build that has no Firebase file', () => {
@@ -23,4 +24,21 @@ it('hands the Firebase file to the Android build when EAS provides one', () => {
 
 it('offers Reelmap for shared text only, not for every text file', () => {
   expect(pluginOptions('expo-share-intent')?.androidIntentFilters).toEqual(['text/plain']);
+});
+
+// The Maps SDK throws when the manifest has no key at all, which closes the app on
+// its first screen. A rejected key only leaves the map blank.
+it.each([
+  ['unset', undefined],
+  ['empty', ''],
+])('still puts a Maps key in the manifest when ours is %s', (_name, value) => {
+  if (value === undefined) delete process.env.GOOGLE_MAPS_ANDROID_KEY;
+  else process.env.GOOGLE_MAPS_ANDROID_KEY = value;
+
+  expect(build().android?.config?.googleMaps?.apiKey).toBeTruthy();
+});
+
+it('uses the real Maps key when there is one', () => {
+  process.env.GOOGLE_MAPS_ANDROID_KEY = 'the-real-one';
+  expect(build().android?.config?.googleMaps?.apiKey).toBe('the-real-one');
 });

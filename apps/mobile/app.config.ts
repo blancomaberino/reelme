@@ -28,11 +28,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: IS_DEV ? 'pet.one.reelmap.dev' : 'pet.one.reelmap',
     // react-native-maps on Android is Google Maps and needs an API key (iOS uses
-    // Apple Maps, no key). Set GOOGLE_MAPS_ANDROID_KEY to render the map on
-    // Android; omitted (no-op) when unset so builds still work without it.
-    ...(process.env.GOOGLE_MAPS_ANDROID_KEY
-      ? { config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_ANDROID_KEY } } }
-      : {}),
+    // Apple Maps, no key). With NO key in the manifest the SDK throws as the map
+    // mounts, and the map is the first screen, so the app cannot be opened. A key
+    // Google rejects only leaves the map blank, so builds without the real one
+    // carry this stand-in and everything else still works.
+    config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_ANDROID_KEY || 'no-google-maps-key' } },
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/images/android-icon-foreground.png',

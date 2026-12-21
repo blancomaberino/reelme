@@ -32,6 +32,7 @@ beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   jest.clearAllMocks();
   mockRouter.push.mockClear();
+  mockRouter.pathname = '/map';
   useSessionStore.setState({ status: 'guest', user: null });
   useUiStore.setState({ pendingNotificationUrl: null });
   (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue(null);
@@ -81,6 +82,22 @@ it('stages a cold-start tap and flushes it after auth resolves', async () => {
 
   // Auth resolves → the staged deep-link is pushed and cleared.
   act(() => useSessionStore.setState({ status: 'authed' }));
+  rerender({});
+
+  await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/place/tortoni'));
+  expect(useUiStore.getState().pendingNotificationUrl).toBeNull();
+});
+
+it('holds a cold-start tap until the entry redirect is done, which would otherwise replace it', async () => {
+  (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue(response('/place/tortoni'));
+  useSessionStore.setState({ status: 'authed' });
+  mockRouter.pathname = '/';
+
+  const { rerender } = renderHook(() => usePushNotifications(), { wrapper });
+  await waitFor(() => expect(useUiStore.getState().pendingNotificationUrl).toBe('/place/tortoni'));
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  mockRouter.pathname = '/map';
   rerender({});
 
   await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/place/tortoni'));

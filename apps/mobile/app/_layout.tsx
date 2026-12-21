@@ -27,6 +27,7 @@ import { persistOptions } from '@/lib/query-persist';
 import { usePushNotifications } from '@/notifications/use-push-notifications';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
+import { useEntrySettled } from '@/lib/use-entry-settled';
 import { useUiStore } from '@/stores/ui';
 import { useViewportStore } from '@/stores/viewport';
 
@@ -105,13 +106,11 @@ export default function RootLayout() {
  */
 function ShareIntentRedirect() {
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
-  // Wait until the auth gate resolves so the entry Redirect (index.tsx) has run
-  // and the navigator is mounted — otherwise this replace fires before the tree
-  // is ready and the entry redirect clobbers it.
   const status = useSessionStore((s) => s.status);
+  const settled = useEntrySettled();
 
   useEffect(() => {
-    if (!hasShareIntent || status === 'loading') return;
+    if (!hasShareIntent || !settled) return;
     const text = shareIntent.text ?? '';
     const url = shareIntent.webUrl ?? extractUrl(text) ?? '';
     // An incoming `reelmap://` scheme URL is an in-app deep link (a push
@@ -138,7 +137,7 @@ function ShareIntentRedirect() {
     // Authed → straight to ingest; guest → sign-in, which reads the staged
     // share for its banner and resumes after login.
     router.replace(status === 'authed' ? '/(main)/share' : '/(auth)/login');
-  }, [hasShareIntent, shareIntent, resetShareIntent, status]);
+  }, [hasShareIntent, shareIntent, resetShareIntent, status, settled]);
 
   return null;
 }

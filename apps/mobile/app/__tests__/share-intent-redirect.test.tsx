@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 
 import RootLayout from '../_layout';
@@ -28,6 +28,7 @@ beforeEach(() => {
   // for the bootstrap instead of inheriting a prior test's resolved status.
   useSessionStore.setState({ user: null, status: 'loading' });
   mockIntent = { webUrl: null, text: null };
+  mockRouter.pathname = '/map'; // the entry redirect has already happened
 });
 afterEach(async () => {
   mock.restore();
@@ -72,4 +73,22 @@ it('ignores an in-app reelmap:// deep link instead of hijacking it to the compos
   expect(useUiStore.getState().pendingShare).toBeNull();
   expect(mockRouter.replace).not.toHaveBeenCalledWith('/(main)/share');
   expect(mockRouter.replace).not.toHaveBeenCalledWith('/(auth)/login');
+});
+
+it('waits for the entry redirect on a cold start, which would otherwise replace the share', async () => {
+  await clearToken();
+  mockIntent = { webUrl: 'https://instagram.com/reel/x', text: '' };
+  mockRouter.pathname = '/';
+
+  const view = render(<RootLayout />);
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
+  await act(async () => {});
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+
+  // index.tsx has now moved the app off `/`.
+  mockRouter.pathname = '/welcome';
+  view.rerender(<RootLayout />);
+
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login'));
+  expect(useUiStore.getState().pendingShare).toEqual({ url: 'https://instagram.com/reel/x', text: '' });
 });

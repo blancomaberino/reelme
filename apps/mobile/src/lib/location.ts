@@ -204,7 +204,11 @@ function firstFixWithin(
     const timer = setTimeout(() => finish(null), timeoutMs);
 
     m.watchPositionAsync(
-      { accuracy: m.Accuracy.Balanced },
+      // Android only: by default every watch may open Google's "Location Accuracy"
+      // dialog, and it came back after each "No thanks", because several callers
+      // here read a position on mount. Nobody asked, so nobody is interrupted; with
+      // location off the watch times out and the caller shows its own message.
+      { accuracy: m.Accuracy.Balanced, mayShowUserSettingsDialog: false },
       (location) => {
         // One bogus reading does not end the watch — keep listening for a good
         // fix until the timeout, rather than reporting "no location" because a

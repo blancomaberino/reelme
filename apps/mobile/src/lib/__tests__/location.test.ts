@@ -259,6 +259,20 @@ describe('getUserRegion', () => {
     jest.useRealTimers();
   });
 
+  it('never lets Android interrupt with its Location Accuracy dialog', async () => {
+    // Stands in for the native module, whose default is to open the dialog.
+    const dialog = jest.fn();
+    watchPos.mockImplementation(async (options) => {
+      if (options.mayShowUserSettingsDialog ?? true) dialog();
+      return { remove: jest.fn() };
+    });
+
+    await getUserRegion(10);
+
+    expect(watchPos).toHaveBeenCalled();
+    expect(dialog).not.toHaveBeenCalled();
+  });
+
   it('removes the watch once it has its fix', async () => {
     lastKnown.mockResolvedValueOnce(null);
     const remove = jest.fn();

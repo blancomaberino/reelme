@@ -4,6 +4,7 @@ import { type Href, router, usePathname } from 'expo-router';
 import { useEffect } from 'react';
 
 import { queryKeys } from '@/api/keys';
+import { useEntrySettled } from '@/lib/use-entry-settled';
 import { useSessionStore } from '@/stores/session';
 import { useUiStore } from '@/stores/ui';
 
@@ -33,6 +34,8 @@ export function usePushNotifications(): void {
   const qc = useQueryClient();
   const status = useSessionStore((s) => s.status);
   const pathname = usePathname();
+  const settled = useEntrySettled();
+  const pendingUrl = useUiStore((s) => s.pendingNotificationUrl);
 
   // Mirror the current route so the foreground handler can suppress a banner for
   // the screen the user is already on.
@@ -41,8 +44,8 @@ export function usePushNotifications(): void {
   }, [pathname]);
 
   // One-time setup + cold-start tap. `getLastNotificationResponseAsync` returns
-  // the tap that launched the app; stage it until the auth gate resolves (the
-  // navigator isn't ready yet), or push immediately if already authed.
+  // the tap that launched the app; stage it, and the effect at the end pushes it
+  // once there is a session and the entry redirect is out of the way.
   useEffect(() => {
     configureForegroundHandler();
     void setupAndroidChannel();
@@ -53,12 +56,7 @@ export function usePushNotifications(): void {
         const response = await Notifications.getLastNotificationResponseAsync();
         if (!active) return;
         const url = urlFromData(dataFromResponse(response));
-        if (!url) return;
-        if (useSessionStore.getState().status === 'authed') {
-          pushUrl(url);
-        } else {
-          useUiStore.getState().setPendingNotificationUrl(url);
-        }
+        if (url) useUiStore.getState().setPendingNotificationUrl(url);
       } catch {
         // best-effort: a failed cold-start read must not crash startup
       }
@@ -98,16 +96,15 @@ export function usePushNotifications(): void {
     return () => sub.remove();
   }, []);
 
-  // Register on every authed session (first authed launch and after login), and
-  // flush a cold-start deep-link staged before auth resolved.
+  // Register on every authed session (first authed launch and after login).
   useEffect(() => {
-    if (status !== 'authed') return;
-    void registerForPush();
-
-    const pending = useUiStore.getState().pendingNotificationUrl;
-    if (pending) {
-      useUiStore.getState().setPendingNotificationUrl(null);
-      pushUrl(pending);
-    }
+    if (status === 'authed') void registerForPush();
   }, [status]);
+
+  // Open the cold-start deep-link staged above.
+  useEffect(() => {
+    if (status !== 'authed' || !settled || !pendingUrl) return;
+    useUiStore.getState().setPendingNotificationUrl(null);
+    pushUrl(pendingUrl);
+  }, [status, settled, pendingUrl]);
 }
