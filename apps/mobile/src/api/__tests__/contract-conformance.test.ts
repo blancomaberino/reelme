@@ -202,6 +202,8 @@ const listFixture = {
   slug: 'lisbon-2026',
   public_slug: null,
   is_public: false,
+  is_group: false,
+  role: 'owner' as const,
   items_count: 1,
   items: [{ note: 'brunch', position: 1, place: placeFixture }],
   created_at: '2026-07-31T09:00:00Z',

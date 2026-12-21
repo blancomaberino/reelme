@@ -19,7 +19,7 @@ type MapState = {
   setWithMyCards: (on: boolean) => void;
   toggleTag: (tag: string) => void;
   /** Restrict the map to a list (or null to clear); keeps other filters. */
-  setList: (list: { id: string; name: string } | null) => void;
+  setList: (list: NonNullable<MapFilters['list']> | null) => void;
   clearFilters: () => void;
   /** Take off what narrows the map, and stay in the list it is showing. */
   clearFacets: () => void;
@@ -61,8 +61,9 @@ export const useMapStore = create<MapState>((set) => ({
         selected: null,
       };
     }),
-  // A list scope overrides the personal scope while it's active (its places are
-  // already mine); clearing the list restores the personal default (map.tsx).
+  // A list scope overrides the personal scope while it's active: a group's places
+  // need not be on my own map, so ANDing the two would hide them. Clearing the
+  // list restores the personal default (map.tsx).
   setList: (list) => set((s) => ({ filters: { ...s.filters, list, filter: list ? null : s.filters.filter }, selected: null })),
   clearFilters: () => set({ filters: EMPTY, withMyCards: false, selected: null }),
   clearFacets: () =>

@@ -7,8 +7,8 @@ import { AuthScreenLayout, useAuthFormStyles } from '@/components/auth-screen-la
 import { Button } from '@/components/button';
 import { TextField } from '@/components/text-field';
 import { useT } from '@/i18n';
+import { postAuthRoute } from '@/lib/post-auth';
 import { formErrors } from '@/lib/form-errors';
-import { useUiStore } from '@/stores/ui';
 
 /**
  * The second step of a 2FA login (T-068).
@@ -32,7 +32,6 @@ export default function TwoFactorChallengeScreen() {
 
   const challengeMutation = useTwoFactorChallenge();
   const { fieldErrors, generalError } = formErrors(challengeMutation.error);
-  const pendingShare = useUiStore((s) => s.pendingShare);
 
   const value = useRecovery ? recovery.trim() : code.trim();
   const ready = useRecovery ? value.length > 0 : value.length === 6;
@@ -44,7 +43,7 @@ export default function TwoFactorChallengeScreen() {
         ? { challenge_token: token, recovery_code: value }
         : { challenge_token: token, code: value },
       {
-        onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map'),
+        onSuccess: () => router.dismissTo(postAuthRoute()),
         // Clear only the field that was wrong, so switching modes doesn't wipe
         // a code the user is mid-way through typing.
         onError: () => (useRecovery ? setRecovery('') : setCode('')),

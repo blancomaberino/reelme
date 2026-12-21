@@ -58,7 +58,7 @@ class MePlacesController extends Controller
                 [
                     'exists (select 1 from place_list_items pli '
                     .'join place_lists pl on pl.id = pli.place_list_id '
-                    .'where pli.place_id = places.id and pl.user_id = ?) as mine_saved',
+                    .'where pli.place_id = places.id and pl.user_id = ? and not pl.is_group) as mine_saved',
                     [$uid],
                 ],
             ],
@@ -225,7 +225,7 @@ class MePlacesController extends Controller
                 });
 
             PlaceListItem::query()->where('place_id', $place->id)
-                ->whereHas('list', fn ($q) => $q->where('user_id', $user->id))->delete();
+                ->whereHas('list', fn ($q) => $q->where('user_id', $user->id)->where('is_group', false))->delete();
 
             HiddenPlace::where('user_id', $user->id)->where('place_id', $place->id)->delete();
         });

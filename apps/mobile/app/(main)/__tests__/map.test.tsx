@@ -390,6 +390,19 @@ it('removes a list-scoped pin from that list via the membership mutation', () =>
   alertSpy.mockRestore();
 });
 
+it('warns that a place taken off a group goes for everybody', () => {
+  useSessionStore.setState({ user: null, status: 'authed' });
+  useMapStore.getState().setList({ id: '7', name: 'Trip', isGroup: true });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+  render(<MapScreen />);
+  fireEvent.press(screen.getByLabelText('Place 1'));
+  fireEvent.press(screen.getByLabelText('Remove from list'));
+
+  expect(alertSpy.mock.calls[0]?.[1]).toBe('It leaves the group’s map for everyone.');
+  alertSpy.mockRestore();
+});
+
 it('offers save (not remove-from-list) on the personal map with no active list', () => {
   useSessionStore.setState({ user: null, status: 'authed' });
   render(<MapScreen />);

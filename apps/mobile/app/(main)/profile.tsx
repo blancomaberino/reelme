@@ -147,6 +147,7 @@ function AccountScreen() {
         <ProfileRow icon="share-outline" label={t('profile.myShares')} href="/shares" />
         <ProfileRow icon="person-outline" label={t('profile.edit')} href="/profile/edit" />
         <ProfileRow icon="bookmark-outline" label={t('profile.lists')} href="/lists" />
+        <ProfileRow icon="people-outline" label={t('profile.groups')} href="/groups" testID="profile-groups" />
         <MyCardsRow />
         {/* The restaurant surface (T-042) appears only once a place claim has
             been verified — `is_restaurant_owner` is set by that approval. A

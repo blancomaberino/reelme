@@ -1,0 +1,223 @@
+<?php
+
+namespace App\Services\Lists;
+
+use App\Models\PlaceList;
+use App\Models\PlaceListMember;
+use App\Models\User;
+use App\Services\Moderation\BlockUsers;
+use Closure;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Who is in a group, and the link that lets them in.
+ *
+ * The ONLY writer of `place_list_members`, `invite_token` and a group's owner.
+ * Every write holds the group's row lock and re-reads what it decides on: a join
+ * racing a block, a revoke or a removal would otherwise leave somebody in a
+ * group they had just been put out of.
+ */
+class GroupMembership
+{
+    /** Owner included. */
+    public const MAX_PEOPLE = 50;
+
+    public const INVITE_DAYS = 7;
+
+    /**
+     * The group's invite token. A live one is reused and extended, so a second
+     * share does not kill the link the first friend has yet to open. An expired
+     * one is replaced, so an old message in some chat never starts working again.
+     */
+    public function invite(PlaceList $group): string
+    {
+        return $this->locked($group->id, function (PlaceList $group): string {
+            if (! $group->hasLiveInvite()) {
+                $group->invite_token = Str::random(40);
+            }
+            $group->invite_expires_at = now()->addDays(self::INVITE_DAYS);
+            $group->save();
+
+            return (string) $group->invite_token;
+        });
+    }
+
+    public function revokeInvite(PlaceList $group): void
+    {
+        $this->locked($group->id, function (PlaceList $group): void {
+            $this->dropInvite($group);
+        });
+    }
+
+    /**
+     * The group a token opens for this user, or a 404. Unknown, expired, revoked,
+     * blocked and owner-gone all answer the same, so none can be told apart.
+     */
+    public function resolve(string $token, User $user): PlaceList
+    {
+        $group = PlaceList::query()->where('is_group', true)->where('invite_token', $token)->first();
+        abort_unless($group !== null && $this->admits($group, $user), 404);
+
+        return $group;
+    }
+
+    /** Join by token. Idempotent for someone already in. */
+    public function accept(string $token, User $user): PlaceList
+    {
+        $id = $this->resolve($token, $user)->id;
+
+        return $this->locked($id, function (PlaceList $group) use ($token, $user): PlaceList {
+            // Everything resolve() saw may have changed while waiting for the lock.
+            abort_unless($group->invite_token === $token && $this->admits($group, $user), 404);
+
+            if ($group->isAccessibleBy($user)) {
+                return $group;
+            }
+
+            abort_if(
+                $group->members()->whereHas('user')->count() + 1 >= self::MAX_PEOPLE,
+                422,
+                'This group is full.',
+            );
+
+            $group->members()->create(['user_id' => $user->id]);
+
+            return $group;
+        });
+    }
+
+    /** Leave a group. The link stays valid: nobody was put out. */
+    public function leave(PlaceList $group, User $user): void
+    {
+        $this->locked($group->id, function (PlaceList $group) use ($user): void {
+            $group->members()->where('user_id', $user->id)->delete();
+        });
+    }
+
+    /** Put someone out. False when they were not in. */
+    public function evict(PlaceList $group, int $userId): bool
+    {
+        return $this->locked($group->id, fn (PlaceList $group): bool => $this->expel($group, [$userId]));
+    }
+
+    /**
+     * Separate two people who block each other: neither stays in a group the other
+     * owns. In somebody else's group both stay, hidden from one another
+     * ({@see GroupRoster}). `$record` writes the block itself, AFTER the locks, so
+     * a join in flight either lands first and is undone here, or sees the block.
+     */
+    public function separate(User $a, User $b, Closure $record): void
+    {
+        DB::transaction(function () use ($a, $b, $record): void {
+            $groups = PlaceList::query()
+                ->where('is_group', true)
+                ->whereIn('user_id', [$a->id, $b->id])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $record();
+
+            // Almost always none: ask once instead of deleting group by group.
+            $shared = PlaceListMember::query()
+                ->whereIn('place_list_id', $groups->modelKeys())
+                ->whereIn('user_id', [$a->id, $b->id])
+                ->pluck('user_id', 'place_list_id');
+
+            foreach ($groups->only($shared->keys()->all()) as $group) {
+                $this->expel($group, [(int) $shared[$group->id]]);
+            }
+        });
+    }
+
+    /**
+     * Hand every group this user owns to its longest-standing member, before the
+     * account is erased. The places in it are other people's too. A group with
+     * nobody else in it is left for the caller to delete.
+     */
+    public function handOver(User $leaving): int
+    {
+        $ids = PlaceList::query()
+            ->where('is_group', true)
+            ->where('user_id', $leaving->id)
+            ->orderBy('id')
+            ->pluck('id');
+
+        $moved = 0;
+        foreach ($ids as $id) {
+            $moved += $this->locked($id, function (PlaceList $group): int {
+                $heir = $group->members()->whereHas('user')->orderBy('id')->first();
+                if ($heir === null) {
+                    return 0;
+                }
+
+                $group->user_id = $heir->user_id;
+                // Unique per owner, so the old one may already be taken by the
+                // heir. Blank makes the model derive a free one.
+                $group->slug = null;
+                $this->dropInvite($group);
+                $heir->delete();
+
+                // The heir now owns a group that may hold somebody they blocked,
+                // whom they could not see and so could never remove.
+                $this->expel($group, app(BlockUsers::class)->invisibleTo($heir->user_id));
+
+                return 1;
+            });
+        }
+
+        return $moved;
+    }
+
+    private function admits(PlaceList $group, User $user): bool
+    {
+        return $group->hasLiveInvite()
+            // Null while the owner's account is on its way out (soft-deleted).
+            && $group->user()->exists()
+            && ! app(BlockUsers::class)->betweenExists($user->id, (int) $group->user_id);
+    }
+
+    /**
+     * Remove members and kill the link, which they still hold and could walk
+     * straight back in with.
+     *
+     * @param  list<int>  $userIds
+     */
+    private function expel(PlaceList $group, array $userIds): bool
+    {
+        $gone = PlaceListMember::query()
+            ->where('place_list_id', $group->id)
+            ->whereIn('user_id', $userIds)
+            ->delete();
+
+        if ($gone > 0) {
+            $this->dropInvite($group);
+        }
+
+        return $gone > 0;
+    }
+
+    private function dropInvite(PlaceList $group): void
+    {
+        $group->invite_token = null;
+        $group->invite_expires_at = null;
+        $group->save();
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(PlaceList): T  $work
+     * @return T
+     */
+    private function locked(int $groupId, Closure $work): mixed
+    {
+        return DB::transaction(function () use ($groupId, $work): mixed {
+            $group = PlaceList::query()->where('is_group', true)->lockForUpdate()->find($groupId);
+            abort_if($group === null, 404);
+
+            return $work($group);
+        });
+    }
+}

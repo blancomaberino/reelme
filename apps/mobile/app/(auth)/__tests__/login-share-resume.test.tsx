@@ -25,7 +25,7 @@ beforeEach(() => {
   mockRouter.dismissTo.mockClear();
   mockRouter.params = {};
   useSessionStore.setState({ user: null, status: 'guest' });
-  useUiStore.setState({ pendingShare: null });
+  useUiStore.setState({ pendingShare: null, pendingGroupInvite: null });
 });
 afterEach(() => {
   mock.restore();
@@ -90,4 +90,21 @@ it('resumes on the ingest screen after email verification', async () => {
   fireEvent.press(screen.getByText('Confirm'));
 
   await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/share'));
+});
+
+it('resumes on the group invite a guest opened', async () => {
+  useUiStore.setState({ pendingGroupInvite: 'tok_invite' });
+  mock.onPost('/auth/login').reply(200, AUTH_OK);
+
+  render(<LoginScreen />, { wrapper: Providers });
+  fireEvent.changeText(screen.getByLabelText('Email'), 'a@example.com');
+  fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
+  fireEvent.press(screen.getByText('Log in'));
+
+  await waitFor(() =>
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith({
+      pathname: '/group/[token]',
+      params: { token: 'tok_invite' },
+    }),
+  );
 });

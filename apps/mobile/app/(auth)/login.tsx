@@ -8,6 +8,7 @@ import { AuthScreenLayout, useAuthFormStyles } from '@/components/auth-screen-la
 import { Button } from '@/components/button';
 import { TextField } from '@/components/text-field';
 import { useT } from '@/i18n';
+import { postAuthRoute } from '@/lib/post-auth';
 import { formErrors } from '@/lib/form-errors';
 import { useUiStore } from '@/stores/ui';
 
@@ -28,7 +29,7 @@ export default function LoginScreen() {
     login.mutate(
       { email: email.trim(), password },
       {
-        onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map'),
+        onSuccess: () => router.dismissTo(postAuthRoute()),
         onError: (err) => {
           setPassword('');
           // Unconfirmed account → send them to the verify flow prefilled. Reset

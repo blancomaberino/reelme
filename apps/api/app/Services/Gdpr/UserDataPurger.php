@@ -9,6 +9,7 @@ use App\Models\Payout;
 use App\Models\Share;
 use App\Models\SourcePost;
 use App\Models\User;
+use App\Services\Lists\GroupMembership;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -34,6 +35,8 @@ use Illuminate\Support\Str;
  */
 class UserDataPurger
 {
+    public function __construct(private readonly GroupMembership $groups) {}
+
     /** What a purged account is called wherever its name still has to render. */
     public const DELETED_NAME = 'Deleted user';
 
@@ -279,6 +282,13 @@ class UserDataPurger
         // people's profiles, with nothing that ever recomputes it.
         $this->decrementFollowCounters($user, $morph);
 
+        // Groups first, and in this order: hand over what other people share, then
+        // wipe this person's words from every group (the ones just handed over
+        // included), then let the `lists` delete below take what is left.
+        $handedOver = $this->groups->handOver($user);
+        DB::table('place_list_items')->where('added_by_user_id', $id)
+            ->update(['added_by_user_id' => null, 'note' => null]);
+
         return [
             // OAuth tokens for their linked platform accounts — the single most
             // sensitive thing we hold about them, and live credentials at that.
@@ -303,6 +313,8 @@ class UserDataPurger
             // anonymised rather than deleted.
             'reports' => DB::table('reports')->where('reporter_user_id', $id)->delete()
                 + DB::table('reports')->where('reportable_type', $morph)->where('reportable_id', $id)->delete(),
+            'groups_handed_over' => $handedOver,
+            'group_memberships' => DB::table('place_list_members')->where('user_id', $id)->delete(),
             'lists' => DB::table('place_lists')->where('user_id', $id)->delete(),
             'place_tags' => DB::table('user_place_tags')->where('user_id', $id)->delete(),
             'hidden_places' => DB::table('hidden_places')->where('user_id', $id)->delete(),

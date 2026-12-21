@@ -1,0 +1,57 @@
+# Groups with friends (E2E, iOS simulator and Android emulator).
+#
+# What jest cannot prove here: that the row in Profile leads somewhere on a real
+# navigator, and that creating a group lands on its own screen with its people
+# and its Invite button.
+#
+# It goes by text and testID, and leaves through the header's back button, never
+# a swipe or a hardware key, so the same file drives both platforms. The share
+# sheet belongs to the OS and differs on each, so the flow stops at the button;
+# the link inside the message is covered in group-detail.test.tsx.
+#
+# Preconditions: API stack + Metro up (`./scripts/dev.sh start`), app logged in,
+# running in Spanish (default locale).
+#
+# TEARDOWN: it deletes the group it creates.
+#
+# Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/groups.yaml
+appId: pet.one.reelmap
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Perfil.*"
+    timeout: 60000
+- tapOn: ".*Perfil, tab.*"
+- scrollUntilVisible:
+    element:
+      id: "profile-groups"
+    direction: DOWN
+- tapOn:
+    id: "profile-groups"
+
+- tapOn: "Nuevo grupo"
+- tapOn: "Nombre del grupo.*"
+- inputText: "Prueba E2E"
+- tapOn: "Crear"
+
+- extendedWaitUntil:
+    visible: "Todavía no hay lugares. Sumá el primero."
+    timeout: 20000
+- assertVisible: "Invitar"
+- takeScreenshot: build/maestro/group-created
+
+- tapOn:
+    id: "group-people"
+- assertVisible: "Personas"
+- tapOn:
+    id: "sheet-close"
+
+- tapOn: "Eliminar grupo"
+- extendedWaitUntil:
+    visible: "¿Eliminar este grupo?"
+    timeout: 10000
+- tapOn: "Eliminar"
+- extendedWaitUntil:
+    notVisible: "¿Eliminar este grupo?"
+    timeout: 10000
+- assertNotVisible: "Prueba E2E"

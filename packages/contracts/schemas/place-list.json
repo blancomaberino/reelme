@@ -5,7 +5,7 @@
   "description": "A saved collection in index form (T-062) — GET /api/v1/me/lists. Metadata + item count only; the places themselves are in place-list-detail.json.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "slug", "public_slug", "is_public", "items_count", "created_at", "updated_at"],
+  "required": ["id", "name", "slug", "public_slug", "is_public", "is_group", "role", "items_count", "created_at", "updated_at"],
   "properties": {
     "id": { "type": "string" },
     "name": { "type": "string" },
@@ -15,6 +15,19 @@
       "type": ["string", "null"]
     },
     "is_public": { "type": "boolean" },
+    "is_group": {
+      "description": "Shared by several people who all add places to it. Fixed at creation, and never public.",
+      "type": "boolean"
+    },
+    "role": {
+      "description": "What the viewer is to this list. Null for a stranger reading a public one.",
+      "enum": ["owner", "member", null]
+    },
+    "members_count": {
+      "description": "Groups only: the people in it the viewer can see, themselves and the owner included.",
+      "type": "integer",
+      "minimum": 0
+    },
     "items_count": { "type": "integer", "minimum": 0 },
     "contains": {
       "description": "Present only when the index was queried with ?contains={placeId}.",

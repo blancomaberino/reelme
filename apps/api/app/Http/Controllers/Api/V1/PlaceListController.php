@@ -12,13 +12,15 @@ use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\HiddenPlace;
 use App\Models\Place;
 use App\Models\PlaceList;
+use App\Services\Lists\GroupRoster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * Personal place collections (T-062). All routes are owner-scoped: a list that
- * isn't the caller's 404s (never 403 — no existence oracle). The public share
- * read lives in T-063.
+ * Place collections (T-062): the caller's own, and the groups they belong to. A
+ * list they cannot open 404s (never 403 — no existence oracle). Members read a
+ * group and change its places; renaming and deleting it are the owner's. The
+ * public share read lives in T-063; who is in a group, in {@see GroupController}.
  */
 class PlaceListController extends Controller
 {
@@ -29,8 +31,8 @@ class PlaceListController extends Controller
         $placeId = $request->integer('contains');
 
         $lists = PlaceList::query()
-            ->where('user_id', $request->user()->id)
-            ->withCount('items')
+            ->accessibleBy($request->user())
+            ->withIndexCounts($request->user())
             ->when($placeId > 0, fn ($q) => $q->withExists([
                 'items as contains' => fn ($sub) => $sub->where('place_id', $placeId),
             ]))
@@ -44,25 +46,25 @@ class PlaceListController extends Controller
     {
         $list = new PlaceList($request->safe()->only(['name', 'is_public']));
         $list->user_id = (int) $request->user()->id;
+        $list->is_group = $request->boolean('is_group');
         $list->save();
 
-        return ApiResponse::item(new PlaceListResource($list->loadCount('items')), [], 201);
+        return ApiResponse::item(new PlaceListResource($list->countedFor($request->user())), [], 201);
     }
 
     public function show(Request $request, PlaceList $list): JsonResponse
     {
-        $this->assertOwner($request, $list);
+        $this->assertAccess($request, $list);
 
-        return ApiResponse::item(new PlaceListDetailResource($this->loadWithPlaces($list)));
+        return ApiResponse::item($this->detail($request, $list));
     }
 
     public function update(PlaceListRequest $request, PlaceList $list): JsonResponse
     {
-        $this->assertOwner($request, $list);
-
+        // Ownership is checked in PlaceListRequest::authorize().
         $list->fill($request->safe()->only(['name', 'is_public']))->save();
 
-        return ApiResponse::item(new PlaceListResource($list->loadCount('items')));
+        return ApiResponse::item(new PlaceListResource($list->countedFor($request->user())));
     }
 
     public function destroy(Request $request, PlaceList $list): JsonResponse
@@ -76,26 +78,35 @@ class PlaceListController extends Controller
     /** Add a place to the list (idempotent). */
     public function addPlace(Request $request, PlaceList $list, Place $place): JsonResponse
     {
-        $this->assertOwner($request, $list);
+        $this->assertAccess($request, $list);
+        // What goes into a group is shown to other people, so it must be a place
+        // they could have found themselves.
+        abort_if($list->is_group && ! $place->isPubliclyVisible(), 404);
 
         $note = $request->string('note')->trim()->value();
         $item = $list->items()->firstOrCreate(
             ['place_id' => $place->id],
-            ['note' => $note !== '' ? $note : null, 'position' => (int) $list->items()->max('position') + 1],
+            [
+                'note' => $note !== '' ? $note : null,
+                'position' => (int) $list->items()->max('position') + 1,
+                'added_by_user_id' => $list->is_group ? $request->user()->id : null,
+            ],
         );
         $list->touch();
 
         // Saving a place is a "re-add" — un-hide it from my map (T-071) if I'd
-        // previously removed it.
-        HiddenPlace::where('user_id', $request->user()->id)->where('place_id', $place->id)->delete();
+        // previously removed it. A group's places are not on my map to begin with.
+        if (! $list->is_group) {
+            HiddenPlace::where('user_id', $request->user()->id)->where('place_id', $place->id)->delete();
+        }
 
-        return ApiResponse::item(new PlaceListDetailResource($this->loadWithPlaces($list)), [], $item->wasRecentlyCreated ? 201 : 200);
+        return ApiResponse::item($this->detail($request, $list), [], $item->wasRecentlyCreated ? 201 : 200);
     }
 
     /** Remove a place from the list. */
     public function removePlace(Request $request, PlaceList $list, Place $place): JsonResponse
     {
-        $this->assertOwner($request, $list);
+        $this->assertAccess($request, $list);
         $list->items()->where('place_id', $place->id)->delete();
         $list->touch();
 
@@ -103,7 +114,7 @@ class PlaceListController extends Controller
         // an orphaned ghost pin — tombstone it so it leaves the map (T-073).
         $place->tombstoneIfOrphaned();
 
-        return ApiResponse::item(new PlaceListDetailResource($this->loadWithPlaces($list)));
+        return ApiResponse::item($this->detail($request, $list));
     }
 
     /**
@@ -151,13 +162,30 @@ class PlaceListController extends Controller
             });
         $list->touch();
 
-        return ApiResponse::item(new PlaceListDetailResource($this->loadWithPlaces($list)), [], 201);
+        return ApiResponse::item($this->detail($request, $list), [], 201);
     }
 
     /** A list not owned by the caller is indistinguishable from a missing one. */
     private function assertOwner(Request $request, PlaceList $list): void
     {
-        abort_unless((int) $list->user_id === (int) $request->user()->id, 404);
+        abort_unless($list->isOwnedBy($request->user()), 404);
+    }
+
+    /** The caller's own list, or a group they are in. Same 404 otherwise. */
+    private function assertAccess(Request $request, PlaceList $list): void
+    {
+        abort_unless($list->isAccessibleBy($request->user()), 404);
+    }
+
+    /**
+     * A list as its reader sees it. A group is read by several people, so it gets
+     * the public read's place filter plus its roster.
+     */
+    private function detail(Request $request, PlaceList $list): PlaceListDetailResource
+    {
+        return $list->is_group
+            ? new PlaceListDetailResource($this->loadWithVisiblePlaces($list), GroupRoster::for($list, $request->user()))
+            : new PlaceListDetailResource($this->loadWithPlaces($list));
     }
 
     /** Load the list's items + each place with lat/lng, ordered by position. */

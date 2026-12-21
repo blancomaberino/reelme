@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://contracts.reelmap.app/schemas/group-invite.json",
+  "title": "GroupInvite",
+  "description": "What an invite link shows before joining — POST /api/v1/group-invites/preview. None of the group's places, and nobody in it but the owner.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "owner_username", "members_count", "items_count", "list_id"],
+  "properties": {
+    "name": { "type": "string" },
+    "owner_username": { "type": "string" },
+    "members_count": { "type": "integer", "minimum": 0 },
+    "items_count": { "type": "integer", "minimum": 0 },
+    "list_id": {
+      "description": "Set only when the viewer is already in the group.",
+      "type": ["string", "null"]
+    }
+  }
+}

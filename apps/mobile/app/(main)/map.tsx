@@ -57,7 +57,7 @@ const DETAIL_BAND = 13;
  * city the user has no connection to.
  */
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ lat?: string; lng?: string; list?: string; listName?: string }>();
+  const params = useLocalSearchParams<{ lat?: string; lng?: string; list?: string; listName?: string; listKind?: string }>();
 
   // Resolved ONCE and then sticky. Deliberately not derived from a subscribed
   // `saved` — the store's `saved` changes on every map settle, and re-deriving
@@ -122,7 +122,7 @@ function MapCanvas({
   params,
 }: {
   initial: InitialRegion;
-  params: { lat?: string; lng?: string; list?: string; listName?: string };
+  params: { lat?: string; lng?: string; list?: string; listName?: string; listKind?: string };
 }) {
   const c = useColors();
   const t = useT();
@@ -134,8 +134,10 @@ function MapCanvas({
   // "View on map" from a list deep-links here with ?list=&listName= — apply it
   // as the map's list filter once (then it lives in the map store).
   useEffect(() => {
-    if (params.list && params.listName) setList({ id: params.list, name: params.listName });
-  }, [params.list, params.listName, setList]);
+    if (params.list && params.listName) {
+      setList({ id: params.list, name: params.listName, isGroup: params.listKind === 'group' });
+    }
+  }, [params.list, params.listName, params.listKind, setList]);
 
   const initialRegion = initial.region;
   // A permanently-denied permission surfaced during first-launch resolution —
@@ -211,14 +213,15 @@ function MapCanvas({
 
   // With a saved list as the active scope, a tapped pin is already in that list,
   // so the sheet's action removes it from THAT list only (T-073 follow-up) —
-  // the map reaches here only for the viewer's own lists, so this is owner-safe.
+  // the map reaches here only for the viewer's own lists and their groups, where
+  // anyone may take a place out.
   const { remove: removeFromList } = useListMembership();
   const onRemoveFromList = useCallback(
     (pinId: string) => {
       if (!activeList) return;
       Alert.alert(
         t('map.removeFromList.confirm.title', { name: activeList.name }),
-        t('map.removeFromList.confirm.message'),
+        t(activeList.isGroup ? 'groups.removePlace.message' : 'map.removeFromList.confirm.message'),
         [
           { text: t('common.cancel'), style: 'cancel' },
           {

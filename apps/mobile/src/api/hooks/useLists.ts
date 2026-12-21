@@ -1,8 +1,30 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../client';
 import { queryKeys } from '../keys';
-import type { PlaceListDetail, PlaceListSummary, PublicPlaceList } from '../lists';
+import { DEFAULT_STALE_MS } from '../query-client';
+import type { ListKind, PlaceListDetail, PlaceListSummary, PublicPlaceList } from '../lists';
+import { useMapStore } from '@/stores/map';
+
+/**
+ * A list the viewer can no longer open: deleted, left, or put out of. The map
+ * must let go of it too, or it keeps asking for a list that 404s. Leaves the
+ * list's own query alone, so it is safe while a screen is still showing it.
+ */
+export function releaseList(qc: QueryClient, id: string): void {
+  if (useMapStore.getState().filters.list?.id === id) useMapStore.getState().setList(null);
+  // Not the whole `lists` prefix: that would ask again for the list that is gone.
+  void qc.invalidateQueries({ queryKey: queryKeys.lists(), exact: true });
+  void qc.invalidateQueries({ queryKey: [...queryKeys.lists(), 'contains'] });
+  void qc.invalidateQueries({ queryKey: queryKeys.mapAll() });
+  void qc.invalidateQueries({ queryKey: queryKeys.myPlacesAll() });
+}
+
+/** The same, and nothing of it stays cached. */
+export function forgetList(qc: QueryClient, id: string): void {
+  qc.removeQueries({ queryKey: queryKeys.list(id) });
+  releaseList(qc, id);
+}
 
 /**
  * The viewer's place lists (T-062), newest-touched first. Pass `containsPlaceId`
@@ -22,7 +44,7 @@ export function useLists(containsPlaceId?: string, opts?: { enabled?: boolean })
   });
 }
 
-/** A single list with its places. */
+/** A single list with its places. A group is never taken as fresh: others change it. */
 export function useList(id: string | null) {
   return useQuery({
     queryKey: queryKeys.list(id ?? ''),
@@ -31,6 +53,7 @@ export function useList(id: string | null) {
       return data.data;
     },
     enabled: !!id,
+    staleTime: (query) => (query.state.data?.is_group ? 0 : DEFAULT_STALE_MS),
   });
 }
 
@@ -83,12 +106,15 @@ export function useCopyList() {
   });
 }
 
-/** Create a new list. */
-export function useCreateList() {
+/** Create a new list, or a group. */
+export function useCreateList(kind: ListKind = 'personal') {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (name: string): Promise<PlaceListSummary> => {
-      const { data } = await api.post<{ data: PlaceListSummary }>('/me/lists', { name });
+      const { data } = await api.post<{ data: PlaceListSummary }>(
+        '/me/lists',
+        kind === 'group' ? { name, is_group: true } : { name },
+      );
       return data.data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.lists() }),
@@ -100,7 +126,7 @@ export function useDeleteList() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete(`/me/lists/${encodeURIComponent(id)}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.lists() }),
+    onSuccess: (_r, id) => forgetList(qc, id),
   });
 }
 

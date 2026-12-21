@@ -12,17 +12,43 @@ export interface PlaceListDetail {
   public_slug: string | null;
   is_public: boolean;
   /**
+   * Shared by several people who all add places to it. Fixed at creation, and never public.
+   */
+  is_group: boolean;
+  /**
+   * What the viewer is to this list. Null for a stranger reading a public one.
+   */
+  role: 'owner' | 'member' | null;
+  /**
+   * Groups only, and only to somebody in it: the people the viewer can see, owner first.
+   */
+  members?: GroupMember[];
+  /**
    * Present only when the owner was eager-loaded (the public read); null when their profile is private — a private user sharing a list must not leak their identity.
    */
   owner?: null | UserSummary;
   items_count: number;
   items: {
     note: string | null;
+    /**
+     * Groups only: who added the place. Null once they leave, or if the viewer cannot see them.
+     */
+    added_by?: null | GroupMember;
     position: number;
     place: PlaceSummary;
   }[];
   created_at: string | null;
   updated_at: string | null;
+}
+/**
+ * A person in a group, as the other people in it see them. Not a UserSummary: that one is only for people who agreed to PUBLIC attribution, while a private profile does appear here, because they chose to join.
+ */
+export interface GroupMember {
+  id: string;
+  username: string;
+  name: string | null;
+  avatar_path: string | null;
+  role: 'owner' | 'member';
 }
 /**
  * Compact public attribution block (03 §2.6) — the shape of UserSummaryResource, embedded wherever a sharer or list owner is credited. Only users who consented to public attribution are wrapped; a private user is represented as `null`, never as an anonymized stub.

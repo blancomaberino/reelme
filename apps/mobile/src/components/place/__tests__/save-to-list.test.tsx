@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
+import { Alert, type AlertButton } from 'react-native';
 
 import { api } from '@/api/client';
 import { SaveToListSheet } from '@/components/place/save-to-list';
@@ -66,4 +67,31 @@ it('creates a new list and adds the place to it', async () => {
 
   await waitFor(() => expect(createdName).toBe('Trip'));
   await waitFor(() => expect(addedToList).toBe('7'));
+});
+
+it('asks before taking a place off a group, and not before taking it off a list of mine', async () => {
+  const row = { slug: 's', is_public: false, items_count: 1, contains: true, created_at: null, updated_at: null };
+  mock.onGet('/me/lists').reply(200, {
+    data: [
+      { ...row, id: '1', name: 'Mine', is_group: false },
+      { ...row, id: '2', name: 'Trip', is_group: true },
+    ],
+  });
+  mock.onDelete().reply(204);
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+  render(<SaveToListSheet placeId="9" visible onClose={() => {}} />, { wrapper: Providers });
+
+  fireEvent.press(await screen.findByLabelText('Trip, group'));
+  expect(alertSpy).toHaveBeenCalledTimes(1);
+  expect(mock.history.delete).toHaveLength(0);
+  const buttons = alertSpy.mock.calls[0][2] as AlertButton[];
+  buttons.find((b) => b.style === 'destructive')?.onPress?.();
+  await waitFor(() => expect(mock.history.delete.map((r) => r.url)).toEqual(['/me/lists/2/places/9']));
+
+  fireEvent.press(screen.getByLabelText('Mine'));
+  await waitFor(() => expect(mock.history.delete).toHaveLength(2));
+  expect(mock.history.delete[1].url).toBe('/me/lists/1/places/9');
+  expect(alertSpy).toHaveBeenCalledTimes(1);
+  alertSpy.mockRestore();
 });

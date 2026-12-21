@@ -7,10 +7,13 @@ import { QueryClient } from '@tanstack/react-query';
  * it too — the axios interceptor has to tear the cache down on a 401, and it
  * cannot import a route file to get at it.
  */
+/** How long an answer counts as fresh, unless a query says otherwise. */
+export const DEFAULT_STALE_MS = 60_000;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 60_000,
+      staleTime: DEFAULT_STALE_MS,
       retry: 2,
       // Default `networkMode: 'online'`: with onlineManager wired to NetInfo
       // (lib/network.ts), a query with no cached data PARKS

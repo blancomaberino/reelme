@@ -8,6 +8,8 @@ import type { Region } from '@/lib/geo';
 
 import { queryKeys } from '@/api/keys';
 
+import { useMapStore } from '@/stores/map';
+
 import { useMapPlaces } from '../useMapPlaces';
 
 let mock: AxiosMockAdapter;
@@ -208,4 +210,18 @@ it('reports the age of the rows ON SCREEN, not 0, while a new viewport loads', a
   rerender({ r: { ...REGION, latitude: REGION.latitude + 0.5 } });
 
   expect(result.current.fetchedAt).toBe(settled);
+});
+
+it('lets go of a list that is gone, and keeps one that merely failed to load', async () => {
+  const list = { id: '5', name: 'Trip', isGroup: true };
+  useMapStore.getState().setList(list);
+  mock.onGet('/map/places').reply(500);
+  const failed = renderHook(() => useMapPlaces(REGION, { list }), { wrapper });
+  await waitFor(() => expect(failed.result.current.isError).toBe(true));
+  expect(useMapStore.getState().filters.list).toEqual(list);
+  failed.unmount();
+
+  mock.onGet('/map/places').reply(404);
+  renderHook(() => useMapPlaces({ ...REGION, latitude: 10 }, { list }), { wrapper });
+  await waitFor(() => expect(useMapStore.getState().filters.list).toBeNull());
 });

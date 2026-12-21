@@ -2,6 +2,8 @@ import {
   directionsUrl,
   googleMapsUrl,
   googleReviewsUrl,
+  groupInviteDeepLink,
+  groupInviteWebUrl,
   listShareUrl,
   listWebUrl,
   placeShareUrl,
@@ -44,6 +46,23 @@ describe('listShareUrl / listWebUrl', () => {
 
   it('returns null when no base is configured', () => {
     expect(listWebUrl('lisbon-food-x7k2', undefined)).toBeNull();
+  });
+});
+
+describe('groupInviteDeepLink / groupInviteWebUrl', () => {
+  it('opens the invite in the app', () => {
+    expect(groupInviteDeepLink('tok1')).toBe('reelmap://group/tok1');
+  });
+
+  it('keeps the token in the fragment, which never reaches a server', () => {
+    const url = new URL(groupInviteWebUrl('tok1', 'https://api.reelmap.app/') as string);
+
+    expect(url.hash).toBe('#tok1');
+    expect(url.pathname + url.search).toBe('/g');
+  });
+
+  it('returns null when no base is configured', () => {
+    expect(groupInviteWebUrl('tok1', undefined)).toBeNull();
   });
 });
 

@@ -302,7 +302,7 @@ class PlaceMerger
                 }
 
                 foreach ((array) ($entry['dropped_rows'] ?? []) as $row) {
-                    DB::table($table)->insertOrIgnore((array) $row);
+                    DB::table($table)->insertOrIgnore($this->withoutErasedAuthor((array) $row));
                 }
             }
 
@@ -317,6 +317,25 @@ class PlaceMerger
 
             return $loser->fresh() ?? $loser;
         });
+    }
+
+    /**
+     * The snapshot predates any erasure since: a note whose author was purged
+     * must not come back with the row it was on.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function withoutErasedAuthor(array $row): array
+    {
+        $author = $row['added_by_user_id'] ?? null;
+
+        if ($author !== null && DB::table('users')->where('id', $author)->whereNotNull('purged_at')->exists()) {
+            $row['added_by_user_id'] = null;
+            $row['note'] = null;
+        }
+
+        return $row;
     }
 
     /**

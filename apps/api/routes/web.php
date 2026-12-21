@@ -41,6 +41,11 @@ Route::get('/l/{slug}', fn (string $slug) => view('list-share', ['slug' => $slug
     ->where('slug', '[A-Za-z0-9\-]+')
     ->name('list.share');
 
+// Group invite landing page. The token is in the URL FRAGMENT (`/g#…`), which a
+// browser never sends: it is a working credential, and this way it reaches no
+// access log, no Sentry event and no Referer. The page only opens the app.
+Route::view('/g', 'group-invite')->name('group.invite');
+
 /*
 |--------------------------------------------------------------------------
 | Stripe Connect onboarding return (T-045)

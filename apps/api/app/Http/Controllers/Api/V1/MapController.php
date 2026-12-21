@@ -31,12 +31,11 @@ class MapController extends Controller
             abort(401, 'Authentication is required for this filter.');
         }
 
-        $userId = $user?->id;
-
-        // An owned list restricts the map to its places (404 if not the caller's).
+        // A list the caller can open, a group included, restricts the map to its
+        // places (404 otherwise).
         $listConstraint = null;
         if ($listId > 0) {
-            $list = PlaceList::query()->where('id', $listId)->where('user_id', $userId)->first();
+            $list = PlaceList::query()->whereKey($listId)->accessibleBy($user)->first();
             abort_if($list === null, 404);
             $listConstraint = fn ($q) => $q->whereIn(
                 'places.id',

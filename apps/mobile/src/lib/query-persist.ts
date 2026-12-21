@@ -173,10 +173,17 @@ function isOwnMapScope(filters: unknown): boolean {
 
 /**
  * `shouldDehydrateQuery` for the persist options: the library default (success
- * only, nothing still fetching) AND the allowlist above.
+ * only, nothing still fetching) AND the allowlist above. A group's detail is
+ * under the same key as any list's, so it is told apart by its VALUE: it names
+ * the other people in it, some with private profiles, and that is not ours to
+ * leave on disk.
  */
 export function shouldDehydrateQuery(query: Query): boolean {
-  return defaultShouldDehydrateQuery(query) && isPersistableKey(query.queryKey);
+  return defaultShouldDehydrateQuery(query) && isPersistableKey(query.queryKey) && !namesGroupMembers(query.state.data);
+}
+
+function namesGroupMembers(data: unknown): boolean {
+  return typeof data === 'object' && data !== null && 'members' in data;
 }
 
 export const persistOptions = {

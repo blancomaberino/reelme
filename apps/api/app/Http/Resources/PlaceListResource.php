@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * A place list in index form (T-062): metadata + item count. The places
  * themselves are in {@see PlaceListDetailResource}. `items_count` comes from a
- * withCount on the query.
+ * withCount on the query; a group needs `PlaceList::withIndexCounts`.
  *
  * @mixin PlaceList
  */
@@ -26,13 +26,16 @@ class PlaceListResource extends JsonResource
             'slug' => $this->slug,
             'public_slug' => $this->public_slug,
             'is_public' => (bool) $this->is_public,
+            'is_group' => (bool) $this->is_group,
+            'role' => $this->roleOf($request->user('sanctum')),
+            'members_count' => $this->when((bool) $this->is_group, fn () => $this->visiblePeopleCount()),
             'items_count' => (int) ($this->items_count ?? $this->items()->count()),
             // Present only when the index was queried with ?contains={placeId}.
             'contains' => $this->when(isset($this->contains), fn () => (bool) $this->contains),
             // Only attribute a public-profile owner (see PlaceListDetailResource).
             'owner' => $this->whenLoaded(
                 'user',
-                fn () => $this->user->is_public ? new UserSummaryResource($this->user) : null,
+                fn () => $this->user?->is_public ? new UserSummaryResource($this->user) : null,
             ),
             'created_at' => $this->created_at?->toIso8601ZuluString(),
             'updated_at' => $this->updated_at?->toIso8601ZuluString(),

@@ -513,10 +513,12 @@ class PlaceQueryBuilder extends Builder
                     ->whereColumn('place_sources.place_id', 'places.id')
                     ->where('shares.user_id', $user->id)
                     ->where('shares.status', ShareStatus::Published->value))
-                // OR saved to one of my lists.
+                // OR saved to one of my lists. Not a group: that is its own map,
+                // and what friends add to it is not my collection.
                 ->orWhereExists(fn ($sub) => $sub->from('place_list_items')
                     ->join('place_lists', 'place_lists.id', '=', 'place_list_items.place_list_id')
                     ->whereColumn('place_list_items.place_id', 'places.id')
+                    ->where('place_lists.is_group', false)
                     ->where('place_lists.user_id', $user->id)));
 
         return $this;

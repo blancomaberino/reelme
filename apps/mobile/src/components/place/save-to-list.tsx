@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -14,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateList, useListMembership, useLists } from '@/api/hooks/useLists';
+import type { PlaceListSummary } from '@/api/lists';
 import { useT } from '@/i18n';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -39,9 +41,16 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   const [newName, setNewName] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const toggle = (listId: string, contains: boolean) => {
-    if (contains) remove.mutate({ listId, placeId });
-    else add.mutate({ listId, placeId });
+  const toggle = (list: PlaceListSummary, contains: boolean) => {
+    const v = { listId: list.id, placeId };
+    if (!contains) add.mutate(v);
+    // In a group it goes for everybody, and somebody else may have put it there.
+    else if (list.is_group) {
+      Alert.alert(t('map.removeFromList.confirm.title', { name: list.name }), t('groups.removePlace.message'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('map.removeFromList.confirm.cta'), style: 'destructive', onPress: () => remove.mutate(v) },
+      ]);
+    } else remove.mutate(v);
   };
 
   const createAndAdd = () => {
@@ -82,9 +91,9 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
                   <Pressable
                     key={l.id}
                     accessibilityRole="button"
-                    accessibilityLabel={l.name}
+                    accessibilityLabel={l.is_group ? `${l.name}, ${t('groups.badge')}` : l.name}
                     accessibilityState={{ selected: contains }}
-                    onPress={() => toggle(l.id, contains)}
+                    onPress={() => toggle(l, contains)}
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                   >
                     <Ionicons
@@ -95,6 +104,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
                     <Text style={styles.rowName} numberOfLines={1}>
                       {l.name}
                     </Text>
+                    {l.is_group ? <Ionicons name="people" size={16} color={c.muted} /> : null}
                     <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
                   </Pressable>
                 );

@@ -49,6 +49,9 @@ export function useBlockUser() {
       qc.removeQueries({ queryKey: queryKeys.profile(username) });
       void qc.invalidateQueries({ queryKey: queryKeys.blocks() });
       void qc.invalidateQueries({ queryKey: ['feed'] });
+      // It also takes each of us out of the other's groups.
+      void qc.invalidateQueries({ queryKey: queryKeys.lists() });
+      void qc.invalidateQueries({ queryKey: queryKeys.mapAll() });
     },
   });
 }
