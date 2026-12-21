@@ -5,6 +5,7 @@ import { isAxiosError } from 'axios';
 import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -50,6 +51,9 @@ export default function RootLayout() {
         <GestureHandlerRootView style={styles.root}>
           <SafeAreaProvider>
             <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+              {/* Edge-to-edge Android draws the app under the status bar, so its
+                  icons have to follow the theme or vanish into the background. */}
+              <StatusBar style="auto" />
               <ErrorBoundary>
                 <AuthBootstrap />
                 <ShareIntentRedirect />

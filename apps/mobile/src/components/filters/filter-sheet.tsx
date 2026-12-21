@@ -38,15 +38,11 @@ export function FilterSheet({ visible, onClose, title, activeCount, onClear, chi
       action={activeCount > 0 ? { label: t('filters.clear'), onPress: onClear } : null}
       footer={<Button title={t('filters.apply')} onPress={onClose} />}
     >
-      {/* automaticallyAdjustKeyboardInsets keeps the focused tag-search input
-          above the keyboard by insetting the scroll — without shifting the
-          whole (tall) sheet off the top of the screen. */}
       <ScrollView
         style={styles.bodyScroll}
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
         {children}
       </ScrollView>

@@ -40,6 +40,22 @@ const TOKEN_RULE = {
   ],
 };
 
+/** One keyboard idiom for both platforms (T-144). */
+const KEYBOARD_RULE = {
+  'no-restricted-imports': [
+    'error',
+    {
+      paths: [
+        {
+          name: 'react-native',
+          importNames: ['KeyboardAvoidingView'],
+          message: 'Use KeyboardAvoider from @/components/keyboard-avoider: it covers Android too.',
+        },
+      ],
+    },
+  ],
+};
+
 module.exports = defineConfig([
   expoConfig,
   {
@@ -79,7 +95,11 @@ module.exports = defineConfig([
     // allowlist: it names the files that predate the tokens, and it shrinks as
     // they migrate. Never add a new file to it.
     files: ['app/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}'],
-    rules: TOKEN_RULE,
+    rules: { ...TOKEN_RULE, ...KEYBOARD_RULE },
+  },
+  {
+    files: ['src/components/keyboard-avoider.tsx'],
+    rules: { 'no-restricted-imports': 'off' },
   },
   // Spread conditionally: flat config rejects an empty `files` array, and this
   // list is meant to reach zero.

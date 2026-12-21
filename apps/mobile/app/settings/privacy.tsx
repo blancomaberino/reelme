@@ -3,9 +3,7 @@ import { Stack, router } from 'expo-router';
 import { type ReactNode, useMemo, useState } from 'react';
 import {
   Alert,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useDeleteAccount, useExportMyData } from '@/api/hooks/useGdpr';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 import { TextField } from '@/components/text-field';
 import { type MessageKey, useT } from '@/i18n';
@@ -86,7 +85,7 @@ export default function PrivacyScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('privacy.title')} divided />
 
@@ -227,10 +226,9 @@ function DeleteConfirmSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
-      <KeyboardAvoidingView
-        style={styles.fill}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      {/* The confirm field sits directly above both buttons, so without this
+          the keyboard covers the decision itself. */}
+      <KeyboardAvoider>
         {/* Unlabelled deliberately: a labelled full-bleed backdrop becomes
             VoiceOver's FIRST stop and announces "Cancel" before the question it
             is asking — and there is a real Cancel button right below. */}
@@ -287,7 +285,7 @@ function DeleteConfirmSheet({
             />
           </View>
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
@@ -423,11 +421,6 @@ const makeStyles = (c: Palette) =>
     // the most consequential dialog in the app is not also the only unfamiliar
     // one — a novel presentation here would read as an interstitial, not a
     // decision.
-    // The KeyboardAvoidingView wrapper needs its own flex so the sheet is
-    // pushed clear of the keyboard: the confirm field sits directly above both
-    // buttons, and without this the keyboard covers the decision itself. The
-    // sibling filter-sheet solves the same problem the same way.
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

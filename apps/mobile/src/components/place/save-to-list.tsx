@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -14,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateList, useListMembership, useLists } from '@/api/hooks/useLists';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { useT } from '@/i18n';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -59,7 +59,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoider>
         <Pressable style={styles.backdrop} onPress={onClose} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
@@ -136,14 +136,13 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
             </>
           )}
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

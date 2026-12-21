@@ -114,7 +114,7 @@ export default function StatusScreen() {
   }, [share, shareId]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('shares.detail.title')} divided />
 

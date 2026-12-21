@@ -21,6 +21,7 @@ import { DishEditor } from '@/components/share/review/dish-editor';
 import { EvidencePanel } from '@/components/share/review/evidence-panel';
 import { PinAdjuster } from '@/components/share/review/pin-adjuster';
 import { PriceSelect } from '@/components/share/review/price-select';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 import { type MessageKey, useT } from '@/i18n';
 import { type Palette, useColors } from '@/theme/colors';
@@ -81,7 +82,7 @@ export default function ReviewScreen() {
 
   if (isLoading || !share || notEditable) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <Stack.Screen options={{ headerShown: false }} />
         <View style={styles.center}>
           <ActivityIndicator color={c.primary} />
@@ -204,161 +205,163 @@ function ReviewForm({ share, shareId }: { share: ShareDetail; shareId: string })
   const busy = update.isPending || discard.isPending;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('review.title')} divided />
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.subtitle}>{t('review.subtitle')}</Text>
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <Text style={styles.subtitle}>{t('review.subtitle')}</Text>
 
-        {/* PLACE */}
-        <Section title={t('review.section.place')} styles={styles}>
-          <ConfidenceField
-            label={t('review.field.name')}
-            value={place.name ?? ''}
-            onChangeText={(v) => patch('name', v || null)}
-            placeholder={t('review.field.namePlaceholder')}
-            autoCapitalize="words"
-            confidence={conf('name')}
-            error={errorFor('name')}
-          />
-          <ChipSelect
-            label={t('review.field.category')}
-            options={categoryOptions}
-            selected={place.category ? [place.category] : []}
-            onToggle={(v) => patch('category', (place.category === v ? null : v) as ExtractionPlace['category'])}
-          />
-          <ConfidenceField
-            label={t('review.field.cuisines')}
-            value={place.cuisines.join(', ')}
-            onChangeText={(v) =>
-              patch('cuisines', v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
-            }
-            placeholder={t('review.field.cuisinesPlaceholder')}
-            confidence={conf('cuisines')}
-          />
-          <PriceSelect
-            label={t('review.field.price')}
-            value={place.price_range}
-            onChange={(v) => patch('price_range', v)}
-          />
-          <ConfidenceField
-            label={t('review.field.handle')}
-            value={place.handle ?? ''}
-            onChangeText={(v) => patch('handle', v.replace(/^@/, '').trim() || null)}
-            placeholder="@handle"
-            autoCapitalize="none"
-            confidence={conf('handle')}
-          />
-        </Section>
+          {/* PLACE */}
+          <Section title={t('review.section.place')} styles={styles}>
+            <ConfidenceField
+              label={t('review.field.name')}
+              value={place.name ?? ''}
+              onChangeText={(v) => patch('name', v || null)}
+              placeholder={t('review.field.namePlaceholder')}
+              autoCapitalize="words"
+              confidence={conf('name')}
+              error={errorFor('name')}
+            />
+            <ChipSelect
+              label={t('review.field.category')}
+              options={categoryOptions}
+              selected={place.category ? [place.category] : []}
+              onToggle={(v) => patch('category', (place.category === v ? null : v) as ExtractionPlace['category'])}
+            />
+            <ConfidenceField
+              label={t('review.field.cuisines')}
+              value={place.cuisines.join(', ')}
+              onChangeText={(v) =>
+                patch('cuisines', v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
+              }
+              placeholder={t('review.field.cuisinesPlaceholder')}
+              confidence={conf('cuisines')}
+            />
+            <PriceSelect
+              label={t('review.field.price')}
+              value={place.price_range}
+              onChange={(v) => patch('price_range', v)}
+            />
+            <ConfidenceField
+              label={t('review.field.handle')}
+              value={place.handle ?? ''}
+              onChangeText={(v) => patch('handle', v.replace(/^@/, '').trim() || null)}
+              placeholder="@handle"
+              autoCapitalize="none"
+              confidence={conf('handle')}
+            />
+          </Section>
 
-        {/* LOCATION */}
-        <Section title={t('review.section.location')} styles={styles}>
-          <CandidatePicker candidates={candidates} selectedId={candidateId} onSelect={setCandidateId} />
-          {candidateId == null ? (
-            <>
-              <PinAdjuster lat={pin.lat} lng={pin.lng} onChange={onPinChange} />
-              <ConfidenceField
-                label={t('review.field.street')}
-                value={place.address.street ?? ''}
-                onChangeText={(v) => patchAddress('street', v)}
-                autoCapitalize="words"
-                confidence={conf('address.street')}
-                error={errorFor('address.street')}
-              />
-              <View style={styles.row}>
-                <View style={styles.rowItem}>
-                  <ConfidenceField
-                    label={t('review.field.city')}
-                    value={place.address.city ?? ''}
-                    onChangeText={(v) => patchAddress('city', v)}
-                    autoCapitalize="words"
-                    confidence={conf('address.city')}
-                  />
+          {/* LOCATION */}
+          <Section title={t('review.section.location')} styles={styles}>
+            <CandidatePicker candidates={candidates} selectedId={candidateId} onSelect={setCandidateId} />
+            {candidateId == null ? (
+              <>
+                <PinAdjuster lat={pin.lat} lng={pin.lng} onChange={onPinChange} />
+                <ConfidenceField
+                  label={t('review.field.street')}
+                  value={place.address.street ?? ''}
+                  onChangeText={(v) => patchAddress('street', v)}
+                  autoCapitalize="words"
+                  confidence={conf('address.street')}
+                  error={errorFor('address.street')}
+                />
+                <View style={styles.row}>
+                  <View style={styles.rowItem}>
+                    <ConfidenceField
+                      label={t('review.field.city')}
+                      value={place.address.city ?? ''}
+                      onChangeText={(v) => patchAddress('city', v)}
+                      autoCapitalize="words"
+                      confidence={conf('address.city')}
+                    />
+                  </View>
+                  <View style={styles.rowItem}>
+                    <ConfidenceField
+                      label={t('review.field.region')}
+                      value={place.address.region ?? ''}
+                      onChangeText={(v) => patchAddress('region', v)}
+                      autoCapitalize="words"
+                      confidence={conf('address.region')}
+                    />
+                  </View>
                 </View>
-                <View style={styles.rowItem}>
-                  <ConfidenceField
-                    label={t('review.field.region')}
-                    value={place.address.region ?? ''}
-                    onChangeText={(v) => patchAddress('region', v)}
-                    autoCapitalize="words"
-                    confidence={conf('address.region')}
-                  />
+                <View style={styles.row}>
+                  <View style={styles.rowItem}>
+                    <ConfidenceField
+                      label={t('review.field.postalCode')}
+                      value={place.address.postal_code ?? ''}
+                      onChangeText={(v) => patchAddress('postal_code', v)}
+                      confidence={conf('address.postal_code')}
+                    />
+                  </View>
+                  <View style={styles.rowItem}>
+                    <ConfidenceField
+                      label={t('review.field.country')}
+                      value={place.address.country ?? ''}
+                      onChangeText={(v) => patchAddress('country', v)}
+                      autoCapitalize="characters"
+                      confidence={conf('address.country')}
+                    />
+                  </View>
                 </View>
-              </View>
-              <View style={styles.row}>
-                <View style={styles.rowItem}>
-                  <ConfidenceField
-                    label={t('review.field.postalCode')}
-                    value={place.address.postal_code ?? ''}
-                    onChangeText={(v) => patchAddress('postal_code', v)}
-                    confidence={conf('address.postal_code')}
-                  />
-                </View>
-                <View style={styles.rowItem}>
-                  <ConfidenceField
-                    label={t('review.field.country')}
-                    value={place.address.country ?? ''}
-                    onChangeText={(v) => patchAddress('country', v)}
-                    autoCapitalize="characters"
-                    confidence={conf('address.country')}
-                  />
-                </View>
-              </View>
-            </>
-          ) : null}
-        </Section>
+              </>
+            ) : null}
+          </Section>
 
-        {/* DETAILS */}
-        <Section title={t('review.section.details')} styles={styles}>
-          <DishEditor
-            label={t('review.field.dishes')}
-            dishes={place.dishes}
-            onChange={(d) => patch('dishes', d)}
+          {/* DETAILS */}
+          <Section title={t('review.section.details')} styles={styles}>
+            <DishEditor
+              label={t('review.field.dishes')}
+              dishes={place.dishes}
+              onChange={(d) => patch('dishes', d)}
+            />
+            <ChipSelect
+              label={t('review.field.vibe')}
+              options={VIBE_OPTIONS}
+              selected={place.vibe_tags}
+              onToggle={(v) => patch('vibe_tags', toggle(place.vibe_tags, v) as ExtractionPlace['vibe_tags'])}
+            />
+            <ChipSelect
+              label={t('review.field.dietary')}
+              options={DIETARY_OPTIONS}
+              selected={place.dietary_tags}
+              onToggle={(v) => patch('dietary_tags', toggle(place.dietary_tags, v) as ExtractionPlace['dietary_tags'])}
+            />
+          </Section>
+
+          {/* EVIDENCE */}
+          <Section title={t('review.section.evidence')} styles={styles}>
+            {share.source_post.url ? (
+              <Text style={styles.sourceUrl} numberOfLines={1}>
+                {share.source_post.url.replace(/^https?:\/\//, '')}
+              </Text>
+            ) : null}
+            <EvidencePanel evidence={share.analysis?.extraction?.evidence} />
+          </Section>
+
+          {saveError ? <Text style={styles.saveError}>{saveError}</Text> : null}
+
+          <Button
+            title={update.isPending ? t('review.publishing') : t('review.confirm')}
+            onPress={onConfirm}
+            loading={update.isPending}
+            disabled={busy}
           />
-          <ChipSelect
-            label={t('review.field.vibe')}
-            options={VIBE_OPTIONS}
-            selected={place.vibe_tags}
-            onToggle={(v) => patch('vibe_tags', toggle(place.vibe_tags, v) as ExtractionPlace['vibe_tags'])}
-          />
-          <ChipSelect
-            label={t('review.field.dietary')}
-            options={DIETARY_OPTIONS}
-            selected={place.dietary_tags}
-            onToggle={(v) => patch('dietary_tags', toggle(place.dietary_tags, v) as ExtractionPlace['dietary_tags'])}
-          />
-        </Section>
-
-        {/* EVIDENCE */}
-        <Section title={t('review.section.evidence')} styles={styles}>
-          {share.source_post.url ? (
-            <Text style={styles.sourceUrl} numberOfLines={1}>
-              {share.source_post.url.replace(/^https?:\/\//, '')}
-            </Text>
-          ) : null}
-          <EvidencePanel evidence={share.analysis?.extraction?.evidence} />
-        </Section>
-
-        {saveError ? <Text style={styles.saveError}>{saveError}</Text> : null}
-
-        <Button
-          title={update.isPending ? t('review.publishing') : t('review.confirm')}
-          onPress={onConfirm}
-          loading={update.isPending}
-          disabled={busy}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('review.discard')}
-          onPress={onDiscard}
-          disabled={busy}
-          hitSlop={8}
-          style={styles.discardBtn}
-        >
-          <Text style={styles.discardText}>{t('review.discard')}</Text>
-        </Pressable>
-      </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('review.discard')}
+            onPress={onDiscard}
+            disabled={busy}
+            hitSlop={8}
+            style={styles.discardBtn}
+          >
+            <Text style={styles.discardText}>{t('review.discard')}</Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useSuggestEdit } from '@/api/hooks/useSuggestEdit';
 import type { PlaceDetail } from '@/api/places';
@@ -158,73 +158,67 @@ export function SuggestEditSheet({ visible, onClose, place, onQueued }: Props) {
         />
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={space.lg}
-        style={styles.fill}
+      <ScrollView
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.body}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* What happens when they tap save, said BEFORE they tap it. The two
-              outcomes are genuinely different — one is published, one is read
-              by a stranger first — and a form that looks identical in both
-              cases is a form that surprises somebody. */}
-          <View style={[styles.note, owner ? styles.noteOwner : styles.noteReview]}>
-            <Ionicons
-              name={owner ? 'shield-checkmark-outline' : 'time-outline'}
-              size={17}
-              color={owner ? c.green : c.secondary}
-            />
-            <Text style={[styles.noteText, owner ? styles.noteTextOwner : styles.noteTextReview]}>
-              {owner ? t('suggest.note.owner') : t('suggest.note.review')}
-            </Text>
-          </View>
-
-          {SUGGEST_FIELDS.map((field) => (
-            <TextField
-              key={field}
-              label={t(SUGGESTION_FIELD_LABEL[field])}
-              value={form[field]}
-              onChangeText={(value) => setForm((prev) => ({ ...prev, [field]: value }))}
-              placeholder={t('suggest.placeholder.empty')}
-              testID={`suggest-${field}`}
-              {...INPUT_PROPS[field]}
-            />
-          ))}
-
-          {/* The "something else is wrong" box (T-112), last because it is the
-              fallback: everything the five fields above cannot say — "this
-              closed down", "the photo is of another restaurant". It goes to the
-              SUGGESTION queue, not to reports; the flag control on the screen
-              behind stays the abuse channel, and the two must keep reading
-              differently. */}
-          <TextField
-            label={t('suggest.field.note')}
-            value={form.note}
-            onChangeText={(value) => setForm((prev) => ({ ...prev, note: value }))}
-            placeholder={t('suggest.field.notePlaceholder')}
-            testID="suggest-note"
-            multiline
-            numberOfLines={4}
-            maxLength={NOTE_MAX_LENGTH}
-            autoCapitalize="sentences"
-            // Left-aligned text in a tall box: RN centres multiline content
-            // vertically on Android, which reads as a mis-rendered field.
-            textAlignVertical="top"
-            style={styles.noteInput}
+        {/* What happens when they tap save, said BEFORE they tap it. The two
+            outcomes are genuinely different — one is published, one is read
+            by a stranger first — and a form that looks identical in both
+            cases is a form that surprises somebody. */}
+        <View style={[styles.note, owner ? styles.noteOwner : styles.noteReview]}>
+          <Ionicons
+            name={owner ? 'shield-checkmark-outline' : 'time-outline'}
+            size={17}
+            color={owner ? c.green : c.secondary}
           />
-          <Text style={styles.hint}>{t('suggest.field.noteHint')}</Text>
+          <Text style={[styles.noteText, owner ? styles.noteTextOwner : styles.noteTextReview]}>
+            {owner ? t('suggest.note.owner') : t('suggest.note.review')}
+          </Text>
+        </View>
 
-          {suggest.isError ? <Text style={styles.error}>{t('common.error.general')}</Text> : null}
+        {SUGGEST_FIELDS.map((field) => (
+          <TextField
+            key={field}
+            label={t(SUGGESTION_FIELD_LABEL[field])}
+            value={form[field]}
+            onChangeText={(value) => setForm((prev) => ({ ...prev, [field]: value }))}
+            placeholder={t('suggest.placeholder.empty')}
+            testID={`suggest-${field}`}
+            {...INPUT_PROPS[field]}
+          />
+        ))}
 
-          {/* Bottom breathing room: the last field must clear the pinned footer
-              when the keyboard is up. */}
-          <View style={styles.tail} />
-        </ScrollView>
-      </KeyboardAvoidingView>
+        {/* The "something else is wrong" box (T-112), last because it is the
+            fallback: everything the five fields above cannot say — "this
+            closed down", "the photo is of another restaurant". It goes to the
+            SUGGESTION queue, not to reports; the flag control on the screen
+            behind stays the abuse channel, and the two must keep reading
+            differently. */}
+        <TextField
+          label={t('suggest.field.note')}
+          value={form.note}
+          onChangeText={(value) => setForm((prev) => ({ ...prev, note: value }))}
+          placeholder={t('suggest.field.notePlaceholder')}
+          testID="suggest-note"
+          multiline
+          numberOfLines={4}
+          maxLength={NOTE_MAX_LENGTH}
+          autoCapitalize="sentences"
+          // Left-aligned text in a tall box: RN centres multiline content
+          // vertically on Android, which reads as a mis-rendered field.
+          textAlignVertical="top"
+          style={styles.noteInput}
+        />
+        <Text style={styles.hint}>{t('suggest.field.noteHint')}</Text>
+
+        {suggest.isError ? <Text style={styles.error}>{t('common.error.general')}</Text> : null}
+
+        {/* Bottom breathing room: the last field must clear the pinned footer
+            when the keyboard is up. */}
+        <View style={styles.tail} />
+      </ScrollView>
     </SheetShell>
   );
 }
@@ -245,7 +239,6 @@ const INPUT_PROPS = {
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     body: { paddingTop: space.sm, gap: space.sm },
     note: {
       flexDirection: 'row',

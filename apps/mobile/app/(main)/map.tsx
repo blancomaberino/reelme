@@ -28,6 +28,7 @@ import {
   syncInitialRegion,
 } from '@/lib/initial-region';
 import { useT } from '@/i18n';
+import { useBackToClose } from '@/lib/use-back-to-close';
 import { useRefreshViewerPosition, useViewerPosition } from '@/lib/use-viewer-position';
 import { useMapFilters } from '@/lib/use-map-filters';
 import { useMapStore } from '@/stores/map';
@@ -677,6 +678,7 @@ function PreviewSheet({
   const c = useColors();
   const sheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['32%'], []);
+  useBackToClose(pin !== null, onClose);
 
   return (
     <BottomSheet
