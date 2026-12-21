@@ -18,6 +18,7 @@ use App\Services\AI\Data\GenerationRequest;
 use App\Services\AI\Data\GenerationResult;
 use App\Services\AI\Exceptions\EngineUnavailable;
 use App\Services\AI\Exceptions\GenerationFailed;
+use Error;
 use JsonException;
 
 /**
@@ -87,17 +88,21 @@ class ClaudeClient implements AnalysisEngine
                 betas: $fallback ? [self::REFUSAL_FALLBACK_BETA] : null,
                 workspaceID: $this->workspaceId(),
             );
+            $usage = $message->usage;
         } catch (AuthenticationException|PermissionDeniedException $e) {
             throw new EngineUnavailable('Anthropic auth rejected (HTTP '.$e->status.').', previous: $e);
         } catch (APIConnectionException $e) {
             throw new EngineUnavailable('Anthropic unreachable: '.$e->getMessage(), previous: $e);
         } catch (APIStatusException $e) {
             throw new GenerationFailed('Anthropic returned HTTP '.$e->status.' ('.($e->getType() ?? 'error').').', previous: $e);
-        } catch (APIException|JsonException $e) { // JsonException: a 200 whose body is not JSON
+        } catch (APIException $e) {
             throw new GenerationFailed('Anthropic call failed: '.$e->getMessage(), previous: $e);
+        } catch (JsonException|Error $e) {
+            // A 200 that is not a message (a gateway's HTML page, `{}`): the SDK
+            // has no exception for it and fails while building or reading one.
+            throw new GenerationFailed('Anthropic returned a malformed response: '.$e->getMessage(), previous: $e);
         }
 
-        $usage = $message->usage;
         $servedModel = $message->model !== '' ? $message->model : $model;
         $inputTokens = $usage->inputTokens + (int) $usage->cacheCreationInputTokens + (int) $usage->cacheReadInputTokens;
         $cost = $this->cost($model, $servedModel, $usage);

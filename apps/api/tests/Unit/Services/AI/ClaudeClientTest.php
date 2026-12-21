@@ -354,6 +354,12 @@ it('builds the real SDK client with our timeout and no in-SDK retries', function
         ->and($factory->make()->mergedOptions(null)->maxRetries)->toBe(0);
 });
 
-it('fails the run, not the job, on a 200 whose body is not JSON', function () {
-    claude([new Response(200, ['content-type' => 'application/json'], '<html>gateway</html>')])->generate(claudeRequest());
-})->throws(GenerationFailed::class);
+it('fails the run, not the job, on a 200 that is not a message', function (array $headers, string $body) {
+    claude([new Response(200, $headers, $body)])->generate(claudeRequest());
+})->throws(GenerationFailed::class, 'malformed response')->with([
+    'an HTML page' => [['content-type' => 'text/html'], '<html>gateway</html>'],
+    'an HTML page labelled as JSON' => [['content-type' => 'application/json'], '<html>gateway</html>'],
+    'no content type' => [[], 'gateway'],
+    'JSON null' => [['content-type' => 'application/json'], 'null'],
+    'an empty object' => [['content-type' => 'application/json'], '{}'],
+]);
