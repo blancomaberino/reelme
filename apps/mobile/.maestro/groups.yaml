@@ -12,23 +12,36 @@
 # Preconditions: API stack + Metro up (`./scripts/dev.sh start`), app logged in,
 # running in Spanish (default locale).
 #
+# On Android, Maestro 2.6.1 types a character every 10 seconds and gives up on a
+# text after 120, hence the short name in two halves. Location is denied because
+# Google's "Location Accuracy" dialog otherwise covers the app; the flow has no
+# use for it.
+#
 # TEARDOWN: it deletes the group it creates. The name is new on every run, so a
 # group left behind by a run that was cut short cannot fail the next one.
 #
 # Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/groups.yaml
 appId: pet.one.reelmap
 ---
-- evalScript: ${output.group = 'Prueba E2E ' + Date.now()}
-- launchApp
+- evalScript: ${output.group = 'E2E ' + String(Date.now()).slice(-10)}
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          permissions:
+            all: allow
+            location: deny
 - extendedWaitUntil:
     visible: ".*Perfil.*"
     timeout: 60000
 # iOS reads "Perfil, tab, 7 of 7", Android ", Perfil".
 - tapOn: ".*Perfil(, tab.*)?"
-- scrollUntilVisible:
-    element:
-      id: "profile-groups"
-    direction: DOWN
 # The rows move down when the counters arrive, and a tap aimed before that opens
 # "Mis listas", the row above (see legal-links.yaml).
 - extendedWaitUntil:
@@ -37,12 +50,17 @@ appId: pet.one.reelmap
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "profile-groups"
+    direction: DOWN
 - tapOn:
     id: "profile-groups"
 
 - tapOn: "Nuevo grupo"
 - tapOn: "Nombre del grupo.*"
-- inputText: ${output.group}
+- inputText: ${output.group.slice(0, 7)}
+- inputText: ${output.group.slice(7)}
 - tapOn: "Crear"
 
 - extendedWaitUntil:
@@ -51,7 +69,7 @@ appId: pet.one.reelmap
 # The name is on screen, by the same selector that later says it is gone...
 - assertVisible: ".*${output.group}.*"
 # ...and it is a real name, not the template typed as it was written.
-- assertVisible: "Prueba E2E [0-9]+"
+- assertVisible: "E2E [0-9]{10}"
 # iOS reads a button's icon before its title.
 - assertVisible: ".*Invitar"
 - takeScreenshot: build/maestro/group-created
@@ -70,8 +88,8 @@ appId: pet.one.reelmap
 - extendedWaitUntil:
     notVisible: "¿Eliminar este grupo?"
     timeout: 10000
-# Back on the list of groups first: a blank screen shows no name either. A row is
-# read as "name, places, people", so the bare name would never match one.
+# Back on the list of groups first: a blank screen shows no name either. On iOS
+# a row is read as "name, places, people", so the bare name would never match one.
 - extendedWaitUntil:
     visible: "Grupos"
     timeout: 10000

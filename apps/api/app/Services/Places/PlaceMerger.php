@@ -129,7 +129,9 @@ class PlaceMerger
             // survivor are moved back by id, rows dropped as redundant are re-inserted.
             $collectionSnapshot = [];
             foreach ([['place_list_items', 'place_list_id'], ['hidden_places', 'user_id']] as [$table, $ownerCol]) {
-                $loserRows = DB::table($table)->where('place_id', $loser->id)->orderBy('id')->get();
+                // Locked: read bare, a purge committing before the insert below would
+                // find its erased note back in the snapshot.
+                $loserRows = DB::table($table)->where('place_id', $loser->id)->orderBy('id')->lockForUpdate()->get();
                 $winnerOwners = DB::table($table)->where('place_id', $winner->id)->pluck($ownerCol)->all();
 
                 $movedRows = $loserRows->whereNotIn($ownerCol, $winnerOwners)->values();
@@ -320,6 +322,30 @@ class PlaceMerger
 
             return $loser->fresh() ?? $loser;
         });
+    }
+
+    /**
+     * Erase what a user wrote on list places from the snapshots of past merges.
+     *
+     * A row in a group names its author. One in a personal list does not: it is the
+     * list owner's, so it goes once the list is gone. That may be somebody else's
+     * list, deleted before; nothing says whose it was, and undoing the merge
+     * discards such a row anyway ({@see restorable()}).
+     */
+    public function eraseNotesBy(User $user): void
+    {
+        $rows = "source_snapshot #> '{collections,place_list_items,dropped_rows}'";
+        $theirs = "((r->>'added_by_user_id')::bigint = ? or (r->>'added_by_user_id' is null and r->>'note' is not null
+            and not exists (select 1 from place_lists where id = (r->>'place_list_id')::bigint)))";
+
+        DB::update(
+            "update place_merges set source_snapshot = jsonb_set(source_snapshot, '{collections,place_list_items,dropped_rows}', (
+                select jsonb_agg(case when {$theirs} then r || '{\"note\": null, \"added_by_user_id\": null}' else r end order by n)
+                from jsonb_array_elements({$rows}) with ordinality as dropped(r, n)
+            ))
+            where exists (select 1 from jsonb_array_elements({$rows}) as r where {$theirs})",
+            [$user->id, $user->id],
+        );
     }
 
     /**

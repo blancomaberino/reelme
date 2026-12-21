@@ -10,6 +10,7 @@ use App\Models\Share;
 use App\Models\SourcePost;
 use App\Models\User;
 use App\Services\Lists\GroupMembership;
+use App\Services\Places\PlaceMerger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -35,7 +36,10 @@ use Illuminate\Support\Str;
  */
 class UserDataPurger
 {
-    public function __construct(private readonly GroupMembership $groups) {}
+    public function __construct(
+        private readonly GroupMembership $groups,
+        private readonly PlaceMerger $merges,
+    ) {}
 
     /** What a purged account is called wherever its name still has to render. */
     public const DELETED_NAME = 'Deleted user';
@@ -61,7 +65,13 @@ class UserDataPurger
             [$shares, $doomedObjects] = $this->deleteUnpublishedShares($user);
             $counts['shares'] = $shares;
             $counts['identity'] = $this->releaseInfluencerIdentity($user);
+            // Twice, for what an admin may be doing right now. Before: an undo in
+            // flight puts its rows back first, where the wipe below finds them.
+            // After: a merge in flight has written its snapshot, and the lists that
+            // held this person's own notes are gone.
+            $this->merges->eraseNotesBy($user);
             $counts = array_merge($counts, $this->deletePersonalRows($user));
+            $this->merges->eraseNotesBy($user);
             // Strictly before `anonymiseRetainedRows()`, which nulls `user_id`
             // on this very table and would leave these rows unfindable.
             // Named for what the number IS: rows deleted. The notes cleared on

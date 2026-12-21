@@ -450,6 +450,64 @@ describe('account deletion', function () {
         expect($back->note)->toBeNull()->and($back->added_by_user_id)->toBeNull();
     });
 
+    it('erases their notes from the merge history, nobody else’s, and the merge can still be undone', function () {
+        [$loser, $winner] = [spot('Clara 1'), spot('Clara 2')];
+        $save = function (PlaceList $list, ?User $author, string $note) use ($loser, $winner): PlaceList {
+            // On both places, so the merge drops the loser's row and keeps it in the snapshot.
+            $list->items()->create(['place_id' => $winner->id]);
+            $list->items()->create(['place_id' => $loser->id, 'note' => $note, 'added_by_user_id' => $author?->id]);
+
+            return $list;
+        };
+        $save(groupOf($this->ana, [$this->beto]), $this->beto, 'grupo de beto');
+        $anas = $save(groupOf($this->ana, [$this->beto], 'Otro'), $this->ana, 'grupo de ana');
+        $save(PlaceList::factory()->for($this->beto)->create(), null, 'lista de beto');
+        $gone = $save(PlaceList::factory()->for($this->beto)->create(), null, 'lista borrada de beto');
+        $evas = $save(PlaceList::factory()->for($this->eva)->create(), null, 'lista de eva');
+        app(PlaceMerger::class)->merge($winner, $loser);
+        $gone->delete();
+        $kept = fn (): array => collect(PlaceMerge::query()->sole()->source_snapshot['collections']['place_list_items']['dropped_rows'])
+            ->map(fn (array $row): array => [$row['note'], $row['added_by_user_id']])->all();
+        expect($kept())->toHaveCount(5)->and($kept()[0])->toBe(['grupo de beto', $this->beto->id]);
+
+        app(UserDataPurger::class)->purge($this->beto);
+
+        expect($kept())->toBe([
+            [null, null], ['grupo de ana', $this->ana->id], [null, null], [null, null], ['lista de eva', null],
+        ]);
+
+        app(PlaceMerger::class)->unmerge(PlaceMerge::query()->sole());
+
+        $back = DB::table('place_list_items')->where('place_id', $loser->id)->orderBy('id')->get();
+        expect($back->pluck('note')->all())->toBe([null, 'grupo de ana', 'lista de eva'])
+            ->and($anas->items()->count())->toBe(2)->and($evas->items()->count())->toBe(2);
+    });
+
+    it('does not let a merge or an undo in flight carry a note past the purge', function () {
+        [$loser, $winner] = [spot('Clara 1'), spot('Clara 2')];
+        $group = groupOf($this->ana, [$this->beto]);
+        $group->items()->create(['place_id' => $winner->id]);
+        $group->items()->create(['place_id' => $loser->id, 'note' => 'de beto', 'added_by_user_id' => $this->beto->id]);
+        // One connection cannot race itself, so: what is locked, and in which order?
+        $sql = [];
+        DB::listen(function ($query) use (&$sql): void {
+            $sql[] = $query->sql;
+        });
+        $at = function (string $start, string $end = '') use (&$sql): array {
+            return array_keys(array_filter($sql, fn (string $q): bool => str_starts_with($q, $start) && str_ends_with($q, $end)));
+        };
+
+        app(PlaceMerger::class)->merge($winner, $loser);
+        expect($at('select * from "place_list_items"', ' for update'))->toHaveCount(1);
+
+        $sql = [];
+        app(UserDataPurger::class)->purge($this->beto);
+        $erased = $at('update place_merges set source_snapshot');
+        expect($erased)->toHaveCount(2)
+            ->and($erased[0])->toBeLessThan($at('update "place_list_items"')[0])
+            ->and($erased[1])->toBeGreaterThan($at('delete from "place_lists"')[0]);
+    });
+
     it('exports the groups they are in and only the places they added', function () {
         $group = groupOf($this->ana, [$this->beto]);
         $group->items()->create(['place_id' => spot('De Ana')->id, 'note' => 'ajena', 'added_by_user_id' => $this->ana->id]);
