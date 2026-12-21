@@ -22,7 +22,6 @@ export type Me = {
   country_code: string | null;
   /** `country_code` localized by the API (Accept-Language) — display only. */
   country_name: string | null;
-  preferred_analysis_model: string | null;
   stripe_connect_onboarded: boolean;
   email_verified_at: string | null;
   created_at: string | null;

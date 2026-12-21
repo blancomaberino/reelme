@@ -24,7 +24,10 @@ class ShareResource extends JsonResource
     public function toArray(Request $request): array
     {
         $post = $this->sourcePost;
-        $run = $this->analysisRuns->sortByDesc('id')->first();
+        // The run the pipeline chose, not the newest one: the chain may record a
+        // failed step (engine down, over budget) after the answer it kept.
+        $run = $this->analysisRuns->firstWhere('id', $this->analysis_run_id)
+            ?? $this->analysisRuns->sortByDesc('id')->first();
 
         return [
             'id' => (string) $this->id,
@@ -43,7 +46,9 @@ class ShareResource extends JsonResource
                 'model' => $run->model,
                 'status' => $run->status->value,
                 'confidence' => $run->overall_confidence !== null ? (float) $run->overall_confidence : null,
-                'extraction' => $run->result_json,
+                // Only the chosen run's payload: another run's is an answer the
+                // pipeline has not accepted, or one a moderator purged.
+                'extraction' => $run->id === $this->analysis_run_id ? $run->result_json : null,
             ],
             'failure' => $this->failurePayload(),
             // Confirm-before-publish (T-098): true when the sharer can skip the
@@ -213,8 +218,8 @@ class ShareResource extends JsonResource
             'fetch_auth_required' => 'This post is private. Link the account or upload it manually.',
             'media_too_large' => 'The video is too large to process.',
             'ffmpeg_error', 'transcribe_error' => "We couldn't process the video.",
-            'ollama_unreachable', 'invalid_model_output' => 'Analysis failed. Please try again.',
-            'cost_cap_exceeded' => 'Daily analysis limit reached. Try again tomorrow.',
+            'ollama_unreachable', 'invalid_model_output', 'cost_cap_exceeded' => 'Analysis failed. Please try again.',
+            'quota_exhausted' => 'Daily analysis limit reached. Try again tomorrow.',
             'geocode_failed', 'resolve_conflict' => "We couldn't pin this place.",
             default => 'Something went wrong.',
         };

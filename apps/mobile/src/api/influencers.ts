@@ -14,11 +14,3 @@ export type InfluencerResponse = {
   data: InfluencerProfile;
   meta: { viewer: InfluencerViewer };
 };
-
-/** One selectable analysis model (GET /analysis/models). */
-export type AnalysisModel = {
-  id: string;
-  label: string;
-  provider: string;
-  available: boolean;
-};

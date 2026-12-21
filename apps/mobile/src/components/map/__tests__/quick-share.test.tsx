@@ -140,13 +140,11 @@ it('gives a private post a way out: adding it by hand', async () => {
   expect(mockRouter.push).toHaveBeenCalledWith('/(main)/share');
 });
 
-it('sends someone out of analyses to the settings that change it', async () => {
-  const onClose = await submitInto({ status: 'review', failure: { code: 'quota_exhausted', message: 'x' } });
+it('does not offer adding by hand to someone out of analyses, because that spends the same budget', async () => {
+  await submitInto({ status: 'failed', failure: { code: 'quota_exhausted', message: 'x' } });
 
-  fireEvent.press(screen.getByText('AI model settings'));
-
-  expect(onClose).toHaveBeenCalled();
-  expect(mockRouter.push).toHaveBeenCalledWith('/settings');
+  expect(screen.getByText('Try again')).toBeOnTheScreen();
+  expect(screen.queryByText('Add by hand')).toBeNull();
 });
 
 it('names the stage and says closing is safe while the share is processing', async () => {

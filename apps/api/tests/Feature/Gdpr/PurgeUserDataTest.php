@@ -22,6 +22,7 @@ use App\Models\Report;
 use App\Models\Share;
 use App\Models\SourcePost;
 use App\Models\User;
+use App\Repositories\AiModelChainRepository;
 use App\Services\Gdpr\UserDataPurger;
 use App\Services\Ledger\LedgerLine;
 use App\Services\Ledger\LedgerService;
@@ -349,6 +350,20 @@ it('stops a purged admin being the recorded decider on retained moderation rows'
     // linked to every report they ever closed.
     expect($report->fresh()->resolved_by_user_id)->toBeNull()
         ->and($report->fresh()->status)->toBe(ReportStatus::Resolved);
+});
+
+it('stops a purged admin being named on the AI model orders they saved', function () {
+    ['user' => $admin] = gdprPurgeFixture();
+    $other = User::factory()->admin()->create();
+    $orders = app(AiModelChainRepository::class);
+    $theirs = $orders->record('anthropic', ['local'], $admin);
+    $kept = $orders->record('anthropic', ['claude-haiku-5-5'], $other);
+
+    app(UserDataPurger::class)->purge($admin);
+
+    expect($theirs->fresh()->set_by_user_id)->toBeNull()
+        ->and($theirs->fresh()->steps)->toBe(['local']) // the order itself stays on record
+        ->and($kept->fresh()->set_by_user_id)->toBe($other->id);
 });
 
 it('deletes an invitation addressed TO the purged user', function () {

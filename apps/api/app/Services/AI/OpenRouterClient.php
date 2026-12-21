@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Http;
 
 /**
  * The remote (hosted) analysis engine: OpenRouter chat-completions. Drops into
- * ModelRouter as the `openrouter` binding (replacing T-019's NullRemoteEngine).
+ * ModelRouter as the `openrouter` binding.
  * Keyframes ride as base64 data-URI image parts (R2 keyframe URLs are private);
  * cost comes inline from `usage.cost` because we request `usage.include`.
  */
@@ -63,7 +63,7 @@ class OpenRouterClient implements AnalysisEngine
                     'HTTP-Referer' => (string) config('ai.openrouter.referer'),
                     'X-Title' => (string) config('ai.openrouter.title'),
                 ])
-                ->timeout((int) config('ai.openrouter.timeout', 180))
+                ->timeout((int) ($request->timeoutSeconds ?? config('ai.openrouter.timeout', 180)))
                 ->connectTimeout(5)
                 ->post('/chat/completions', $payload);
         } catch (ConnectionException $e) {
@@ -78,21 +78,25 @@ class OpenRouterClient implements AnalysisEngine
             throw new GenerationFailed('OpenRouter returned HTTP '.$response->status());
         }
 
-        $content = $response->json('choices.0.message.content');
-        if (! is_string($content) || $content === '') {
-            throw new GenerationFailed('OpenRouter returned an empty message.');
-        }
-
         $promptTokens = $response->json('usage.prompt_tokens');
         $completionTokens = $response->json('usage.completion_tokens');
         $cost = $response->json('usage.cost');
+        $inputTokens = is_numeric($promptTokens) ? (int) $promptTokens : null;
+        $outputTokens = is_numeric($completionTokens) ? (int) $completionTokens : null;
+        $costUsd = is_numeric($cost) ? (float) $cost : 0.0;
+
+        $content = $response->json('choices.0.message.content');
+        if (! is_string($content) || $content === '') {
+            // An empty answer is billed too: the failure carries its cost to book.
+            throw new GenerationFailed('OpenRouter returned an empty message.', $costUsd, $inputTokens, $outputTokens);
+        }
 
         return new GenerationResult(
             rawText: $content,
             model: (string) ($response->json('model') ?? $model),
-            inputTokens: is_numeric($promptTokens) ? (int) $promptTokens : null,
-            outputTokens: is_numeric($completionTokens) ? (int) $completionTokens : null,
-            costUsd: is_numeric($cost) ? (float) $cost : 0.0,
+            inputTokens: $inputTokens,
+            outputTokens: $outputTokens,
+            costUsd: $costUsd,
         );
     }
 

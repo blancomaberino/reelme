@@ -8,6 +8,7 @@ use App\Filament\Widgets\AnalysisCostOverview;
 use App\Models\AnalysisRun;
 use App\Models\Share;
 use App\Models\User;
+use App\Repositories\AiModelChainRepository;
 use App\Services\Observability\AnalysisCosts;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -39,7 +40,8 @@ function costRun(AnalysisEngine $engine, float $cost, ?Carbon $finishedAt = null
     ]);
 }
 
-it('sums spend and computes the remote fallback rate', function () {
+it('sums spend and computes the fallback rate', function () {
+    config()->set('ai.local_first', true);
     costRun(AnalysisEngine::Local, 0.0);
     costRun(AnalysisEngine::Local, 0.0);
     costRun(AnalysisEngine::OpenRouter, 0.04);
@@ -47,8 +49,8 @@ it('sums spend and computes the remote fallback rate', function () {
 
     $summary = app(AnalysisCosts::class)->summary(now()->subDay());
 
-    // 04 §8: the fallback rate is the share of runs that went to the PAID
-    // engine. It is the number that tells you local inference is failing while
+    // 04 §8: under local-first, the fallback rate is the share of runs that
+    // went to the PAID engine. It is the number that tells you local inference is failing while
     // everything still looks like it is working.
     expect($summary['spend_usd'])->toBe(0.1)
         ->and($summary['runs'])->toBe(4)
@@ -236,4 +238,79 @@ it('still caches when the window start moves, which is every single call', funct
     // promised caching; the widget recomputed a 30-day group-by on every poll.
     // Without the minute bucket the assertion below reads 5.1.
     expect($costs->summary(now()->subDay())['spend_usd'])->toBe(0.1);
+});
+
+it('counts every run past the first chain step as fallback, a pricier Claude included', function () {
+    $this->actingAs(User::factory()->admin()->create());
+    costRun(AnalysisEngine::Anthropic, 0.004, model: 'claude-haiku-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.004, model: 'claude-haiku-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.23, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::Local, 0.0);
+
+    // Haiku → Opus stays on one engine: an engine-based rate would read 25%
+    // and hide the escalation that costs money.
+    Livewire::test(AnalysisCostOverview::class)
+        ->assertSee('50.0%')
+        ->assertSee('claude-haiku-5-5');
+});
+
+it('counts the paid engine as the fallback under local_first', function () {
+    config()->set('ai.local_first', true);
+    $this->actingAs(User::factory()->admin()->create());
+    costRun(AnalysisEngine::OpenRouter, 0.05);
+    costRun(AnalysisEngine::Local, 0.0);
+    costRun(AnalysisEngine::Local, 0.0);
+    costRun(AnalysisEngine::Local, 0.0);
+
+    Livewire::test(AnalysisCostOverview::class)
+        ->assertSee('25.0%')
+        ->assertSee('(local)');
+});
+
+it('starts the fallback rate over when an admin changes the model order', function () {
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    costRun(AnalysisEngine::Anthropic, 0.004, model: 'claude-haiku-5-5')->forceFill(['started_at' => now()])->save();
+    $this->travel(5)->minutes();
+    app(AiModelChainRepository::class)->record('anthropic', ['claude-sonnet-5-5', 'local'], $admin);
+
+    // The old Haiku run was a first step then: against Sonnet it would read 100% fallback.
+    Livewire::test(AnalysisCostOverview::class)
+        ->assertSee('No runs yet since the model order changed (claude-sonnet-5-5 first)')
+        ->assertSee('1 runs'); // spend and volume still cover the whole window
+
+    $this->travel(5)->minutes();
+    foreach (['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'gemma3:12b'] as $model) {
+        costRun($model === 'gemma3:12b' ? AnalysisEngine::Local : AnalysisEngine::Anthropic, 0.07, model: $model)
+            ->forceFill(['started_at' => now()])->save();
+    }
+    Cache::flush();
+
+    expect(app(AnalysisCosts::class)->summary(now()->subDay()))
+        ->toMatchArray(['runs' => 5, 'first_step' => 'claude-sonnet-5-5', 'fallback_rate' => 0.25]);
+});
+
+it('labels and colours each engine on the daily chart, Claude apart from historic OpenRouter', function () {
+    $this->actingAs(User::factory()->admin()->create());
+    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::OpenRouter, 0.05);
+    costRun(AnalysisEngine::Local, 0.0);
+
+    $datasets = collect((fn () => $this->getData())->call(new AnalysisCostChart)['datasets'])->keyBy('label');
+
+    expect($datasets->keys()->sort()->values()->all())->toBe(['Claude', 'Local (Ollama)', 'OpenRouter'])
+        ->and($datasets['Claude']['borderColor'])->not->toBe($datasets['OpenRouter']['borderColor'])
+        ->and($datasets['Local (Ollama)']['borderColor'])->toBe(AnalysisEngine::Local->colors()['border']);
+});
+
+it('ranks runs that never got a price last, not first', function () {
+    // Postgres sorts NULL first on DESC: a skipped local step has no cost at all.
+    $quiet = User::factory()->create(['username' => 'quiet']);
+    costRun(AnalysisEngine::Local, 0.0, null, $quiet, null, 'gemma3:12b')->forceFill(['cost_usd' => null])->save();
+    costRun(AnalysisEngine::Anthropic, 0.01, null, User::factory()->create(['username' => 'paying']), null, 'claude-haiku-5-5');
+
+    $costs = app(AnalysisCosts::class);
+
+    expect(array_column($costs->byModel(now()->subDay()), 'model'))->toBe(['claude-haiku-5-5', 'gemma3:12b'])
+        ->and(array_column($costs->topSpenders(now()->subDay()), 'username'))->toBe(['paying', 'quiet']);
 });

@@ -10,7 +10,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Public profile shape (T-036, 03 §2.9). NEVER reuse the /me resource here:
- * email, role flags (beyond is_influencer), model preference and any billing
+ * email, role flags (beyond is_influencer) and any billing
  * fields must not appear on a public surface. Counter keys are stable now —
  * follower counts populate with T-037.
  *

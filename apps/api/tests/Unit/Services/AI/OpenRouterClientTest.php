@@ -14,6 +14,7 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 beforeEach(function () {
+    config()->set('ai.remote_driver', 'openrouter'); // its curated list drives json-schema support
     config()->set('ai.openrouter.url', 'https://openrouter.test/api/v1');
     config()->set('ai.openrouter.api_key', 'sk-test');
     config()->set('ai.openrouter.default_model', 'google/gemini-2.0-flash-001');
@@ -108,14 +109,38 @@ it('throws GenerationFailed on a 500', function () {
     openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
 })->throws(GenerationFailed::class);
 
-it('throws GenerationFailed on an empty message', function () {
-    Http::fake(['*/chat/completions' => Http::response(orResponse(['choices' => [['message' => ['content' => '']]]]))]);
+it('carries the cost of an empty message, which is billed too', function () {
+    Http::fake(['*/chat/completions' => Http::response(orResponse([
+        'choices' => [['message' => ['content' => '']]],
+        'usage' => ['prompt_tokens' => 900, 'completion_tokens' => 40, 'cost' => 0.0123],
+    ]))]);
 
-    openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
-})->throws(GenerationFailed::class);
+    try {
+        openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
+        $this->fail('an empty message must not be a result');
+    } catch (GenerationFailed $e) {
+        expect([$e->costUsd, $e->inputTokens, $e->outputTokens])->toBe([0.0123, 900, 40]);
+    }
+});
 
 it('throws EngineUnavailable when no API key is configured', function () {
     config()->set('ai.openrouter.api_key', '');
 
     openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
 })->throws(EngineUnavailable::class);
+
+it('honours a per-call timeout, and falls back to the configured one', function () {
+    config()->set('ai.openrouter.timeout', 180);
+    $timeouts = [];
+    Http::fake(function ($request, array $options) use (&$timeouts) {
+        $timeouts[] = $options['timeout'];
+
+        return Http::response(['choices' => [['message' => ['content' => 'ok']]]]);
+    });
+    $ask = fn (?float $seconds) => (new OpenRouterClient(new CuratedModels))->generate(new GenerationRequest('s', [GenerationPart::text('u')], timeoutSeconds: $seconds));
+
+    $ask(30.0);
+    $ask(null);
+
+    expect($timeouts)->toBe([30, 180]);
+});

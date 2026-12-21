@@ -26,7 +26,6 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     is_public: true,
     country_code: null,
     country_name: null,
-    preferred_analysis_model: null,
     stripe_connect_onboarded: false,
     email_verified_at: null,
     created_at: null,

@@ -400,6 +400,7 @@ class UserDataPurger
         // decision is the record we keep, the decider is not.
         DB::table('reports')->where('resolved_by_user_id', $id)->update(['resolved_by_user_id' => null]);
         DB::table('takedown_requests')->where('actioned_by_user_id', $id)->update(['actioned_by_user_id' => null]);
+        DB::table('ai_model_chains')->where('set_by_user_id', $id)->update(['set_by_user_id' => null]);
 
         // A code THIS user scanned as venue staff: the redemption is the
         // restaurant's billing record, the scanner's identity is not.
@@ -520,7 +521,6 @@ class UserDataPurger
             // Self-declared and publicly displayed — the same class of personal
             // data as `bio`, so erasure has to reach it too (T-110).
             'country_code' => null,
-            'preferred_analysis_model' => null,
             'remember_token' => null,
             'two_factor_secret' => null,
             'two_factor_recovery_codes' => null,

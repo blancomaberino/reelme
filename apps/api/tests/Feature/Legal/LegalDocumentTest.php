@@ -332,17 +332,31 @@ it('states the same export retention and link lifetime the exporter uses', funct
     $es->assertSee("{$oembed} días", false);
 });
 
-it('discloses that analysis can leave our infrastructure for OpenRouter', function () {
+it('discloses that analysis leaves our infrastructure for Anthropic (Claude)', function () {
     // The single most consequential disclosure in the policy: frames and a
     // transcript of someone's shared video going to a third party. If a future
     // edit tidies this away the policy becomes untrue, not merely vaguer.
     $this->get('/privacy/en')->assertOk()
-        ->assertSee('OpenRouter', false)
-        ->assertSee('leave our servers', false);
+        ->assertSee('Anthropic', false)
+        ->assertSee('leave our servers', false)
+        ->assertSee('@handle of the', false) // a third party's identity goes too
+        ->assertSee('We choose which of these models is used', false)
+        ->assertDontSee('Analysis model', false) // the app no longer has that setting
+        ->assertSee('if it has no video, its photos', false)
+        ->assertSee('or the text you type', false)
+        ->assertSee('the company running the model we use', false) // OpenRouter is a broker
+        ->assertSee('OpenRouter', false);
 
     $this->get('/privacy/es')->assertOk()
-        ->assertSee('OpenRouter', false)
-        ->assertSee('salen de nuestros servidores', false);
+        ->assertSee('Anthropic', false)
+        ->assertSee('salen de nuestros servidores', false)
+        ->assertSee('@usuario de la', false)
+        ->assertSee('lo elegimos nosotros', false)
+        ->assertDontSee('Modelo de análisis', false)
+        ->assertSee('si no tiene video, sus fotos', false)
+        ->assertSee('o el que escribas en su lugar', false)
+        ->assertSee('empresa que opera el modelo que usamos', false)
+        ->assertSee('OpenRouter', false);
 });
 
 it('answers the tracking question both store questionnaires ask', function () {

@@ -25,7 +25,7 @@ What the Reelmap API needs to run, and the order to build it in (T-055,
 | **Redis** | Queue, cache, **and the scheduler's locks** | Not optional — see §4 |
 | **Meilisearch** | Federated search (T-031) | The app falls back to the collection driver, so a missing Meilisearch degrades search rather than breaking the app |
 | **ffmpeg** (>= 5.1) + **yt-dlp** | Media download and keyframe extraction, on the **worker** | Not app-server dependencies. A worker box without them, or with an older ffmpeg (Ubuntu 22.04 ships 4.4), fails every share with `ffmpeg_error` / `download_failed` |
-| **Ollama host** | Local inference; the paid engine is the fallback | See §5 — the cost consequence of getting this wrong is silent |
+| **Ollama host** | Local inference: the free step of the chain, before Opus | See §5 — the cost consequence of getting this wrong is silent |
 | **Object storage** (Cloudflare R2 or S3) | Media, two private buckets | See §6 |
 
 ## 2. Order
@@ -54,7 +54,8 @@ OBSERVABILITY_ERROR_REPORTER=sentry
 SENTRY_LARAVEL_DSN=              # absent ⇒ falls back to `log`, NOT to silence
 HORIZON_ALERT_EMAIL=             # absent ⇒ long-wait alerts go nowhere at all
 
-OLLAMA_URL=                      # unreachable ⇒ every run silently uses the PAID engine
+ANTHROPIC_API_KEY=               # absent ⇒ no Claude step runs, everything goes to Ollama
+OLLAMA_URL=                      # unreachable ⇒ shares Haiku and Sonnet can't settle go to Opus
 MEDIA_DISK=media                 # local disks are dev-only
 
 DEPLOY_SECRET=                   # openssl rand -hex 16 — see below
@@ -111,8 +112,9 @@ runs** (there is a test pinning that pair — see the T-050 notes).
 
 `OLLAMA_URL` must be reachable **from the worker**, not from your laptop.
 
-Getting this wrong does not fail — it falls back to the paid remote engine on
-every single run. The symptom is a bill, and the place it shows up is the
+Getting this wrong does not fail: the shares Haiku and Sonnet could not settle
+skip the free local step and go to Opus. The symptom is a bill, and the place it
+shows up is the cost per run and the
 **remote-fallback rate** on `/admin` (04 §8 treats a sustained rate above 30% as
 a warning). Watch that number for the first day after any change here.
 

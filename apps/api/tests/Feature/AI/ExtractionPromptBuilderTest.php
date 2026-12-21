@@ -43,7 +43,7 @@ it('injects the posting account and ships the v9 poster-exclusion rule', functio
     $text = promptText($req);
 
     // The prompt version bumped, so drift is recorded on the analysis run.
-    expect($req->promptVersion)->toBe('extraction.v12');
+    expect($req->promptVersion)->toBe('extraction.v13');
 
     // The account is surfaced to the model — handle AND the informative display name.
     expect($text)->toContain('POSTED BY:')
@@ -98,6 +98,21 @@ it('ships the v12 dish-name-quality rule: a lone descriptor is not a dish', func
         ->toContain('DISH NAMES')
         ->toContain('COMPLETE, orderable menu item')
         ->toContain('is a DESCRIPTOR, not a dish');
+});
+
+it('ships the v13 venue-identification guidance: cross-check signals, trust written names over speech', function () {
+    // The venue is usually written somewhere — a sign, a menu header, a 📍 line
+    // or sticker — while the transcript is machine speech-to-text that mangles
+    // proper nouns. v13 tells the model where to look and which spelling wins.
+    $sys = promptFor('caption', null)->systemPrompt;
+
+    expect($sys)
+        ->toContain('IDENTIFYING THE VENUE')
+        ->toContain('location stickers (a 📍 pin')
+        ->toContain('a line starting with 📍')
+        ->toContain('machine-generated speech-to-text')
+        ->toContain('use the WRITTEN spelling')
+        ->toContain('two independent signals agree');
 });
 
 it('omits a redundant display name equal to the handle', function () {

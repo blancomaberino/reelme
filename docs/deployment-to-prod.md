@@ -124,6 +124,12 @@ reviewed by anyone qualified.
 If the wording changes, bump the `UPDATED` dates in `LegalDocumentController` in
 the same commit.
 
+- [ ] **Set the privacy policy's date to the day the Claude engine goes live**
+      (the day `ANTHROPIC_API_KEY` is set in production). The policy also promises
+      an in-app notice *before* a significant change takes effect, and the app has
+      no such notice: launching with this text needs none, but switching the
+      provider once there are users does.
+
 ## Phase 5 — Store credentials, secrets and keys (T-054)
 
 Detail and questionnaire answers: [`apps/mobile/docs/store-readiness.md`](../apps/mobile/docs/store-readiness.md).
@@ -185,7 +191,9 @@ notice.
 | If this is missing | What happens | How you would find out |
 |---|---|---|
 | **Scheduler cron** | Retention **never runs**. The ADR-010 72h window becomes infinite and originals accumulate — the copyright exposure R-07 exists to bound | Nothing. No error anywhere |
-| **`OLLAMA_URL` unreachable** | Every analysis silently uses the **paid** engine | The fallback rate on `/admin`, or the bill |
+| **`ANTHROPIC_API_KEY`** | The hosted steps of the model order are skipped without a run row, and every analysis runs on Ollama | The fallback rate on `/admin`, near 100% |
+| **A typo in `AI_ENGINE_CHAIN`** | An order saved on `/admin/ai-models` replaces this variable (and `AI_LOCAL_FIRST`): to change models in an incident use that page, not `.env`. Without a saved order, the unknown step is dropped, so every share can start on a dearer model. The fallback rate does not show it: its baseline is the same chain | `ai.chain: unknown step ignored` in the log, or the cost per run on `/admin` |
+| **`OLLAMA_URL` unreachable** | The free step before Opus is gone: shares that Haiku and Sonnet could not settle go to the dearest model | `ollama_unreachable` runs, or the bill |
 | **`SENTRY_LARAVEL_DSN`** | Error reporting falls back to `log` — not to silence, but not to anyone either | Nothing, until you need an incident you cannot reconstruct |
 | **`HORIZON_ALERT_EMAIL`** | The tuned long-wait thresholds alert nobody | Nothing |
 | **logrotate on the web-server access log** | The privacy policy says request data is "discarded after a limited time". `?near=lat,lng` is a QUERY PARAMETER, so every request carrying one writes the user's rounded coordinates into nginx/Caddy's access log — the map, `/offers`, and (since T-158) `GET /places` on every zone, dish or open-now change on the Tonight screen, which is the highest-frequency of the three — a sink this repository does not configure. With "Con mis tarjetas" on, the same requests also carry `cards[]`: the banks that person uses. Laravel's own channel prunes at `LOG_DAILY_DAYS`; the access log does not unless the box says so | Nothing. `LogRetentionTest` is green, `laravel-*.log` prunes on schedule, and `/var/log/nginx/*access.log` holds a year of coordinates |

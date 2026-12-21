@@ -65,7 +65,7 @@ it('validates a succeeded run — the extraction conforms to the extraction cont
     Sanctum::actingAs($owner);
 
     $share = contractShare(ShareStatus::Published, $owner);
-    AnalysisRun::create([
+    $run = AnalysisRun::create([
         'share_id' => $share->id,
         'engine' => AnalysisEngine::Local,
         'model' => 'qwen2.5-vl:7b',
@@ -75,6 +75,7 @@ it('validates a succeeded run — the extraction conforms to the extraction cont
         'started_at' => now()->subSeconds(20),
         'finished_at' => now(),
     ]);
+    $share->forceFill(['analysis_run_id' => $run->id])->save(); // as ExtractPlaceData::gate() does
 
     $data = assertShareContract($share);
 
@@ -87,7 +88,7 @@ it('rejects an extraction that drifts from the extraction contract', function ()
     Sanctum::actingAs($owner);
 
     $share = contractShare(ShareStatus::Published, $owner);
-    AnalysisRun::create([
+    $run = AnalysisRun::create([
         'share_id' => $share->id,
         'engine' => AnalysisEngine::Local,
         'model' => 'qwen2.5-vl:7b',
@@ -97,6 +98,7 @@ it('rejects an extraction that drifts from the extraction contract', function ()
         'started_at' => now(),
         'finished_at' => now(),
     ]);
+    $share->forceFill(['analysis_run_id' => $run->id])->save(); // as ExtractPlaceData::gate() does
 
     $data = $this->getJson("/api/v1/shares/{$share->id}")->assertOk()->json('data');
     $errors = ApiSchema::errors(ApiSchema::validate($data, 'share'));
@@ -155,7 +157,19 @@ it('validates the whole failure taxonomy on failed and review shares', function 
     'ollama_unreachable' => ['ollama_unreachable', ShareStatus::Failed],
     'invalid_model_output' => ['invalid_model_output', ShareStatus::Failed],
     'cost_cap_exceeded' => ['cost_cap_exceeded', ShareStatus::Failed],
+    'quota_exhausted' => ['quota_exhausted', ShareStatus::Failed],
     'unknown code falls back to generic copy' => ['some_future_code', ShareStatus::Failed],
+]);
+
+it('blames the daily limit only when the daily limit is the reason', function (string $code, bool $blamed) {
+    $owner = User::factory()->create();
+    Sanctum::actingAs($owner);
+    $share = Share::factory()->for($owner)->create(['status' => ShareStatus::Failed, 'failure_reason' => $code]);
+
+    expect(str_contains(assertShareContract($share)['failure']['message'], 'Daily analysis limit'))->toBe($blamed);
+})->with([
+    'daily budget used up' => ['quota_exhausted', true],
+    'no model fits the per-video cap' => ['cost_cap_exceeded', false],
 ]);
 
 it('validates a status_history derived from stage metrics', function () {
@@ -251,4 +265,29 @@ it('validates the shares index rows too', function () {
     foreach ($rows as $row) {
         expect(ApiSchema::errors(ApiSchema::validate($row, 'share')))->toBe([]);
     }
+});
+
+it('serves the run the pipeline chose, not a later failed step of the chain', function () {
+    $owner = User::factory()->create();
+    Sanctum::actingAs($owner);
+    $share = contractShare(ShareStatus::Review, $owner);
+
+    $run = fn (string $model, ?array $result) => AnalysisRun::create([
+        'share_id' => $share->id,
+        'engine' => AnalysisEngine::Anthropic,
+        'model' => $model,
+        'status' => AnalysisStatus::Failed,
+        'overall_confidence' => $result === null ? null : '0.300',
+        'result_json' => $result,
+        'started_at' => now(),
+        'finished_at' => now(),
+    ]);
+    $kept = $run('claude-haiku-5-5', contractExtraction());
+    $run('claude-opus-5-5', null); // cost cap, 529…: no answer
+    $share->forceFill(['analysis_run_id' => $kept->id])->save();
+
+    // Without the extraction the app has nothing to edit and leaves the review screen.
+    $analysis = assertShareContract($share)['analysis'];
+    expect($analysis['run_id'])->toBe((string) $kept->id)
+        ->and($analysis['extraction']['places'][0]['name'])->toBe('Lanzhou Beef Noodle House');
 });

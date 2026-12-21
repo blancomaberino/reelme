@@ -67,13 +67,6 @@ export function ShareReviewActions({ share, onLeave, onPublishedAsIs }: Props) {
           onPress={() => leaveFor(() => router.push('/(main)/share'))}
         />
       ) : null}
-      {wayOut.includes('aiSettings') ? (
-        <Button
-          title={t('shares.action.aiSettings')}
-          variant="secondary"
-          onPress={() => leaveFor(() => router.push('/settings'))}
-        />
-      ) : null}
       {publish.isError || retry.isError ? (
         <Text accessibilityRole="alert" style={[styles.error, { color: c.danger }]}>
           {t('common.error.general')}

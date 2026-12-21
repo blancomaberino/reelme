@@ -42,6 +42,7 @@ class FfmpegRunner
             width: isset($video['width']) ? (int) $video['width'] : null,
             height: isset($video['height']) ? (int) $video['height'] : null,
             hasAudio: $this->firstStream($streams, 'audio') !== null,
+            videoDurationMs: is_numeric($video['duration'] ?? null) ? (int) round((float) $video['duration'] * 1000) : null,
         );
     }
 

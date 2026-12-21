@@ -119,9 +119,9 @@ return [
         // own runtime. Alert per queue rather than leaving them uncovered.
         'redis:media' => 900,
         'redis:transcribe' => 900,
-        'redis:analyze' => 600,
-        'redis:resolve' => 600,
-        'redis:publish' => 600,
+        'redis:analyze' => 900,
+        'redis:resolve' => 900,
+        'redis:publish' => 900,
         // Housekeeping (T-050) runs one process with a 600s timeout and nobody
         // watching. Without its own threshold it inherits `redis:default`'s 60s
         // and a single normal purge would page as a backlog — the fastest way
@@ -265,7 +265,7 @@ return [
             'maxJobs' => 0,
             'memory' => 256,
             'tries' => 1,
-            'timeout' => 600, // model inference can be slow
+            'timeout' => 900, // model inference can be slow; >= ExtractPlaceData::$timeout, < redis retry_after (960)
             'nice' => 0,
         ],
         'supervisor-default' => [

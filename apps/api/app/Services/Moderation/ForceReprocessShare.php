@@ -2,6 +2,7 @@
 
 namespace App\Services\Moderation;
 
+use App\Enums\AnalysisStatus;
 use App\Jobs\Pipeline;
 use App\Models\Place;
 use App\Models\PlaceSource;
@@ -21,9 +22,14 @@ use Illuminate\Support\Facades\DB;
  * re-resolve (it no-ops while sources exist), the `forceExtract` flag makes
  * ExtractPlaceData re-invoke the LLM instead of reusing the old succeeded run,
  * and PublishShare's counters are recomputed (not summed) so nothing double-counts.
+ * The purged answer stops being a success, so no later reader (a plain retry
+ * after a failed re-run, the resolver, the API) can pick it up again.
  */
 class ForceReprocessShare
 {
+    /** `analysis_runs.error` of an answer a moderator threw away. */
+    public const SUPERSEDED = 'superseded:reprocess';
+
     public function __construct(private readonly PlacePublisher $publisher) {}
 
     /**
@@ -47,6 +53,13 @@ class ForceReprocessShare
             }
 
             $share->published_place_source_id = null;
+            // A re-run from `resolve` or later still needs the answer it resolves.
+            if (Pipeline::reaches('extract', $fromStage)) {
+                $share->analysis_run_id = null;
+                $share->analysisRuns()
+                    ->where('status', AnalysisStatus::Succeeded->value)
+                    ->update(['status' => AnalysisStatus::Failed->value, 'error' => self::SUPERSEDED]);
+            }
             $share->save();
 
             // Bypass the terminal-state guard: reset to the resume stage's entry

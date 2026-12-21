@@ -39,6 +39,14 @@ final class Pipeline
             : ShareStatus::Fetching;
     }
 
+    /** Whether a chain started at `$fromStage` still runs `$stage`. */
+    public static function reaches(string $stage, string $fromStage): bool
+    {
+        $stages = array_keys(self::STAGES);
+
+        return array_search($stage, $stages, true) >= array_search($fromStage, $stages, true);
+    }
+
     /**
      * Job instances for the full chain, or from `$fromStage` onward (retry).
      *

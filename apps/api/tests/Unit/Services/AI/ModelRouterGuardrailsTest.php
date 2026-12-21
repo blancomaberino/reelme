@@ -4,7 +4,6 @@ use App\Enums\AnalysisEngine as AnalysisEngineEnum;
 use App\Enums\AnalysisStatus;
 use App\Models\AnalysisRun;
 use App\Models\Share;
-use App\Models\User;
 use App\Services\AI\Contracts\AnalysisEngine;
 use App\Services\AI\CuratedModels;
 use App\Services\AI\Data\GenerationPart;
@@ -16,6 +15,7 @@ use App\Services\AI\Exceptions\QuotaExhausted;
 use App\Services\AI\LocalEngine;
 use App\Services\AI\ModelRouter;
 use App\Services\AI\OllamaClient;
+use App\Services\AI\RoutingChain;
 use App\Services\AI\SpendTracker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -26,7 +26,13 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
+// Local-first on the OpenRouter driver, with the pre-Claude estimate inputs the
+// cap arithmetic below was written against.
 beforeEach(function () {
+    config()->set('ai.local_first', true);
+    config()->set('ai.remote_driver', 'openrouter');
+    config()->set('ai.estimated_image_tokens', 800);
+    config()->set('ai.estimated_completion_tokens', 1500);
     config()->set('ai.ollama.url', 'http://ollama.test:11434');
     config()->set('ai.min_confidence', 0.5);
     config()->set('ai.max_cost_per_run', 0.10);
@@ -36,7 +42,7 @@ beforeEach(function () {
 
 function guardedRouter(AnalysisEngine $remote, SpendTracker $spend): ModelRouter
 {
-    return new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, $spend);
+    return new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, app(RoutingChain::class), $spend);
 }
 
 function guardRequest(): GenerationRequest
@@ -57,24 +63,14 @@ function localHealthyChat(): void
 
 $valid = fn (float $c) => fn (string $raw) => ValidationOutcome::valid(['place' => ['name' => 'X']], $c);
 
-it('downgrades a too-expensive pinned model to the cheapest curated model', function () use ($valid) {
-    localHealthyChat();
-    config()->set('ai.max_cost_per_run', 0.01); // Sonnet (~$0.025) exceeds; Gemini (~$0.0007) fits.
-    $share = Share::factory()->create();
-    $remote = new FakeRemoteEngine;
-
-    $run = guardedRouter($remote, new SpendTracker)->route($share, guardRequest(), $valid(0.9), 'anthropic/claude-sonnet-4');
-
-    expect($run->status)->toBe(AnalysisStatus::Succeeded)
-        ->and($remote->calledWithModels)->toBe(['google/gemini-2.0-flash-001']);
-});
-
-it('fails with cost_cap_exceeded when even the cheapest model is over the cap', function () use ($valid) {
+it('fails with cost_cap_exceeded when the only hosted model is over the cap', function () use ($valid) {
+    config()->set('ai.local_first', false);
+    config()->set('ai.openrouter.chain', 'anthropic/claude-sonnet-4');
     config()->set('ai.max_cost_per_run', 0.0000001); // nothing fits
     $share = Share::factory()->create();
 
     $route = fn () => guardedRouter(new FakeRemoteEngine, new SpendTracker)
-        ->route($share, guardRequest(), $valid(0.9), 'anthropic/claude-sonnet-4');
+        ->route($share, guardRequest(), $valid(0.9));
 
     expect($route)->toThrow(CostCapExceeded::class);
 
@@ -140,17 +136,4 @@ it('records spend for a billed remote run even when it fails validation', functi
 
     expect($route)->toThrow(AllEnginesFailed::class);
     expect($spend->todaySpendUsd($share->user_id))->toBe(0.004); // charged despite failure
-});
-
-it('routes a pinned local model through the local engine, not remote', function () use ($valid) {
-    localHealthyChat();
-    $user = User::factory()->create(['preferred_analysis_model' => 'qwen2.5-vl:7b']);
-    $share = Share::factory()->for($user)->create();
-    $remote = new FakeRemoteEngine;
-
-    $run = guardedRouter($remote, new SpendTracker)->route($share, guardRequest(), $valid(0.9));
-
-    expect($run->engine)->toBe(AnalysisEngineEnum::Local)
-        ->and($run->model)->toBe('qwen2.5-vl:7b')
-        ->and($remote->calledWithModels)->toBe([]); // remote never attempted
 });

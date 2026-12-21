@@ -54,7 +54,10 @@ it('renders the mapped copy + actions for each failure reason', async () => {
   const cases = [
     { code: 'fetch_unavailable', title: 'Couldn’t load the post', retry: true, addManually: true },
     { code: 'fetch_auth_required', title: 'This post is private', retry: false, addManually: true },
-    { code: 'quota_exhausted', title: 'Out of analyses', retry: false, addManually: false },
+    { code: 'quota_exhausted', title: 'Out of analyses', retry: true, addManually: false },
+    { code: 'invalid_model_output', title: 'The analysis didn’t work out', retry: true, addManually: true },
+    { code: 'ollama_unreachable', title: 'The analysis didn’t work out', retry: true, addManually: false },
+    { code: 'cost_cap_exceeded', title: 'The analysis didn’t work out', retry: true, addManually: false },
     // generic fallback for an unknown code on a (retryable) failed share → both
     { code: 'mystery_reason', title: 'Something went wrong', retry: true, addManually: true },
   ] as const;
@@ -98,7 +101,7 @@ it('shows a not-found message when the share fails to load', async () => {
   expect(await screen.findByText('This share couldn’t be found.')).toBeOnTheScreen();
 });
 
-it('routes the failure actions to the composer / settings', async () => {
+it('routes the failure actions to the composer', async () => {
   // fetch_auth_required → only "Add by hand"
   mock.onGet('/shares/1').reply(200, {
     data: shareDetail({ status: 'review', failure: { code: 'fetch_auth_required', step: 'fetch', message: 'x', manual_fallback: true } }),
@@ -106,16 +109,6 @@ it('routes the failure actions to the composer / settings', async () => {
   render(<StatusScreen />, { wrapper: Providers });
   fireEvent.press(await screen.findByText('Add by hand'));
   expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/share');
-
-  // quota_exhausted → "AI model settings"
-  qc.clear();
-  mock.reset();
-  mock.onGet('/shares/1').reply(200, {
-    data: shareDetail({ status: 'failed', failure: { code: 'quota_exhausted', step: null, message: 'x', manual_fallback: false } }),
-  });
-  render(<StatusScreen />, { wrapper: Providers });
-  fireEvent.press(await screen.findByText('AI model settings'));
-  expect(mockRouter.push).toHaveBeenCalledWith('/settings');
 });
 
 it('marks the stepper error at the stage the pipeline stopped, not "all done"', async () => {

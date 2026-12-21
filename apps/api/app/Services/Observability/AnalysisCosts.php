@@ -3,6 +3,8 @@
 namespace App\Services\Observability;
 
 use App\Enums\AnalysisEngine;
+use App\Services\AI\CuratedModels;
+use App\Services\AI\RoutingChain;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -22,6 +24,8 @@ use Illuminate\Support\Facades\DB;
 class AnalysisCosts
 {
     private const TTL = 60;
+
+    public function __construct(private readonly RoutingChain $chain) {}
 
     /**
      * Daily spend per engine, oldest first — the shape a chart wants.
@@ -90,7 +94,7 @@ class AnalysisCosts
             ->whereNotNull('finished_at')
             ->where('finished_at', '>=', $since)
             ->groupBy('model', 'engine')
-            ->orderByDesc('cost')
+            ->orderByRaw('cost DESC NULLS LAST')
             ->get()
             ->map(fn ($row) => [
                 'model' => (string) $row->model,
@@ -116,7 +120,7 @@ class AnalysisCosts
             ->whereNotNull('analysis_runs.finished_at')
             ->where('analysis_runs.finished_at', '>=', $since)
             ->groupBy('shares.user_id', 'users.username')
-            ->orderByDesc('cost')
+            ->orderByRaw('cost DESC NULLS LAST')
             ->limit($limit)
             ->get()
             ->map(fn ($row) => [
@@ -131,33 +135,53 @@ class AnalysisCosts
     /**
      * The headline numbers.
      *
-     * `fallback_rate` is the share of runs that went to the paid remote engine.
-     * 04 §8 treats a sustained rate above 30% as a warning: it means local
-     * inference is failing or refusing, and the cost curve has quietly changed
-     * shape while everything still looks like it is working.
+     * `fallback_rate` is the share of runs that were not on the first step of the
+     * routing order (`first_step`: Haiku by default, local under local_first).
+     * 04 §8 treats a sustained rate above 30% as a warning: the first step is
+     * failing or unsure, and the cost curve has quietly changed shape while
+     * everything still looks like it is working. Only runs started since an admin
+     * last changed the order count: the ones before it had another first step, and
+     * a rotation must not raise the alarm it answers. A change of the server
+     * configuration leaves no date, so after one it reads high until the window
+     * has rolled past it.
      *
-     * @return array{spend_usd: float, runs: int, fallback_rate: float|null, avg_cost_usd: float|null}
+     * @return array{spend_usd: float, runs: int, first_step: string, fallback_rate: float|null, avg_cost_usd: float|null}
      */
     public function summary(Carbon $since): array
     {
-        return $this->remember('summary:'.$this->bucket($since), function () use ($since): array {
+        $change = $this->chain->lastChange();
+        $first = $this->chain->stepsAfter($change)[0];
+        $orderSince = $change?->created_at->greaterThan($since) ? $change->created_at : null;
+
+        return $this->remember("summary:{$first}:{$change?->id}:".$this->bucket($since), function () use ($since, $first, $orderSince): array {
+            // By engine for local (any Ollama tag is the local step), by model
+            // for a hosted step: Haiku → Opus stays on one engine.
+            [$column, $value] = $first === CuratedModels::LOCAL ? ['engine', AnalysisEngine::Local->value] : ['model', $first];
+
+            // `started_at` is nullable; such a row is dated by its end.
+            $counted = 'COALESCE(started_at, finished_at) >= ?';
+            $countedSince = $orderSince ?? Carbon::createFromTimestampUTC(0);
+
             $row = DB::table('analysis_runs')
                 ->selectRaw('COUNT(*) AS runs, SUM(cost_usd) AS cost')
-                ->selectRaw('SUM(CASE WHEN engine = ? THEN 1 ELSE 0 END) AS remote', [AnalysisEngine::OpenRouter->value])
+                ->selectRaw("COUNT(*) FILTER (WHERE {$counted}) AS on_order", [$countedSince])
+                ->selectRaw("COUNT(*) FILTER (WHERE {$counted} AND {$column} <> ?) AS fallback", [$countedSince, $value])
                 ->whereNotNull('finished_at')
                 ->where('finished_at', '>=', $since)
                 ->first();
 
             $runs = (int) ($row->runs ?? 0);
+            $onOrder = (int) ($row->on_order ?? 0);
             $cost = round((float) ($row->cost ?? 0), 4);
 
             return [
                 'spend_usd' => $cost,
                 'runs' => $runs,
+                'first_step' => $first,
                 // Null rather than 0 on an empty window: "0% fallback" and "no
                 // runs at all" are very different states, and one of them means
                 // the pipeline has stopped.
-                'fallback_rate' => $runs === 0 ? null : round((int) $row->remote / $runs, 4),
+                'fallback_rate' => $onOrder === 0 ? null : round((int) $row->fallback / $onOrder, 4),
                 'avg_cost_usd' => $runs === 0 ? null : round($cost / $runs, 4),
             ];
         });

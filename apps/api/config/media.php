@@ -83,9 +83,13 @@ return [
     // Keyframe extraction (PrepareMedia): scene-change threshold, hard frame cap,
     // the <min_scene_frames fallback to uniform sampling, and output sizing.
     'scene_threshold' => (float) env('MEDIA_SCENE_THRESHOLD', 0.3),
+    // At most 12: ExtractionPromptBuilder::MAX_FRAMES sends the first 12, so a
+    // higher value would drop the clip's closing frames.
     'max_keyframes' => (int) env('MEDIA_MAX_KEYFRAMES', 12),
     'min_scene_frames' => (int) env('MEDIA_MIN_SCENE_FRAMES', 4),
-    'keyframe_longest_edge' => (int) env('MEDIA_KEYFRAME_EDGE', 1024),
+    // 1568 px keeps menu prices and storefront signs legible to the model
+    // (Claude reads up to 2576 px; cost grows with the pixel area).
+    'keyframe_longest_edge' => (int) env('MEDIA_KEYFRAME_EDGE', 1568),
     'thumbnail_edge' => (int) env('MEDIA_THUMBNAIL_EDGE', 640),
     'audio_sample_rate' => (int) env('MEDIA_AUDIO_SAMPLE_RATE', 16000),
 ];

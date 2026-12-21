@@ -3,8 +3,9 @@
 namespace App\Support;
 
 /**
- * The one place a comma-separated query parameter (`?include=a,b`,
- * `?types=a,b`) becomes a list of members.
+ * The one place a comma-separated value — a query parameter (`?include=a,b`,
+ * `?types=a,b`) or an env-driven config list (`ai.*.chain`) — becomes a list of
+ * members.
  *
  * A neutral leaf: two FormRequests need this parse and neither may depend on
  * the other. They had the same six-token expression each, down to the

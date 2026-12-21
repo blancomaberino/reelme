@@ -139,7 +139,7 @@
       </tr>
       <tr>
         <td>Analizar las publicaciones que compartís y ubicar los lugares</td>
-        <td>Enlaces compartidos, video y audio de la publicación</td>
+        <td>Enlaces compartidos, video, fotos, audio y texto de la publicación (o el que escribas en su lugar), y la cuenta que la publicó</td>
         <td>Ejecución del contrato</td>
       </tr>
       <tr>
@@ -181,23 +181,27 @@
   <h2 id="ia">Cómo se analiza lo que compartís</h2>
   <p>
     Cuando compartís una publicación con Reelmap, esto es exactamente lo que pasa: descargamos el contenido
-    público de esa publicación, extraemos algunos fotogramas y el audio, transcribimos el audio a texto y
-    le pasamos esos fotogramas y esa transcripción a un modelo de inteligencia artificial que identifica de
-    qué lugar se está hablando. Con ese resultado buscamos el local en Google Places para obtener su
-    dirección y coordenadas.
+    público de esa publicación, extraemos algunos fotogramas (o, si no tiene video, sus fotos) y el
+    audio, transcribimos el audio a texto y le pasamos esos fotogramas o fotos, esa transcripción, el texto de
+    la publicación (o el que escribas en su lugar) y el nombre y @usuario de la cuenta que la publicó a un
+    modelo de inteligencia artificial que identifica de qué lugar se está hablando. Con ese resultado buscamos
+    el local en Google Places para obtener su dirección y coordenadas.
   </p>
   <div class="note">
     <p>
-      El modelo que hace ese trabajo corre <strong>en nuestra propia infraestructura</strong> siempre que
-      esté disponible. Si no lo está, o si elegiste un modelo específico en Ajustes, el análisis se hace a
-      través de <strong>OpenRouter</strong>, un proveedor externo: en ese caso los fotogramas y la
-      transcripción salen de nuestros servidores hacia ese proveedor. Podés ver y elegir el modelo en
-      <em>Ajustes → Modelo de análisis</em>.
+      El modelo que hace ese trabajo es <strong>Claude</strong>, de <strong>Anthropic</strong>, un proveedor
+      externo: los fotogramas o fotos, la transcripción, el texto y el nombre y @usuario de la cuenta que
+      hizo la publicación salen de nuestros servidores hacia Anthropic para que los analice. Si tenemos que
+      pasar a nuestro proveedor de respaldo, <strong>OpenRouter</strong>, esos mismos datos van a ese
+      proveedor, que los pasa a la empresa que opera el modelo que usamos (por ejemplo, Google u OpenAI). El
+      análisis también puede correr en un modelo de nuestra propia infraestructura, por ejemplo cuando el
+      proveedor no está disponible o su respuesta no es lo bastante segura. Cuál de
+      estos modelos se usa lo elegimos nosotros.
     </p>
   </div>
   <p>
     El video original se borra apenas termina el análisis y, en todo caso, dentro de las <strong>72 horas</strong>.
-    Solo conservamos los fotogramas y miniaturas que sirven para identificar el lugar. Las publicaciones
+    Solo conservamos los fotogramas, fotos y miniaturas que sirven para identificar el lugar. Las publicaciones
     originales nunca se rehospedan: siempre se muestran enlazadas o embebidas desde la plataforma donde están.
   </p>
 
@@ -233,7 +237,10 @@
   <ul>
     <li><strong>Google Places</strong> — para resolver la dirección y las coordenadas de un local.</li>
     <li><strong>Instagram, YouTube, TikTok y X</strong> — para leer los datos públicos de la publicación que compartiste.</li>
-    <li><strong>OpenRouter</strong> — cuando el análisis no corre en nuestra infraestructura (ver la sección anterior).</li>
+    <li><strong>Anthropic</strong> (Claude) — analiza los fotogramas o fotos, la transcripción y el texto (o el que escribas) de una
+      publicación compartida, y el nombre y @usuario de la cuenta que la publicó (ver <a href="#ia">Cómo se analiza lo que compartís</a>).</li>
+    <li><strong>OpenRouter</strong> — nuestro proveedor de respaldo para ese mismo análisis, con los mismos datos, que pasa a la
+      empresa que opera el modelo que usamos.</li>
     <li><strong>Stripe</strong> — verificación de identidad y pagos a creadores.</li>
     <li><strong>Expo, Apple y Google</strong> — para entregar las notificaciones push a tu dispositivo.</li>
     <li><strong>Sentry</strong> — reportes de error, sin datos personales.</li>

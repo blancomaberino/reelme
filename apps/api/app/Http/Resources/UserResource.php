@@ -42,7 +42,6 @@ class UserResource extends JsonResource
             // locale — so no build ships a country dataset of its own.
             'country_code' => $this->country_code,
             'country_name' => Countries::name($this->country_code, RequestLocale::resolve($request)),
-            'preferred_analysis_model' => $this->preferred_analysis_model,
             'stripe_connect_onboarded' => $this->stripe_connect_onboarded_at !== null,
             'email_verified_at' => $this->email_verified_at?->toIso8601ZuluString(),
             'created_at' => $this->created_at?->toIso8601ZuluString(),
