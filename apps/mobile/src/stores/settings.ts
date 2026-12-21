@@ -3,7 +3,7 @@ import { create } from 'zustand';
 
 import { LOCALIZED_KEY_PREFIXES } from '@/api/keys';
 import { queryClient } from '@/api/query-client';
-import { readCards, sameCard } from '@/lib/my-cards';
+import { type AccountCards, applyCardChanges, cardChanges, noChanges, readCards, sameCard } from '@/lib/my-cards';
 
 export type Locale = 'es' | 'en';
 export type Currency = '$' | '€' | '£';
@@ -24,28 +24,62 @@ type SettingsState = {
   locale: Locale;
   currency: Currency;
   /**
-   * The cards this person pays with, as the labels the API lists. Stored on the
-   * device only: which banks somebody uses is theirs, and nothing here needs an
-   * account. "With my cards" sends them as a filter, so they stay out of the crash
-   * reports and the persisted query cache.
+   * The cards this person pays with, as the labels the API lists. A guest's live on
+   * the phone only; `api/my-cards.ts` keeps an account's in step with it. Which banks
+   * somebody uses is theirs, so they stay in SecureStore, out of the crash reports
+   * and the persisted query cache.
    */
   myCards: string[];
+  /** What the account had when last asked: the difference is what is left to send. */
+  cardsAccount: AccountCards | null;
+  /** Until the phone's list is read, an empty one means nothing. */
+  cardsLoaded: boolean;
   /** Persist + apply a new locale (subscribers re-render via the store). */
   setLocale: (locale: Locale) => void;
   /** Persist + apply the price-glyph currency symbol. */
   setCurrency: (currency: Currency) => void;
   /** Persist + add or remove one of the person's cards. */
   toggleMyCard: (card: string) => void;
+  /** The cards to save in this account. Another account's are dropped; a guest's join it. */
+  cardsFor: (accountId: string) => { cards: string[]; known: string[] };
+  /**
+   * Take the account's list, keeping what changed here since `sent`. True when there
+   * is such a change, still to be sent.
+   */
+  settleCards: (accountId: string, sent: string[], saved: string[]) => boolean;
   /** Forget them, here and on disk: they belong to whoever is signing out. */
   clearMyCards: () => Promise<void>;
   /** Load saved settings on boot; falls back to the Spanish / "$" defaults. */
   hydrate: () => Promise<void>;
 };
 
+/**
+ * One change to the saved cards at a time, in the order they were made: a write still
+ * on its way at sign-out must not land after the delete and leave them for whoever
+ * signs in next.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+
+function enqueue(write: () => Promise<void>): Promise<void> {
+  const done = queue.then(write);
+  queue = done.catch(() => undefined);
+  return done;
+}
+
+/** One record, so an app closed halfway never keeps the cards without whose they are. */
+function saveCards(): void {
+  const { myCards: cards, cardsAccount: account } = useSettingsStore.getState();
+  void enqueue(() => SecureStore.setItemAsync(MY_CARDS_KEY, JSON.stringify({ cards, account }))).catch(() => {
+    // Best effort: they are still here until the app closes, and in the account.
+  });
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   locale: DEFAULT_LOCALE,
   currency: DEFAULT_CURRENCY,
   myCards: [],
+  cardsAccount: null,
+  cardsLoaded: false,
   setLocale: (locale) => {
     set({ locale });
     void SecureStore.setItemAsync(LOCALE_KEY, locale);
@@ -59,11 +93,31 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const without = current.filter((mine) => !sameCard(mine, card));
     const myCards = without.length === current.length ? [...current, card] : without;
     set({ myCards });
-    void SecureStore.setItemAsync(MY_CARDS_KEY, JSON.stringify(myCards));
+    saveCards();
+  },
+  cardsFor: (accountId) => {
+    const { cardsAccount } = get();
+    if (cardsAccount?.id !== accountId) {
+      // Somebody else's cards must not end up in this account.
+      if (cardsAccount) set({ myCards: [] });
+      set({ cardsAccount: { id: accountId, cards: [] } });
+      saveCards();
+    }
+    return { cards: get().myCards, known: get().cardsAccount?.cards ?? [] };
+  },
+  settleCards: (accountId, sent, saved) => {
+    const current = get().myCards;
+    const since = cardChanges(sent, current);
+    const next = applyCardChanges(saved, since);
+    // The same cards keep the same array: the map closes the open pin on a new one.
+    const myCards = noChanges(cardChanges(current, next)) ? current : next;
+    set({ myCards, cardsAccount: { id: accountId, cards: saved } });
+    saveCards();
+    return !noChanges(since);
   },
   clearMyCards: async () => {
-    set({ myCards: [] });
-    await SecureStore.deleteItemAsync(MY_CARDS_KEY);
+    set({ myCards: [], cardsAccount: null });
+    await enqueue(() => SecureStore.deleteItemAsync(MY_CARDS_KEY));
   },
   hydrate: async () => {
     const [savedLocale, savedCurrency, savedCards] = await Promise.all([
@@ -73,7 +127,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     ]);
     if (savedLocale === 'es' || savedLocale === 'en') set({ locale: savedLocale });
     if (savedCurrency === '$' || savedCurrency === '€' || savedCurrency === '£') set({ currency: savedCurrency });
-    if (savedCards) set({ myCards: readCards(savedCards) });
+    // Once: a later read could bring back what a save on its way has changed.
+    if (get().cardsLoaded) return;
+    const { cards, account } = readCards(savedCards);
+    set({ myCards: cards, cardsAccount: account, cardsLoaded: true });
   },
 }));
 

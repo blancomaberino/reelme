@@ -60,7 +60,7 @@ final class LegalDocumentController extends Controller
      * same commit as the wording.
      */
     private const UPDATED = [
-        'privacy' => '2026-08-13',
+        'privacy' => '2026-12-21',
         'terms' => '2026-08-13',
     ];
 

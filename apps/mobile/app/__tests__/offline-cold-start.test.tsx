@@ -1,5 +1,6 @@
 import { act, render, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import * as SecureStore from 'expo-secure-store';
 
 import RootLayout from '../_layout';
 import { api } from '@/api/client';
@@ -7,6 +8,7 @@ import { queryClient } from '@/api/query-client';
 import { clearToken, getToken, setToken } from '@/api/token';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
+import { makeMe } from '@/test/me-fixture';
 
 import { mockAsyncStorage } from '../../jest.setup';
 
@@ -126,18 +128,41 @@ it('still ends the session when the API rejects the token', async () => {
   expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
 });
 
-it('keeps the session, and the cards, when the API is down', async () => {
-  await setToken('tok_1');
-  seedPersistedMe();
-  useSettingsStore.setState({ myCards: ['Visa'] });
-  mock.onGet('/me').reply(503);
+describe('the cards on this phone', () => {
+  const saved = { cards: ['Visa', 'OCA'], account: { id: '1', cards: ['Visa'] } };
 
-  render(<RootLayout />);
+  beforeEach(async () => {
+    useSettingsStore.setState({ myCards: [], cardsAccount: null, cardsLoaded: false });
+    await SecureStore.setItemAsync('my_cards', JSON.stringify(saved));
+    await setToken('tok_1');
+    seedPersistedMe();
+  });
 
-  await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
-  expect(await getToken()).toBe('tok_1');
-  expect(useSettingsStore.getState().myCards).toEqual(['Visa']);
-  useSettingsStore.setState({ myCards: [] });
+  afterEach(async () => {
+    await useSettingsStore.getState().clearMyCards();
+  });
+
+  it('are kept, with the session, when the API is down', async () => {
+    mock.onGet('/me').reply(503);
+    mock.onPatch('/me/cards').reply(503);
+
+    render(<RootLayout />);
+
+    await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
+    expect(await getToken()).toBe('tok_1');
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(useSettingsStore.getState().myCards).toEqual(['Visa', 'OCA']);
+  });
+
+  it('are brought in step with the account at launch', async () => {
+    mock.onGet('/me').reply(200, { data: { user: makeMe({ id: '1' }) } });
+    mock.onPatch('/me/cards').reply(200, { data: { cards: ['Visa', 'Itaú', 'OCA'] } });
+
+    render(<RootLayout />);
+
+    await waitFor(() => expect(useSettingsStore.getState().myCards).toEqual(['Visa', 'Itaú', 'OCA']));
+    expect(JSON.parse(String(mock.history.patch[0].data))).toEqual({ add: ['OCA'], remove: [] });
+  });
 });
 
 it('still has the profile to restore after a long session', async () => {

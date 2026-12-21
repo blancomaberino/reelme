@@ -3,7 +3,9 @@
 namespace App\Providers;
 
 use App\Repositories\Contracts\CardDiscountRepository;
+use App\Repositories\Contracts\PaymentCardRepository;
 use App\Repositories\Eloquent\EloquentCardDiscountRepository;
+use App\Repositories\Eloquent\EloquentPaymentCardRepository;
 use App\Services\Places\Enrichment\BusinessEnricher;
 use App\Services\Places\Enrichment\BusinessEnrichmentSource;
 use App\Services\Places\Enrichment\GalleryBuilder;
@@ -27,6 +29,7 @@ class PlacesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(CardDiscountRepository::class, EloquentCardDiscountRepository::class);
+        $this->app->bind(PaymentCardRepository::class, EloquentPaymentCardRepository::class);
 
         $this->app->singleton(BusinessEnricher::class, function (): BusinessEnricher {
             return new BusinessEnricher(

@@ -17,7 +17,7 @@ import { radius, space, type } from '@/theme/tokens';
 
 /**
  * "Mis tarjetas": the cards this person pays with, so their discounts come first
- * on each place and in the map's filters. Kept on the device; no account needed.
+ * on each place and in the map's filters. No account needed; with one, they are saved in it.
  */
 export default function MyCardsScreen() {
   const c = useColors();
@@ -44,7 +44,7 @@ export default function MyCardsScreen() {
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
       />
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.subtitle}>{t('cards.subtitle')}</Text>
+        <Text style={styles.subtitle}>{`${t('cards.subtitle')} ${t(authed ? 'cards.savedInAccount' : 'cards.savedOnPhone')}`}</Text>
 
         {cards === undefined && isPaused ? (
           // Parked until there is a connection; it asks by itself then.

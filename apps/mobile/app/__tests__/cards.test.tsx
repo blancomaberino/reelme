@@ -106,3 +106,16 @@ it('says it is their own map to somebody signed in', async () => {
   expect(await screen.findByText('Show on my map')).toBeOnTheScreen();
   act(() => useSessionStore.setState({ status: 'guest' }));
 });
+
+it('says where the cards are kept', () => {
+  mock.onGet('/places/payment-cards').reply(200, { data: [] });
+  const { unmount } = render(<MyCardsScreen />, { wrapper: Providers });
+  expect(screen.getByText(/Saved on this phone.*move to your account/)).toBeOnTheScreen();
+  unmount();
+
+  useSessionStore.setState({ status: 'authed' });
+  render(<MyCardsScreen />, { wrapper: Providers });
+  expect(screen.getByText(/Saved in your account/)).toBeOnTheScreen();
+  expect(screen.queryByText(/on this phone/)).toBeNull();
+  useSessionStore.setState({ status: 'guest' });
+});

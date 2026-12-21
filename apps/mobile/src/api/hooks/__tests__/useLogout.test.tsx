@@ -82,7 +82,7 @@ it('still wipes the disk cache when the Keychain wipe throws', async () => {
 
 it("forgets which cards the person uses, so the next one on this phone doesn't see them", async () => {
   useSettingsStore.getState().toggleMyCard('Santander');
-  expect(await SecureStore.getItemAsync('my_cards')).toBe('["Santander"]');
+  await waitFor(async () => expect(await SecureStore.getItemAsync('my_cards')).toContain('Santander'));
 
   const { result } = renderHook(() => useLogout(), { wrapper });
   await act(async () => {

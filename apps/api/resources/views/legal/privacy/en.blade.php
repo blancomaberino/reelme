@@ -57,6 +57,18 @@
     private — that is your choice.
   </p>
 
+  <h3>Your cards (optional)</h3>
+  <p>
+    Under <em>My cards</em> you can check which banks, cards and wallets you use, to see their discounts first.
+    We store <strong>only the names</strong> (for example, "Santander"), never a card or account number. Without
+    an account they stay on your phone; when you sign in they are saved in your account, encrypted, so you have
+    them on any phone. They are not on your profile and nobody else sees them.
+  </p>
+  <p>
+    When you filter by your cards, their names travel with the request to our servers, with or without an
+    account, and may stay in the server logs for 14 days. You can uncheck them whenever you like.
+  </p>
+
   <h3>What you create in the app</h3>
   <p>
     The links to posts you share and the place data extracted from them, your reviews, your lists, your
@@ -79,7 +91,7 @@
   <h3>Payments and redemptions</h3>
   <p>
     If you redeem an offer or get paid as a creator, we store the redemption record and the corresponding
-    ledger entries. <strong>We do not store card details.</strong> Identity verification and payouts are
+    ledger entries. <strong>We do not store card numbers or payment details.</strong> Identity verification and payouts are
     handled by Stripe through a Stripe Connect Express account that belongs to you, and that data stays with
     Stripe.
   </p>
@@ -91,8 +103,9 @@
   <div class="note">
     <p>
       That report carries <strong>no personal data by construction, not by promise</strong>: sending personal
-      information and query parameters is switched off in the code and is deliberately not configurable by
-      environment variable, precisely so nobody can switch it on in the middle of an incident. What Sentry
+      information is switched off in the code, and where you are and which cards you use are removed from
+      requests before it is sent. None of it is configurable by environment variable, precisely so nobody can
+      switch it on in the middle of an incident. What Sentry
       receives is the stack trace and a few technical identifiers.
     </p>
   </div>
@@ -144,6 +157,11 @@
              evidence against a store privacy label that claimed coarse. --}}
         <td>Device location, rounded to about 10 metres</td>
         <td>Consent (system permission)</td>
+      </tr>
+      <tr>
+        <td>Showing your cards' discounts first and filtering the places that have them</td>
+        <td>Names of the banks, cards and wallets you check</td>
+        <td>Consent (you check them, and can uncheck them)</td>
       </tr>
       <tr>
         <td>Telling you about things that concern you</td>
@@ -251,7 +269,7 @@
   </p>
   <p>Most of it is handled inside the app, without writing to anyone:</p>
   <ul>
-    <li><strong>Access and portability:</strong> <em>Settings → Privacy &amp; data → Get a copy of my data</em>. We build you an archive containing your profile, shared posts, places, lists, tags, reviews, suggested corrections, reports, follows, notifications, devices, redemptions and account movements.</li>
+    <li><strong>Access and portability:</strong> <em>Settings → Privacy &amp; data → Get a copy of my data</em>. We build you an archive containing your profile, checked cards, shared posts, places, lists, tags, reviews, suggested corrections, reports, follows, notifications, devices, redemptions and account movements.</li>
     <li><strong>Rectification:</strong> edit your profile directly in the app.</li>
     <li><strong>Erasure:</strong> <em>Settings → Privacy &amp; data → Delete my account</em>.</li>
   </ul>
@@ -277,7 +295,7 @@
   <p>When the erasure runs:</p>
   <ul>
     <li>
-      <strong>Deleted:</strong> your profile, your photo, your linked-account tokens, your devices and
+      <strong>Deleted:</strong> your profile, your photo, the cards you checked, your linked-account tokens, your devices and
       sessions, your notifications, your followers and follows, your reviews, your lists, your private tags,
       your reports (and any that name you), your invitations, your profile and venue claims, any posts you shared
       that never published along with their files, and your exported data archive. You are also removed from

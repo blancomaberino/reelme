@@ -119,7 +119,10 @@ export const es: Record<MessageKey, string> = {
   'place.discounts.edit': 'Cambiar mis tarjetas',
   'cards.title': 'Mis tarjetas',
   'cards.subtitle':
-    'Marcá las que usás. Sus descuentos aparecen primero en cada lugar, y en el mapa y en Esta noche podés ver solo los lugares que los tienen. Quedan guardadas solo en este teléfono; al filtrar, sus nombres se envían para buscar.',
+    'Marcá las que usás. Sus descuentos aparecen primero en cada lugar, y en el mapa y en Esta noche podés ver solo los lugares que los tienen.',
+  'cards.savedOnPhone':
+    'Quedan guardadas en este teléfono; al filtrar, sus nombres se envían para buscar. Si iniciás sesión, pasan a tu cuenta.',
+  'cards.savedInAccount': 'Se guardan en tu cuenta y solo vos las ves.',
   'cards.showOnMap': 'Ver en el mapa',
   'cards.showOnMyMap': 'Ver en mi mapa',
   'cards.places': '{{count}} lugares',

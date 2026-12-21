@@ -1,3 +1,4 @@
+import { waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
 import { LOCALIZED_KEY_PREFIXES } from '@/api/keys';
@@ -50,28 +51,80 @@ it('hydrate applies a saved currency', async () => {
 });
 
 describe('my cards', () => {
-  beforeEach(() => useSettingsStore.setState({ myCards: [] }));
+  const store = () => useSettingsStore.getState();
+  const saved = async () => JSON.parse((await SecureStore.getItemAsync('my_cards')) ?? 'null') as unknown;
 
-  it('adds a card, takes it off again whatever its case, and saves both', () => {
-    useSettingsStore.getState().toggleMyCard('Santander');
-    useSettingsStore.getState().toggleMyCard('BBVA');
-    expect(useSettingsStore.getState().myCards).toEqual(['Santander', 'BBVA']);
-    expect(SecureStore.setItemAsync).toHaveBeenLastCalledWith('my_cards', '["Santander","BBVA"]');
+  beforeEach(async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockReset().mockImplementation(async (k: string) => disk.get(k) ?? null);
+    (SecureStore.setItemAsync as jest.Mock).mockReset().mockImplementation(async (k: string, v: string) => {
+      disk.set(k, v);
+    });
+    (SecureStore.deleteItemAsync as jest.Mock).mockReset().mockImplementation(async (k: string) => {
+      disk.delete(k);
+    });
+    await store().clearMyCards();
+    useSettingsStore.setState({ cardsLoaded: false });
+  });
+  const disk = new Map<string, string>();
 
-    useSettingsStore.getState().toggleMyCard('santander');
-    expect(useSettingsStore.getState().myCards).toEqual(['BBVA']);
-    expect(SecureStore.setItemAsync).toHaveBeenLastCalledWith('my_cards', '["BBVA"]');
+  it('adds a card, takes it off again whatever its case, and saves both', async () => {
+    store().toggleMyCard('Santander');
+    store().toggleMyCard('BBVA');
+    expect(store().myCards).toEqual(['Santander', 'BBVA']);
+    await waitFor(async () => expect(await saved()).toEqual({ cards: ['Santander', 'BBVA'], account: null }));
+
+    store().toggleMyCard('santander');
+    expect(store().myCards).toEqual(['BBVA']);
+    await waitFor(async () => expect(await saved()).toEqual({ cards: ['BBVA'], account: null }));
   });
 
   it.each([
-    ['["Itaú","OCA"]', ['Itaú', 'OCA']],
-    ['["Itaú",7,null]', ['Itaú']],
-    ['{"a":1}', []],
-    ['not json', []],
-  ])('hydrates %s', async (saved, expected) => {
-    (SecureStore.getItemAsync as jest.Mock).mockImplementation(async (k: string) => (k === 'my_cards' ? saved : null));
-    await useSettingsStore.getState().hydrate();
-    expect(useSettingsStore.getState().myCards).toEqual(expected);
+    ['{"cards":["Itaú","OCA"],"account":null}', ['Itaú', 'OCA'], null],
+    ['{"cards":["Itaú",7,null],"account":{"id":"1","cards":["OCA"]}}', ['Itaú'], { id: '1', cards: ['OCA'] }],
+    // Unreadable: no account either, or its cards would look taken off.
+    ['{"cards":7,"account":{"id":"1","cards":["OCA"]}}', [], null],
+    ['{"cards":["Itaú"],"account":{"id":1}}', ['Itaú'], null],
+    ['not json', [], null],
+    ['null', [], null],
+  ])('hydrates %s', async (raw, cards, account) => {
+    disk.set('my_cards', raw);
+    expect(store().cardsLoaded).toBe(false);
+    await store().hydrate();
+    expect(store()).toMatchObject({ myCards: cards, cardsAccount: account, cardsLoaded: true });
+  });
+
+  it('reads them once, or an old copy could bring back one just taken off', async () => {
+    disk.set('my_cards', '{"cards":["Itaú"],"account":null}');
+    await store().hydrate();
+    (SecureStore.setItemAsync as jest.Mock).mockImplementation(async () => {});
+    store().toggleMyCard('Itaú');
+    await store().hydrate();
+    expect(store().myCards).toEqual([]);
+  });
+
+  it('does not count as loaded when the phone could not be read', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValue(new Error('keychain unavailable'));
+    await expect(store().hydrate()).rejects.toThrow('keychain unavailable');
+    expect(store().cardsLoaded).toBe(false);
+  });
+
+  it('forgets them even when an earlier save is still on its way', async () => {
+    let finish = () => {};
+    (SecureStore.setItemAsync as jest.Mock).mockImplementationOnce(
+      (k: string, v: string) =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            disk.set(k, v);
+            resolve();
+          };
+        }),
+    );
+    store().toggleMyCard('Santander');
+    const cleared = store().clearMyCards();
+    await waitFor(() => expect(SecureStore.setItemAsync).toHaveBeenCalled());
+    finish();
+    await cleared;
+    expect(disk.has('my_cards')).toBe(false);
   });
 });
 

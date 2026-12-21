@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { fetchMe } from '@/api/hooks/useMe';
+import { useMyCardsSync } from '@/api/hooks/useMyCardsSync';
 import { queryKeys } from '@/api/keys';
 import { clearLocalSession } from '@/api/local-session';
 import { queryClient } from '@/api/query-client';
@@ -53,6 +54,7 @@ export default function RootLayout() {
                 <AuthBootstrap />
                 <ShareIntentRedirect />
                 <PushBridge />
+                <CardsBridge />
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="index" />
                   <Stack.Screen name="(auth)" />
@@ -147,6 +149,12 @@ function PushBridge() {
   return null;
 }
 
+/** Keeps "My cards" in step with the account. Renders nothing. */
+function CardsBridge() {
+  useMyCardsSync();
+  return null;
+}
+
 const styles = StyleSheet.create({ root: { flex: 1 } });
 
 /**
@@ -193,7 +201,7 @@ function AuthBootstrap() {
       } catch (error) {
         // A cold start with no network, or with the API down, must NOT sign the user
         // out (T-103): the token is still valid, we simply couldn't ask. Signing out
-        // also forgets the cards, which are nowhere else. Keep it and restore the
+        // also forgets the cards changed since the account last had them. Keep it and restore the
         // session from the persisted ['me'] entry so the app opens on the
         // user's own map.
         //
