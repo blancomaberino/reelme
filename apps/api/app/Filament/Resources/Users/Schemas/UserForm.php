@@ -54,8 +54,8 @@ class UserForm
                     ->searchable()
                     ->native(false)
                     ->nullable(),
-                // Role flags — the point of the resource. Stripe columns and model
-                // preference are intentionally NOT editable at M0.
+                // Role flags — the point of the resource. Stripe columns are
+                // intentionally NOT editable at M0.
                 Toggle::make('is_admin'),
                 Toggle::make('is_influencer'),
                 Toggle::make('is_restaurant_owner'),

@@ -16,8 +16,8 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
  * on average. The fallback rate is the one to watch — 04 §8 treats a sustained
  * rate above 30% as a warning, because it means the first (cheapest) step is
  * failing or unsure and the cost curve has quietly changed shape while
- * everything still looks like it is working. Pinned models and runs from before
- * a change of chain count too (AnalysisCosts::summary()).
+ * everything still looks like it is working. It starts over when an admin changes
+ * the model order (AnalysisCosts::summary()).
  */
 class AnalysisCostOverview extends StatsOverviewWidget
 {
@@ -40,12 +40,16 @@ class AnalysisCostOverview extends StatsOverviewWidget
     private const FALLBACK_WARNING = 0.30;
 
     /** Runs past the first routing step; `$share` is null when nothing ran. */
-    private function fallbackStat(?float $share, string $firstStep): Stat
+    private function fallbackStat(?float $share, string $firstStep, int $runs): Stat
     {
         // "No runs" is not "0% fallback" — one of those means the pipeline has
         // stopped, and a confident 0% would hide it.
         return Stat::make('Fallback', $share === null ? '—' : number_format($share * 100, 1).'%')
-            ->description($share === null ? 'No analysis runs in this window' : "Share of runs not on the first step ({$firstStep})")
+            ->description(match (true) {
+                $share !== null => "Share of runs not on the first step ({$firstStep})",
+                $runs > 0 => "No runs yet since the model order changed ({$firstStep} first)",
+                default => 'No analysis runs in this window',
+            })
             ->color(match (true) {
                 $share === null => 'gray',
                 $share >= self::FALLBACK_WARNING => 'danger',
@@ -69,7 +73,7 @@ class AnalysisCostOverview extends StatsOverviewWidget
                 ->description("{$summary['runs']} runs · {$window}")
                 ->color($summary['spend_usd'] > 0 ? 'primary' : 'gray'),
 
-            $this->fallbackStat($summary['fallback_rate'], $summary['first_step']),
+            $this->fallbackStat($summary['fallback_rate'], $summary['first_step'], $summary['runs']),
 
             Stat::make(
                 'Avg per run',

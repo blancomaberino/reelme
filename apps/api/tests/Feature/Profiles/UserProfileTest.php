@@ -37,7 +37,7 @@ it('returns the public profile with counters and only PUBLISHED shares', functio
         ->and($profile['counters'])->toHaveKeys(['followers', 'following']);
 
     // Never leak private fields.
-    expect($profile)->not->toHaveKeys(['email', 'is_admin', 'is_restaurant_owner', 'preferred_analysis_model']);
+    expect($profile)->not->toHaveKeys(['email', 'is_admin', 'is_restaurant_owner']);
 
     $shares = $res->json('data.shares');
     expect($shares)->toHaveCount(1)

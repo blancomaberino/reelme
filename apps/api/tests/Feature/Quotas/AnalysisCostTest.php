@@ -8,6 +8,7 @@ use App\Filament\Widgets\AnalysisCostOverview;
 use App\Models\AnalysisRun;
 use App\Models\Share;
 use App\Models\User;
+use App\Repositories\AiModelChainRepository;
 use App\Services\Observability\AnalysisCosts;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -264,6 +265,29 @@ it('counts the paid engine as the fallback under local_first', function () {
     Livewire::test(AnalysisCostOverview::class)
         ->assertSee('25.0%')
         ->assertSee('(local)');
+});
+
+it('starts the fallback rate over when an admin changes the model order', function () {
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    costRun(AnalysisEngine::Anthropic, 0.004, model: 'claude-haiku-5-5')->forceFill(['started_at' => now()])->save();
+    $this->travel(5)->minutes();
+    app(AiModelChainRepository::class)->record('anthropic', ['claude-sonnet-5-5', 'local'], $admin);
+
+    // The old Haiku run was a first step then: against Sonnet it would read 100% fallback.
+    Livewire::test(AnalysisCostOverview::class)
+        ->assertSee('No runs yet since the model order changed (claude-sonnet-5-5 first)')
+        ->assertSee('1 runs'); // spend and volume still cover the whole window
+
+    $this->travel(5)->minutes();
+    foreach (['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'gemma3:12b'] as $model) {
+        costRun($model === 'gemma3:12b' ? AnalysisEngine::Local : AnalysisEngine::Anthropic, 0.07, model: $model)
+            ->forceFill(['started_at' => now()])->save();
+    }
+    Cache::flush();
+
+    expect(app(AnalysisCosts::class)->summary(now()->subDay()))
+        ->toMatchArray(['runs' => 5, 'first_step' => 'claude-sonnet-5-5', 'fallback_rate' => 0.25]);
 });
 
 it('labels and colours each engine on the daily chart, Claude apart from historic OpenRouter', function () {

@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Api\V1\AnalysisPreferenceController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\LoginController;
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
@@ -24,7 +23,6 @@ use App\Http\Controllers\Api\V1\InviteController;
 use App\Http\Controllers\Api\V1\MapController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\MePlacesController;
-use App\Http\Controllers\Api\V1\ModelController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OfferController;
 use App\Http\Controllers\Api\V1\PlaceClaimController;
@@ -311,10 +309,6 @@ Route::prefix('v1')->group(function () {
         Route::get('/me/venues', [MePlacesController::class, 'venues'])->middleware('throttle:map')->withoutMiddleware('throttle:api');
         // Remove a place from my collection (soft-hide my shares + un-save).
         Route::delete('/me/places/{place}', [MePlacesController::class, 'destroy']);
-
-        // Analysis model catalog + per-user model preference (T-020).
-        Route::get('/analysis/models', [ModelController::class, 'index']);
-        Route::put('/me/analysis-preference', [AnalysisPreferenceController::class, 'update']);
 
         // Shares (ingest). POST is rate-limited 10/min + 100/day (03 §1).
         Route::post('/shares', [ShareController::class, 'store'])->middleware('throttle:shares');

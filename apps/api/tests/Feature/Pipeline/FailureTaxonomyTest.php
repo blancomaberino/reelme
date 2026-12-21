@@ -146,11 +146,12 @@ it('fails invalid_model_output when both engines produce unusable output', funct
         ->and($share->failure_reason)->toBe('invalid_model_output');
 });
 
-it('fails cost_cap_exceeded when the cheapest model still exceeds the per-run cap', function () {
+it('fails cost_cap_exceeded when the only hosted model exceeds the per-run cap', function () {
     config()->set('ai.max_cost_per_run', 0.0); // any priced model now exceeds it
     Http::fake(['*/api/tags' => Http::response(['models' => []])]);
     $share = taxonomyExtractShare();
-    $share->user->forceFill(['preferred_analysis_model' => 'anthropic/claude-sonnet-4'])->save();
+    config()->set('ai.local_first', false);
+    config()->set('ai.openrouter.chain', 'anthropic/claude-sonnet-4'); // hosted only
 
     (new ExtractPlaceData($share->id))->handle();
 

@@ -9,18 +9,21 @@ use Illuminate\Support\Facades\Log;
  * Read access to the curated allowlist of the active remote driver
  * (`ai.remote_driver`: anthropic or openrouter) in config/ai.php. Centralizes
  * lookups (by id, cheapest, pricing, json-schema support, default model) so the
- * client, the router's cost cap, and the models endpoint agree on one source of
- * truth.
+ * client, the router's cost cap and the admin's model page agree on one source
+ * of truth.
  */
 class CuratedModels
 {
-    public const DRIVERS = ['anthropic', 'openrouter'];
+    private const DRIVERS = ['anthropic', 'openrouter'];
 
     /** The chain step that means the local (Ollama) engine. */
     public const LOCAL = 'local';
 
     /** The chain step that means the driver's default model. */
     private const DEFAULT_STEP = 'default';
+
+    /** System prompt, transcript and caption of an ordinary share. */
+    private const TYPICAL_TEXT_TOKENS = 5000;
 
     private const CACHE_WRITE_MULTIPLIER = 1.25;
 
@@ -35,22 +38,21 @@ class CuratedModels
     }
 
     /**
-     * The curated models of `$driver` (default: the active one).
+     * The curated models of the active driver.
      *
      * @return list<array<string, mixed>>
      */
-    public function all(?string $driver = null): array
+    public function all(): array
     {
-        $driver ??= $this->driver();
-
         /** @var array<int, array<string, mixed>> $models */
-        $models = (array) config("ai.{$driver}.curated_models", []);
+        $models = (array) config("ai.{$this->driver()}.curated_models", []);
 
         return array_values($models);
     }
 
     /**
-     * The `auto` routing order: curated model ids of the active driver and the
+     * The routing order of the server configuration, used until an admin saves
+     * another (RoutingChain): curated model ids of the active driver and the
      * literal `local` (the Ollama engine), tried in turn until one is accepted.
      * Claude's default is cheapest first — Haiku, Sonnet, local, then Opus as
      * the last resort. `ai.local_first` (or an empty / all-invalid chain)
@@ -58,7 +60,7 @@ class CuratedModels
      * step is dropped with a warning: a typo in the first one would otherwise
      * start every share on a dearer model without a sign.
      *
-     * @return list<string>
+     * @return non-empty-list<string>
      */
     public function chain(): array
     {
@@ -70,22 +72,31 @@ class CuratedModels
             fn (string $step): string => $step === self::DEFAULT_STEP ? $this->defaultModel() : $step,
             CsvList::parse(config("ai.{$this->driver()}.chain")) ?? [],
         );
-        $steps = array_values(array_filter(
-            $configured,
-            function (string $step): bool {
-                $known = $step === self::LOCAL || $this->has($step);
-                if (! $known) {
-                    Log::warning('ai.chain: unknown step ignored', ['step' => $step, 'driver' => $this->driver()]);
-                }
-
-                return $known;
-            },
-        ));
+        $steps = $this->known($configured);
 
         return $steps !== [] ? $steps : [self::LOCAL, $this->defaultModel()];
     }
 
-    /** The model a remote run uses when nothing pins one: an uncurated one is unpriced, so the cheapest stands in. */
+    /**
+     * The steps the active driver can run, in order; an unknown one is dropped
+     * with a warning.
+     *
+     * @param  array<int, string>  $steps
+     * @return list<string>
+     */
+    public function known(array $steps): array
+    {
+        return array_values(array_filter($steps, function (string $step): bool {
+            $known = $step === self::LOCAL || $this->has($step);
+            if (! $known) {
+                Log::warning('ai.chain: unknown step ignored', ['step' => $step, 'driver' => $this->driver()]);
+            }
+
+            return $known;
+        }));
+    }
+
+    /** The model a remote run uses when nothing names one: an uncurated one is unpriced, so the cheapest stands in. */
     public function defaultModel(): string
     {
         $configured = (string) config("ai.{$this->driver()}.default_model");
@@ -100,32 +111,11 @@ class CuratedModels
     }
 
     /**
-     * Whether `$id` is a curated model of a driver that is NOT active — a pin a
-     * user stored before the switch (e.g. an OpenRouter id once Claude is the
-     * remote engine). The router treats such a pin as `auto` rather than as a
-     * local Ollama tag it can never serve.
-     */
-    public function isRetired(string $id): bool
-    {
-        if ($this->has($id)) {
-            return false;
-        }
-
-        foreach (self::DRIVERS as $driver) {
-            if ($this->find($id, $driver) !== null) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * @return array<string, mixed>|null
      */
-    public function find(string $id, ?string $driver = null): ?array
+    public function find(string $id): ?array
     {
-        foreach ($this->all($driver) as $model) {
+        foreach ($this->all() as $model) {
             if (($model['id'] ?? null) === $id) {
                 return $model;
             }
@@ -145,7 +135,7 @@ class CuratedModels
     }
 
     /**
-     * Cheapest curated model by prompt price (the cost-cap downgrade target).
+     * Cheapest curated model by prompt price.
      *
      * @return array<string, mixed>|null
      */
@@ -165,6 +155,22 @@ class CuratedModels
     public function estimateCost(string $id, int $promptTokens, int $completionTokens): float
     {
         return round($this->cost($id, $promptTokens, $completionTokens), 6);
+    }
+
+    /** Whether a call of this estimate stays under the per-run cap. Fails closed on an unpriced model. */
+    public function fitsRunCap(string $id, float $estimateUsd): bool
+    {
+        return $this->has($id) && $estimateUsd <= (float) config('ai.max_cost_per_run', 0.10);
+    }
+
+    /** What a model is expected to charge for one full video: every keyframe, the prompt and the caption. */
+    public function typicalRunCost(string $id): float
+    {
+        return $this->estimateCost(
+            $id,
+            (int) config('media.max_keyframes') * (int) config('ai.estimated_image_tokens') + self::TYPICAL_TEXT_TOKENS,
+            (int) config('ai.estimated_completion_tokens'),
+        );
     }
 
     /**

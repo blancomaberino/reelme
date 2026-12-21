@@ -14,6 +14,7 @@ use App\Services\AI\Exceptions\GenerationFailed;
 use App\Services\AI\LocalEngine;
 use App\Services\AI\ModelRouter;
 use App\Services\AI\OllamaClient;
+use App\Services\AI\RoutingChain;
 use App\Services\AI\SpendTracker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -93,7 +94,7 @@ function bindExtractionRouter(FakeRemoteEngine $remote): void
 {
     app()->instance(
         ModelRouter::class,
-        new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, new SpendTracker),
+        new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, app(RoutingChain::class), new SpendTracker),
     );
 }
 
@@ -242,15 +243,16 @@ it('salvages a low-confidence extraction to review when both engines stay under 
     (new ExtractPlaceData($share->id))->handle();
 
     $share->refresh();
-    // Both engines produced a schema-valid but sub-0.5 result → router dead-ends,
-    // but the kept payload is worth a human's review rather than a hard failure.
+    // Both answers are schema-valid but under 0.5: the last one is still worth a
+    // human's review rather than a hard failure.
     expect($share->status)->toBe(ShareStatus::Review)
         ->and($share->review_reason)->toBe('low_confidence')
         ->and($share->analysis_run_id)->not->toBeNull();
 
     $rows = AnalysisRun::orderBy('id')->get();
     expect($rows)->toHaveCount(2)
-        ->and($rows->every(fn ($r) => $r->status === AnalysisStatus::Failed))->toBeTrue()
+        ->and($rows[0]->error)->toStartWith('fallback:low_confidence')
+        ->and($share->analysis_run_id)->toBe($rows[1]->id)
         ->and($share->analysisRun->result_json['places'][0]['name'])->toBe('Lanzhou Beef Noodle House');
 });
 
@@ -350,7 +352,8 @@ it('fails fast (no retry rows) when the per-run cost cap is exceeded', function 
     Http::fake(['*/api/tags' => Http::response(['models' => []])]);
     bindExtractionRouter(new FakeRemoteEngine);
     $share = analyzableShare();
-    $share->user->forceFill(['preferred_analysis_model' => 'anthropic/claude-sonnet-4'])->save();
+    config()->set('ai.local_first', false);
+    config()->set('ai.openrouter.chain', 'anthropic/claude-sonnet-4'); // hosted only
 
     (new ExtractPlaceData($share->id))->handle();
 

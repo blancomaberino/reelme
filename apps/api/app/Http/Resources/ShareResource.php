@@ -218,8 +218,7 @@ class ShareResource extends JsonResource
             'fetch_auth_required' => 'This post is private. Link the account or upload it manually.',
             'media_too_large' => 'The video is too large to process.',
             'ffmpeg_error', 'transcribe_error' => "We couldn't process the video.",
-            'ollama_unreachable', 'invalid_model_output' => 'Analysis failed. Please try again.',
-            'cost_cap_exceeded' => 'Daily analysis limit reached. Try again tomorrow.',
+            'ollama_unreachable', 'invalid_model_output', 'cost_cap_exceeded' => 'Analysis failed. Please try again.',
             'geocode_failed', 'resolve_conflict' => "We couldn't pin this place.",
             default => 'Something went wrong.',
         };

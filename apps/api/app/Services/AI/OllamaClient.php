@@ -19,39 +19,6 @@ use Throwable;
 class OllamaClient
 {
     /**
-     * List locally available models (`GET /api/tags`). Also consumed by T-020's
-     * `GET /models` endpoint.
-     *
-     * @return list<array{name: string, size: int|null, family: string|null}>
-     *
-     * @throws EngineUnavailable
-     */
-    public function listModels(): array
-    {
-        try {
-            $response = Http::baseUrl($this->baseUrl())
-                ->timeout($this->config('health_timeout', 2))
-                ->connectTimeout($this->config('connect_timeout', 5))
-                ->get('/api/tags');
-        } catch (ConnectionException $e) {
-            throw new EngineUnavailable('Ollama unreachable: '.$e->getMessage(), previous: $e);
-        }
-
-        if ($response->failed()) {
-            throw new EngineUnavailable('Ollama /api/tags returned HTTP '.$response->status());
-        }
-
-        /** @var list<array<string, mixed>> $models */
-        $models = $response->json('models') ?? [];
-
-        return array_map(static fn (array $m): array => [
-            'name' => (string) ($m['name'] ?? ''),
-            'size' => isset($m['size']) ? (int) $m['size'] : null,
-            'family' => isset($m['details']['family']) ? (string) $m['details']['family'] : null,
-        ], $models);
-    }
-
-    /**
      * Generate a chat completion (`POST /api/chat`). Images ride as base64 on the
      * user message per Ollama's API; `format: "json"` requests JSON output.
      *

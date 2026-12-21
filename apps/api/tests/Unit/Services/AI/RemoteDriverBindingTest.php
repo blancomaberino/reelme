@@ -10,7 +10,7 @@ uses(TestCase::class);
 
 /*
 | `ai.remote_driver` decides which hosted engine sits behind the AnalysisEngine
-| seam, and whose curated list prices runs and fills the model picker.
+| seam, and whose curated list prices runs and fills the admin's model page.
 */
 
 it('binds Claude as the remote engine by default', function () {
@@ -37,13 +37,4 @@ it('falls back to Claude for an unknown driver value', function () {
     app()->forgetInstance(AnalysisEngine::class);
 
     expect(app(AnalysisEngine::class))->toBeInstanceOf(ClaudeClient::class);
-});
-
-it('marks only the inactive driver\'s models as retired', function () {
-    config()->set('ai.remote_driver', 'anthropic');
-    $curated = new CuratedModels;
-
-    expect($curated->isRetired('google/gemini-2.0-flash-001'))->toBeTrue() // stored before the switch
-        ->and($curated->isRetired('claude-opus-5-5'))->toBeFalse()         // active
-        ->and($curated->isRetired('qwen2.5-vl:7b'))->toBeFalse();          // a local tag
 });

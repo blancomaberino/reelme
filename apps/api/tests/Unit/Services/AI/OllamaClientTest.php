@@ -35,20 +35,6 @@ function visionRequest(): GenerationRequest
     );
 }
 
-it('parses listModels from an /api/tags fixture', function () {
-    Http::fake(['*/api/tags' => Http::response([
-        'models' => [
-            ['name' => 'qwen2.5-vl:7b', 'size' => 4700000000, 'details' => ['family' => 'qwen2']],
-            ['name' => 'qwen2.5:14b', 'size' => 9000000000, 'details' => ['family' => 'qwen2']],
-        ],
-    ])]);
-
-    $models = client()->listModels();
-
-    expect($models)->toHaveCount(2)
-        ->and($models[0])->toMatchArray(['name' => 'qwen2.5-vl:7b', 'size' => 4700000000, 'family' => 'qwen2']);
-});
-
 it('sends base64 images and format json on chat, mapping token counts', function () {
     Http::fake(['*/api/chat' => Http::response([
         'message' => ['role' => 'assistant', 'content' => '{"ok":true}'],

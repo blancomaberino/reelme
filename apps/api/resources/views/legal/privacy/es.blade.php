@@ -175,11 +175,10 @@
       externo: los fotogramas o fotos, la transcripción, el texto y el nombre y @usuario de la cuenta que
       hizo la publicación salen de nuestros servidores hacia Anthropic para que los analice. Si tenemos que
       pasar a nuestro proveedor de respaldo, <strong>OpenRouter</strong>, esos mismos datos van a ese
-      proveedor, que los pasa a la empresa que opera el modelo elegido (por ejemplo, Google u OpenAI). El
+      proveedor, que los pasa a la empresa que opera el modelo que usamos (por ejemplo, Google u OpenAI). El
       análisis también puede correr en un modelo de nuestra propia infraestructura, por ejemplo cuando el
-      proveedor no está disponible o su respuesta no es lo bastante segura. Si elegís vos nuestro modelo
-      propio y no logra una respuesta confiable, el análisis pasa al proveedor externo. Podés ver y elegir el modelo en
-      <em>Ajustes → Modelo de análisis</em>.
+      proveedor no está disponible o su respuesta no es lo bastante segura. Cuál de
+      estos modelos se usa lo elegimos nosotros.
     </p>
   </div>
   <p>
@@ -223,7 +222,7 @@
     <li><strong>Anthropic</strong> (Claude) — analiza los fotogramas o fotos, la transcripción y el texto (o el que escribas) de una
       publicación compartida, y el nombre y @usuario de la cuenta que la publicó (ver <a href="#ia">Cómo se analiza lo que compartís</a>).</li>
     <li><strong>OpenRouter</strong> — nuestro proveedor de respaldo para ese mismo análisis, con los mismos datos, que pasa a la
-      empresa que opera el modelo elegido.</li>
+      empresa que opera el modelo que usamos.</li>
     <li><strong>Stripe</strong> — verificación de identidad y pagos a creadores.</li>
     <li><strong>Expo, Apple y Google</strong> — para entregar las notificaciones push a tu dispositivo.</li>
     <li><strong>Sentry</strong> — reportes de error, sin datos personales.</li>

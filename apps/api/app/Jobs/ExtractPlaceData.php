@@ -214,7 +214,7 @@ class ExtractPlaceData extends PipelineStubJob
      * The surest run that carries a schema-valid payload. The router keeps
      * `result_json` on a run it failed only for low confidence, so this recovers
      * an extraction worth a human's review after the chain dead-ended. On a tie
-     * the later step wins: the chain gets stronger as it goes.
+     * the later step wins.
      */
     private function salvageableRun(Share $share, int $afterRunId = 0): ?AnalysisRun
     {

@@ -18,7 +18,7 @@ import type { MessageKey } from '@/i18n';
  * `failure.message` is still worth having — in a log or a bug report. It is not
  * something to put in front of a user.
  */
-export type FailAction = 'retry' | 'addManually' | 'aiSettings';
+export type FailAction = 'retry' | 'addManually';
 
 /**
  * `actions` are the buttons offered (retry only when the API honors it;
@@ -34,10 +34,11 @@ const FAILURE_TAXONOMY: Record<FailureCode, { actions: FailAction[]; stopStep: n
   media_too_large: { actions: ['addManually'], stopStep: 1 },
   ffmpeg_error: { actions: ['retry'], stopStep: 1 },
   transcribe_error: { actions: ['retry'], stopStep: 2 },
-  cost_cap_exceeded: { actions: [], stopStep: 2 },
-  quota_exhausted: { actions: ['aiSettings'], stopStep: 2 },
-  invalid_model_output: { actions: ['retry', 'aiSettings'], stopStep: 2 },
-  ollama_unreachable: { actions: ['retry', 'aiSettings'], stopStep: 2 },
+  cost_cap_exceeded: { actions: ['retry'], stopStep: 2 },
+  // No "add by hand" on these: a typed caption goes through the same analysis.
+  quota_exhausted: { actions: ['retry'], stopStep: 2 },
+  invalid_model_output: { actions: ['retry', 'addManually'], stopStep: 2 },
+  ollama_unreachable: { actions: ['retry'], stopStep: 2 },
   geocode_failed: { actions: ['addManually'], stopStep: 3 },
   resolve_conflict: { actions: ['retry'], stopStep: 3 },
 };

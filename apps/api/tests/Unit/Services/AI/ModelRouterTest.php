@@ -4,7 +4,6 @@ use App\Enums\AnalysisEngine as AnalysisEngineEnum;
 use App\Enums\AnalysisStatus;
 use App\Models\AnalysisRun;
 use App\Models\Share;
-use App\Models\User;
 use App\Services\AI\Contracts\AnalysisEngine;
 use App\Services\AI\CuratedModels;
 use App\Services\AI\Data\GenerationPart;
@@ -13,8 +12,8 @@ use App\Services\AI\Data\ValidationOutcome;
 use App\Services\AI\Exceptions\AllEnginesFailed;
 use App\Services\AI\LocalEngine;
 use App\Services\AI\ModelRouter;
-use App\Services\AI\NullRemoteEngine;
 use App\Services\AI\OllamaClient;
+use App\Services\AI\RoutingChain;
 use App\Services\AI\SpendTracker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -45,7 +44,7 @@ function genRequest(): GenerationRequest
 
 function router(AnalysisEngine $remote): ModelRouter
 {
-    return new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, new SpendTracker);
+    return new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, app(RoutingChain::class), new SpendTracker);
 }
 
 function fakeHealthy(): void
@@ -133,29 +132,12 @@ it('escalates to remote when local confidence is below the floor (low_confidence
         ->and((float) $local->overall_confidence)->toBe(0.4);
 });
 
-it('sends a pinned model straight to remote with no local attempt', function () use ($valid) {
-    fakeHealthy();
-    $user = User::factory()->create(['preferred_analysis_model' => 'anthropic/claude-sonnet-4']);
-    $share = Share::factory()->for($user)->create();
-    $remote = new FakeRemoteEngine;
-
-    $run = router($remote)->route($share, genRequest(), $valid(0.9));
-
-    expect($run->engine)->toBe(AnalysisEngineEnum::OpenRouter)
-        ->and($remote->calledWithModels)->toBe(['anthropic/claude-sonnet-4'])
-        ->and(AnalysisRun::where('engine', AnalysisEngineEnum::Local->value)->count())->toBe(0);
-
-    // No /api/chat call was made (local skipped entirely).
-    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/api/chat'));
-});
-
-it('throws AllEnginesFailed with a persisted row per attempt when the remote stub also fails', function () {
+it('throws AllEnginesFailed with a persisted row per attempt when the remote engine also fails', function () {
     fakeHealthy();
     $share = Share::factory()->create();
 
-    // Local returns text but validation always fails → invalid_json → remote
-    // (NullRemoteEngine) throws → AllEnginesFailed.
-    $route = fn () => router(new NullRemoteEngine)->route(
+    // Both answer, and neither answer validates.
+    $route = fn () => router(new FakeRemoteEngine)->route(
         $share,
         genRequest(),
         fn (string $raw) => ValidationOutcome::invalid(),
@@ -169,5 +151,5 @@ it('throws AllEnginesFailed with a persisted row per attempt when the remote stu
         ->and($rows[0]->status)->toBe(AnalysisStatus::Failed)
         ->and($rows[1]->engine)->toBe(AnalysisEngineEnum::OpenRouter)
         ->and($rows[1]->status)->toBe(AnalysisStatus::Failed)
-        ->and($rows[1]->error)->toStartWith('fallback:ollama_unreachable');
+        ->and($rows[1]->error)->toStartWith('fallback:invalid_json');
 });

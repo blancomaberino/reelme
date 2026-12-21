@@ -22,7 +22,7 @@ return [
     | Local engine — Ollama
     |--------------------------------------------------------------------------
     |
-    | One step of the `auto` chain (see `anthropic.chain`), or the first one when
+    | One step of the routing order (see `anthropic.chain`), or the first one when
     | `local_first` is on (ADR-005). `url` is reachable from the queue
     | workers — inside Sail that is host.docker.internal, not localhost.
     */
@@ -31,9 +31,6 @@ return [
         'url' => env('OLLAMA_URL', 'http://localhost:11434'),
         'vision_model' => env('OLLAMA_VISION_MODEL', 'qwen2.5-vl:7b'),
         'text_model' => env('OLLAMA_TEXT_MODEL', 'qwen2.5:14b'),
-        // Substrings that mark a local tag as vision-capable for the models
-        // endpoint (only these are offered to the multimodal picker).
-        'vision_tags' => ['vl', 'vision', 'llava'],
         // Generation timeout (a full multimodal extraction is slow).
         'timeout' => (int) env('OLLAMA_TIMEOUT', 180),
         // How long Ollama keeps the model resident after a call. The pipeline
@@ -55,9 +52,10 @@ return [
     |
     | `remote_driver` picks the hosted engine behind the AnalysisEngine seam:
     | `anthropic` (Claude, the default) or `openrouter` (the T-020 engine, kept
-    | so a rollback is an env change). `auto` walks the driver's `chain`
+    | so a rollback is an env change). Each share walks the driver's `chain`
     | (Claude: Haiku → Sonnet → local Ollama → Opus, cheapest first).
     | `local_first` restores ADR-005's order: Ollama, then the default model.
+    | An order saved on /admin/ai-models replaces both until an admin restores it.
     |
     | Switching `remote_driver` changes who receives users' frames, transcript
     | and caption. The privacy policy names both drivers' providers; a third one
@@ -89,7 +87,8 @@ return [
         'base_url' => env('ANTHROPIC_BASE_URL'),
         // Used for a remote run nothing else names (local_first's second step).
         'default_model' => env('ANTHROPIC_DEFAULT_MODEL', 'claude-haiku-5-5'),
-        // `auto` routing, cheapest first: a step is tried only when the one
+        // Routing order until an admin saves another on /admin/ai-models,
+        // cheapest first: a step is tried only when the one
         // before it failed or was unsure (min_confidence); `local` is Ollama.
         // Comma-separated in env, e.g. "claude-haiku-5-5,local".
         'chain' => env('AI_ENGINE_CHAIN', 'claude-haiku-5-5,claude-sonnet-5-5,local,claude-opus-5-5'),
@@ -114,7 +113,6 @@ return [
                 'price_prompt_per_mtok' => 4.00,
                 'cache_read_multiplier' => 0.05, // of the prompt price; 0.1 when unset
                 'price_completion_per_mtok' => 20.00,
-                'cost_class' => 'premium',
             ],
             [
                 'id' => 'claude-sonnet-5-5',
@@ -124,7 +122,6 @@ return [
                 'price_prompt_per_mtok' => 2.00,
                 'cache_read_multiplier' => 0.05, // of the prompt price; 0.1 when unset
                 'price_completion_per_mtok' => 10.00,
-                'cost_class' => 'standard',
             ],
             [
                 'id' => 'claude-haiku-5-5',
@@ -134,7 +131,6 @@ return [
                 'supports_json_schema' => false,
                 'price_prompt_per_mtok' => 0.10,
                 'price_completion_per_mtok' => 0.50,
-                'cost_class' => 'cheap',
             ],
         ],
     ],
@@ -149,17 +145,17 @@ return [
         'api_key' => env('OPENROUTER_API_KEY'),
         'url' => env('OPENROUTER_URL', 'https://openrouter.ai/api/v1'),
         'default_model' => env('OPENROUTER_DEFAULT_MODEL', 'google/gemini-2.0-flash-001'),
-        // `auto` routing (see anthropic.chain): the default model, then Ollama.
+        // Routing order (see anthropic.chain): the default model, then Ollama.
         'chain' => 'default,local',
         'timeout' => (int) env('OPENROUTER_TIMEOUT', 180),
         // OpenRouter attribution headers (their convention for app ranking).
         'referer' => env('OPENROUTER_REFERER', env('APP_URL', 'https://reelmap.app')),
         'title' => env('OPENROUTER_TITLE', 'Reelmap'),
 
-        // Curated allowlist — vision-capable, JSON-reliable models the picker may
-        // offer (04 §3). Prices are USD per million tokens. `supports_json_schema`
+        // Curated allowlist — vision-capable, JSON-reliable models an admin may
+        // put in the order (04 §3). Prices are USD per million tokens. `supports_json_schema`
         // gates strict structured-output mode; the pipeline schema-validates the
-        // output downstream regardless. Kept small and curated so the picker never
+        // output downstream regardless. Kept small and curated so the page never
         // offers a model the pipeline can't drive.
         'curated_models' => [
             [
@@ -168,7 +164,6 @@ return [
                 'supports_json_schema' => true,
                 'price_prompt_per_mtok' => 0.10,
                 'price_completion_per_mtok' => 0.40,
-                'cost_class' => 'cheap',
             ],
             [
                 'id' => 'openai/gpt-4o-mini',
@@ -176,7 +171,6 @@ return [
                 'supports_json_schema' => true,
                 'price_prompt_per_mtok' => 0.15,
                 'price_completion_per_mtok' => 0.60,
-                'cost_class' => 'cheap',
             ],
             [
                 'id' => 'qwen/qwen2.5-vl-72b-instruct',
@@ -184,7 +178,6 @@ return [
                 'supports_json_schema' => false,
                 'price_prompt_per_mtok' => 0.25,
                 'price_completion_per_mtok' => 0.75,
-                'cost_class' => 'standard',
             ],
             [
                 'id' => 'anthropic/claude-sonnet-4',
@@ -192,7 +185,6 @@ return [
                 'supports_json_schema' => true,
                 'price_prompt_per_mtok' => 3.00,
                 'price_completion_per_mtok' => 15.00,
-                'cost_class' => 'premium',
             ],
         ],
     ],
@@ -206,8 +198,7 @@ return [
     // Per hosted call sequence of ONE model (first call + repairs). Haiku costs
     // ~$0.004 a video, Sonnet ~$0.07; the cap is sized so the last resort, Opus
     // with 12 keyframes at 1568 px, still fits (~$0.23 estimated, ~$0.33 at
-    // max_tokens). An `auto` step over the cap is skipped; a pinned model is
-    // downgraded to the cheapest curated one.
+    // max_tokens). A step over the cap is skipped.
     'max_cost_per_run' => (float) env('AI_MAX_COST_PER_RUN', 0.35),
     // Per user and day: 100+ videos on Haiku, or one full escalation to Opus.
     // A hosted call only starts if its estimate still fits.

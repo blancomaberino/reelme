@@ -191,8 +191,8 @@ notice.
 | If this is missing | What happens | How you would find out |
 |---|---|---|
 | **Scheduler cron** | Retention **never runs**. The ADR-010 72h window becomes infinite and originals accumulate — the copyright exposure R-07 exists to bound | Nothing. No error anywhere |
-| **`ANTHROPIC_API_KEY`** | The hosted steps of the `auto` chain are skipped without a run row, and every analysis runs on Ollama | The fallback rate on `/admin`, near 100% |
-| **A typo in `AI_ENGINE_CHAIN`** | The unknown step is dropped, so every share can start on a dearer model. The fallback rate does not show it: its baseline is the same chain | `ai.chain: unknown step ignored` in the log, or the cost per run on `/admin` |
+| **`ANTHROPIC_API_KEY`** | The hosted steps of the model order are skipped without a run row, and every analysis runs on Ollama | The fallback rate on `/admin`, near 100% |
+| **A typo in `AI_ENGINE_CHAIN`** | An order saved on `/admin/ai-models` replaces this variable (and `AI_LOCAL_FIRST`): to change models in an incident use that page, not `.env`. Without a saved order, the unknown step is dropped, so every share can start on a dearer model. The fallback rate does not show it: its baseline is the same chain | `ai.chain: unknown step ignored` in the log, or the cost per run on `/admin` |
 | **`OLLAMA_URL` unreachable** | The free step before Opus is gone: shares that Haiku and Sonnet could not settle go to the dearest model | `ollama_unreachable` runs, or the bill |
 | **`SENTRY_LARAVEL_DSN`** | Error reporting falls back to `log` — not to silence, but not to anyone either | Nothing, until you need an incident you cannot reconstruct |
 | **`HORIZON_ALERT_EMAIL`** | The tuned long-wait thresholds alert nobody | Nothing |

@@ -26,7 +26,6 @@ import { PendingVenues } from '@/components/share/pending-venues';
 import { ScreenHeader } from '@/components/screen-header';
 import { type MessageKey, useT } from '@/i18n';
 import {
-  type FailAction,
   failureBodyKey,
   failureEntry,
   failureTitleKey,
@@ -280,12 +279,6 @@ function Terminal({
   // card whose only button is a disabled Retry.
   const actions = failureEntry(code)?.actions ?? (isRetryable(share) ? ['retry', 'addManually'] : ['addManually']);
 
-  const runAction = (a: FailAction) => {
-    if (a === 'retry') retry.mutate();
-    else if (a === 'addManually') router.replace('/(main)/share');
-    else if (a === 'aiSettings') router.push('/settings');
-  };
-
   return (
     <View style={styles.terminal} accessibilityLiveRegion="polite">
       <View style={[styles.badge, styles.badgeErr]}>
@@ -296,13 +289,13 @@ function Terminal({
       <View style={styles.actions}>
         {actions.map((a) =>
           a === 'retry' ? (
-            <Button key={a} title={t('share.retry')} onPress={() => runAction(a)} loading={retry.isPending} disabled={!isRetryable(share)} />
+            <Button key={a} title={t('share.retry')} onPress={() => retry.mutate()} loading={retry.isPending} disabled={!isRetryable(share)} />
           ) : (
             <Button
               key={a}
-              title={t(a === 'addManually' ? 'shares.action.addManually' : 'shares.action.aiSettings')}
+              title={t('shares.action.addManually')}
               variant="secondary"
-              onPress={() => runAction(a)}
+              onPress={() => router.replace('/(main)/share')}
             />
           ),
         )}

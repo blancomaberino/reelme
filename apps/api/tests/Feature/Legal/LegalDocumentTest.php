@@ -331,20 +331,22 @@ it('discloses that analysis leaves our infrastructure for Anthropic (Claude)', f
         ->assertSee('Anthropic', false)
         ->assertSee('leave our servers', false)
         ->assertSee('@handle of the', false) // a third party's identity goes too
-        ->assertSee('moves to the external provider', false) // picking our own model is no guarantee
+        ->assertSee('We choose which of these models is used', false)
+        ->assertDontSee('Analysis model', false) // the app no longer has that setting
         ->assertSee('if it has no video, its photos', false)
         ->assertSee('or the text you type', false)
-        ->assertSee('the company running the chosen model', false) // OpenRouter is a broker
+        ->assertSee('the company running the model we use', false) // OpenRouter is a broker
         ->assertSee('OpenRouter', false);
 
     $this->get('/privacy/es')->assertOk()
         ->assertSee('Anthropic', false)
         ->assertSee('salen de nuestros servidores', false)
         ->assertSee('@usuario de la', false)
-        ->assertSee('el análisis pasa al proveedor externo', false)
+        ->assertSee('lo elegimos nosotros', false)
+        ->assertDontSee('Modelo de análisis', false)
         ->assertSee('si no tiene video, sus fotos', false)
         ->assertSee('o el que escribas en su lugar', false)
-        ->assertSee('empresa que opera el modelo elegido', false)
+        ->assertSee('empresa que opera el modelo que usamos', false)
         ->assertSee('OpenRouter', false);
 });
 

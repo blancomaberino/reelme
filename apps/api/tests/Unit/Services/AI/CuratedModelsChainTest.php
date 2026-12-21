@@ -7,9 +7,9 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 /*
-| CuratedModels::chain() turns AI_ENGINE_CHAIN into the order `auto` tries the
-| engines in. The value is operator-typed, so a typo must drop a step, never
-| send an unknown id to a paid API or leave `auto` with nothing to run.
+| CuratedModels::chain() turns AI_ENGINE_CHAIN into the order the engines
+| are tried in. The value is operator-typed, so a typo must drop a step, never
+| send an unknown id to a paid API or leave a share with nothing to run.
 */
 
 beforeEach(function () {

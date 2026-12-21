@@ -5,6 +5,7 @@ use App\Enums\AnalysisStatus;
 use App\Models\AnalysisRun;
 use App\Models\Share;
 use App\Models\User;
+use App\Repositories\AiModelChainRepository;
 use App\Services\AI\Contracts\AnalysisEngine;
 use App\Services\AI\CuratedModels;
 use App\Services\AI\Data\GenerationPart;
@@ -12,11 +13,13 @@ use App\Services\AI\Data\GenerationRequest;
 use App\Services\AI\Data\ValidationOutcome;
 use App\Services\AI\Exceptions\AllEnginesFailed;
 use App\Services\AI\Exceptions\CostCapExceeded;
+use App\Services\AI\Exceptions\EngineUnavailable;
 use App\Services\AI\Exceptions\GenerationFailed;
 use App\Services\AI\Exceptions\QuotaExhausted;
 use App\Services\AI\LocalEngine;
 use App\Services\AI\ModelRouter;
 use App\Services\AI\OllamaClient;
+use App\Services\AI\RoutingChain;
 use App\Services\AI\SpendTracker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -28,7 +31,7 @@ use Tests\TestCase;
 uses(TestCase::class, RefreshDatabase::class);
 
 /*
-| The default routing: `auto` walks a cost-ordered chain — Haiku, Sonnet, the
+| The default routing: a share walks a cost-ordered chain — Haiku, Sonnet, the
 | local Ollama engine, then Opus — and stops at the first accepted answer.
 */
 
@@ -48,9 +51,15 @@ beforeEach(function () {
     Cache::flush();
 });
 
+/** @param  list<string>|null  $steps */
+function saveOrder(?array $steps): void
+{
+    app(AiModelChainRepository::class)->record('anthropic', $steps, User::factory()->admin()->create());
+}
+
 function claudeFirstRouter(AnalysisEngine $remote): ModelRouter
 {
-    return new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, new SpendTracker);
+    return new ModelRouter(new LocalEngine(new OllamaClient), $remote, new CuratedModels, app(RoutingChain::class), new SpendTracker);
 }
 
 function claudeRemote(?string $raw = '{"remote":true}', float $cost = 0.004): FakeRemoteEngine
@@ -112,7 +121,7 @@ function ollamaUp(string $raw = '{"local":true}'): void
 $valid = fn (float $c) => fn (string $raw) => ValidationOutcome::valid(['place' => ['name' => 'X']], $c);
 $invalid = fn () => fn (string $raw) => ValidationOutcome::invalid();
 
-it('sends an auto share to Haiku first and stops there — nobody else is called (excluded cases)', function () use ($valid) {
+it('sends a share to Haiku first and stops there — nobody else is called (excluded cases)', function () use ($valid) {
     ollamaUp();
     $remote = claudeRemote();
 
@@ -224,19 +233,6 @@ it('does not start a step whose estimate no longer fits the budget, though some 
     expect($remote->calledWithModels)->toBe([HAIKU, SONNET]);
 });
 
-it('serves a pinned model locally when the remaining budget cannot cover it', function () {
-    ollamaUp('{"c":0.9}');
-    $remote = claudeRemote();
-    $share = Share::factory()->create();
-    (new SpendTracker)->record($share->user_id, 0.45);
-
-    $run = claudeFirstRouter($remote)->route($share, claudeFirstRequest(), byConfidence(), OPUS);
-
-    expect($run->engine)->toBe(AnalysisEngineEnum::Local)
-        ->and($run->model)->toBe((string) config('ai.ollama.vision_model')) // never the Claude id
-        ->and($remote->calledWithModels)->toBe([]);
-});
-
 it('reports the per-run cap when it, and nothing else, kept every hosted step from running', function () {
     config()->set('ai.max_cost_per_run', 0.000001);
     Http::fake(fn () => throw new ConnectionException('down'));
@@ -263,13 +259,12 @@ it('still escalates a low-confidence local answer under local_first (excluded ca
     ollamaUp();
     $remote = claudeRemote();
 
-    expect(fn () => claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), $valid(0.3)))
-        ->toThrow(AllEnginesFailed::class);
+    $run = claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), $valid(0.3));
 
-    // local was unsure → escalated to Claude (same validator, also unsure,
-    // and escalated in turn): the old ADR-005 behaviour is untouched.
+    // local was unsure → escalated to Claude, the last step, whose unsure answer
+    // is the best on offer (the publish gate parks it for review).
     expect(AnalysisRun::where('engine', 'local')->sole()->error)->toStartWith('fallback:low_confidence')
-        ->and(AnalysisRun::where('engine', 'anthropic')->sole()->error)->toStartWith('fallback:low_confidence')
+        ->and($run->engine)->toBe(AnalysisEngineEnum::Anthropic)
         ->and($remote->calledWithModels)->toBe([HAIKU]);
 });
 
@@ -357,29 +352,6 @@ it('keeps local-first order when local_first is on', function () use ($valid) {
         ->and($remote->calledWithModels)->toBe([]);
 });
 
-it('routes a pin stored for the retired OpenRouter driver as auto (Claude), not as an Ollama tag', function () use ($valid) {
-    ollamaUp();
-    $remote = claudeRemote();
-    $user = User::factory()->create(['preferred_analysis_model' => 'google/gemini-2.0-flash-001']);
-    $share = Share::factory()->for($user)->create();
-
-    $run = claudeFirstRouter($remote)->route($share, claudeFirstRequest(), $valid(0.9));
-
-    expect($run->engine)->toBe(AnalysisEngineEnum::Anthropic)
-        ->and($remote->calledWithModels)->toBe([HAIKU]);
-    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/api/chat'));
-});
-
-it('still sends a pinned Claude model straight to Claude', function () use ($valid) {
-    $remote = claudeRemote();
-    $user = User::factory()->create(['preferred_analysis_model' => 'claude-sonnet-5-5']);
-
-    $run = claudeFirstRouter($remote)->route(Share::factory()->for($user)->create(), claudeFirstRequest(), $valid(0.9));
-
-    expect($run->engine)->toBe(AnalysisEngineEnum::Anthropic)
-        ->and($remote->calledWithModels)->toBe(['claude-sonnet-5-5']);
-});
-
 it('lets Opus run a 12-frame share under the default cap', function () {
     Http::fake(fn () => throw new ConnectionException('down'));
     // The committed defaults: requiring the file would read phpunit.xml's env instead.
@@ -412,14 +384,6 @@ it('skips a step over the per-run cap instead of downgrading it, booking the blo
         ->and($rows[1]->model)->toBe(SONNET)
         ->and($rows[1]->error)->toStartWith('fallback:cost_cap_exceeded');
 });
-
-it('still fails a pinned Claude model over the cap with CostCapExceeded (no fallback for a pin)', function () use ($valid) {
-    config()->set('ai.max_cost_per_run', 0.000001);
-    ollamaUp();
-    $user = User::factory()->create(['preferred_analysis_model' => 'claude-sonnet-5-5']);
-
-    claudeFirstRouter(claudeRemote())->route(Share::factory()->for($user)->create(), claudeFirstRequest(), $valid(0.9));
-})->throws(CostCapExceeded::class);
 
 it('skips a repair re-send that could not finish inside the time budget', function () {
     config()->set('ai.anthropic.chain', 'claude-opus-5-5,local'); // one hosted step, so the calls below are its own
@@ -527,4 +491,69 @@ it('walks the OpenRouter rollback chain and accepts an unsure local answer as th
     expect($remote->calledWithModels)->toBe(['google/gemini-2.0-flash-001'])
         ->and($run->engine)->toBe(AnalysisEngineEnum::Local)
         ->and($run->status)->toBe(AnalysisStatus::Succeeded);
+});
+
+it('walks the order an admin saved, not the server configuration, from the next run on', function () use ($valid) {
+    ollamaUp();
+    $remote = claudeRemote();
+    $router = claudeFirstRouter($remote); // one instance, as in a running worker
+    $router->route(Share::factory()->create(), claudeFirstRequest(), $valid(0.9));
+
+    saveOrder([SONNET, 'local']);
+    $router->route(Share::factory()->create(), claudeFirstRequest(), $valid(0.9));
+
+    saveOrder(null);
+    $router->route(Share::factory()->create(), claudeFirstRequest(), $valid(0.9));
+
+    expect($remote->calledWithModels)->toBe([HAIKU, SONNET, HAIKU]);
+});
+
+it('never calls a model the admin left out, even when the list ends without an answer', function () use ($invalid) {
+    ollamaUp();
+    $remote = claudeRemote();
+    saveOrder([SONNET]);
+
+    expect(fn () => claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), $invalid()))
+        ->toThrow(AllEnginesFailed::class);
+
+    expect(array_unique($remote->calledWithModels))->toBe([SONNET]);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/api/chat'));
+});
+
+it('parks an over-budget share when the admin left the local model out', function () use ($valid) {
+    ollamaUp('{"c":0.9}');
+    saveOrder([HAIKU]);
+    $remote = claudeRemote();
+    $share = Share::factory()->create();
+    (new SpendTracker)->record($share->user_id, 0.60);
+
+    expect(fn () => claudeFirstRouter($remote)->route($share, claudeFirstRequest(), $valid(0.9)))
+        ->toThrow(QuotaExhausted::class);
+
+    expect($remote->calledWithModels)->toBe([]);
+});
+
+it('puts a saved order before AI_LOCAL_FIRST', function () use ($valid) {
+    config()->set('ai.local_first', true);
+    ollamaUp();
+    saveOrder([HAIKU, 'local']);
+    $remote = claudeRemote();
+
+    claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), $valid(0.9));
+
+    expect($remote->calledWithModels)->toBe([HAIKU]);
+});
+
+it('closes the run and tries the next model when the provider cannot be reached', function () {
+    Http::fake(['*/api/tags' => Http::response(['models' => []])]);
+    $remote = claudeRemote('{"c":0.9}');
+    $remote->failOnCall[0] = new EngineUnavailable('Anthropic auth rejected (HTTP 401).');
+
+    $run = claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), byConfidence());
+
+    $failed = AnalysisRun::orderBy('id')->first();
+    expect($run->model)->toBe(SONNET)
+        ->and($failed->model)->toBe(HAIKU)
+        ->and($failed->status)->toBe(AnalysisStatus::Failed)
+        ->and($failed->error)->toContain('ollama_unreachable');
 });

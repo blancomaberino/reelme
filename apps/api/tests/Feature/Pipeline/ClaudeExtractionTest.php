@@ -77,7 +77,7 @@ function claudeReply(string $text, string $model = 'claude-haiku-5-5'): Response
 
 it('extracts a shared reel with Claude by default and publishes it, booking the spend', function () {
     claudeAnswers(claudeReply(pipelineExtractionJson()));
-    // Ollama is up, but auto must not use it: Haiku goes first.
+    // Ollama is up, but the default order must not use it: Haiku goes first.
     Http::fake(['*/api/tags' => Http::response(['models' => []])]);
     bindGeocoder((new FakeGeocoder)->seed('Lanzhou Beef Noodle House', geoResult('ChIJclaude', 51.5117, -0.1300)));
 

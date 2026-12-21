@@ -11,7 +11,7 @@ use App\Services\AI\Exceptions\GenerationFailed;
 
 /**
  * A controllable stand-in for the (T-020) remote engine so ModelRouter tests can
- * exercise the fallback path without a NullRemoteEngine that always throws.
+ * exercise the fallback path.
  */
 class FakeRemoteEngine implements AnalysisEngine
 {
@@ -22,10 +22,11 @@ class FakeRemoteEngine implements AnalysisEngine
     public array $requests = [];
 
     /**
-     * Per-call failures, by 0-based call index: a GenerationFailed thrown on
-     * that call (a billed refusal/cut-off carries its cost). Missing → success.
+     * Per-call failures, by 0-based call index: a GenerationFailed (a billed
+     * refusal/cut-off carries its cost) or an EngineUnavailable (rejected key, no
+     * connection) thrown on that call. Missing → success.
      *
-     * @var array<int, GenerationFailed>
+     * @var array<int, GenerationFailed|EngineUnavailable>
      */
     public array $failOnCall = [];
 

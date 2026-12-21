@@ -513,7 +513,7 @@ it('offers Retry on a failed share and re-runs the pipeline', async () => {
   fireEvent.changeText(screen.getByLabelText('Link'), 'https://ig.com/reel/x');
   fireEvent.press(screen.getByRole('button', { name: 'Pin it' }));
 
-  expect(await screen.findByText('We couldn’t reach the analysis model. Try again, or switch models.')).toBeOnTheScreen();
+  expect(await screen.findByText('The analysis isn’t available right now. Try again, or add the place by hand.')).toBeOnTheScreen();
   fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
   await waitFor(() => expect(mock.history.post.some((r) => r.url === '/shares/1/retry')).toBe(true));

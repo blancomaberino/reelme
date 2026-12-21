@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Repositories\AiModelChainRepository;
+use App\Repositories\Eloquent\EloquentAiModelChainRepository;
 use App\Services\AI\AnthropicClientFactory;
 use App\Services\AI\ClaudeClient;
 use App\Services\AI\Contracts\AnalysisEngine;
@@ -10,6 +12,7 @@ use App\Services\AI\LocalEngine;
 use App\Services\AI\ModelRouter;
 use App\Services\AI\OllamaClient;
 use App\Services\AI\OpenRouterClient;
+use App\Services\AI\RoutingChain;
 use App\Services\AI\SpendTracker;
 use Illuminate\Support\ServiceProvider;
 
@@ -21,6 +24,7 @@ class AiServiceProvider extends ServiceProvider
         $this->app->singleton(LocalEngine::class);
         $this->app->singleton(CuratedModels::class);
         $this->app->singleton(SpendTracker::class);
+        $this->app->bind(AiModelChainRepository::class, EloquentAiModelChainRepository::class);
         $this->app->singleton(AnthropicClientFactory::class);
 
         // The remote engine seam: Claude by default, OpenRouter (T-020) when
@@ -35,6 +39,7 @@ class AiServiceProvider extends ServiceProvider
             local: $app->make(LocalEngine::class),
             remote: $app->make(AnalysisEngine::class),
             curated: $app->make(CuratedModels::class),
+            chain: $app->make(RoutingChain::class),
             spend: $app->make(SpendTracker::class),
         ));
     }

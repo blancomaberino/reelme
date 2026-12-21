@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Http;
 
 /**
  * The remote (hosted) analysis engine: OpenRouter chat-completions. Drops into
- * ModelRouter as the `openrouter` binding (replacing T-019's NullRemoteEngine).
+ * ModelRouter as the `openrouter` binding.
  * Keyframes ride as base64 data-URI image parts (R2 keyframe URLs are private);
  * cost comes inline from `usage.cost` because we request `usage.include`.
  */
