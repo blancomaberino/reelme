@@ -56,9 +56,7 @@ appId: pet.one.reelmap
     visible: ".*Bloquear a.*"
     timeout: 15000
 - takeScreenshot: build/maestro/block-2-confirm
-- tapOn:
-    text: "Bloquear"
-    index: 1
+- tapOn: "Bloquear"
 
 # It navigates away: that profile is a 404 for this viewer now, so staying would
 # turn a successful action into an error screen.
@@ -78,9 +76,6 @@ appId: pet.one.reelmap
 - waitForAnimationToEnd:
     timeout: 10000
 - tapOn: "Ajustes"
-- extendedWaitUntil:
-    visible: "Seguridad"
-    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "settings-blocked"

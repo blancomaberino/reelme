@@ -1,6 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateList, useListMembership, useLists } from '@/api/hooks/useLists';
@@ -48,85 +58,89 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <SafeAreaView style={styles.sheet} edges={['bottom']}>
-        <View style={styles.handle} />
-        <View style={styles.header}>
-          <Text style={styles.title}>{t('save.title')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={onClose} hitSlop={8}>
-            <Text style={styles.done}>{t('save.done')}</Text>
-          </Pressable>
-        </View>
+      {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable style={styles.backdrop} onPress={onClose} />
+        <SafeAreaView style={styles.sheet} edges={['bottom']}>
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <Text style={styles.title}>{t('save.title')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={onClose} hitSlop={8}>
+              <Text style={styles.done}>{t('save.done')}</Text>
+            </Pressable>
+          </View>
 
-        {isLoading ? (
-          <ActivityIndicator color={c.primary} style={styles.loading} />
-        ) : (
-          <View>
-            {(lists ?? []).map((l) => {
-              const contains = !!l.contains;
-              return (
+          {isLoading ? (
+            <ActivityIndicator color={c.primary} style={styles.loading} />
+          ) : (
+            <View>
+              {(lists ?? []).map((l) => {
+                const contains = !!l.contains;
+                return (
+                  <Pressable
+                    key={l.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={l.name}
+                    accessibilityState={{ selected: contains }}
+                    onPress={() => toggle(l.id, contains)}
+                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                  >
+                    <Ionicons
+                      name={contains ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={24}
+                      color={contains ? c.primary : c.placeholder}
+                    />
+                    <Text style={styles.rowName} numberOfLines={1}>
+                      {l.name}
+                    </Text>
+                    <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                  </Pressable>
+                );
+              })}
+
+              {creating ? (
+                <View style={styles.createRow}>
+                  <TextInput
+                    style={styles.input}
+                    value={newName}
+                    onChangeText={setNewName}
+                    placeholder={t('lists.namePlaceholder')}
+                    placeholderTextColor={c.placeholder}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={createAndAdd}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('lists.create')}
+                    onPress={createAndAdd}
+                    style={styles.createBtn}
+                  >
+                    <Text style={styles.createBtnText}>{t('lists.create')}</Text>
+                  </Pressable>
+                </View>
+              ) : (
                 <Pressable
-                  key={l.id}
                   accessibilityRole="button"
-                  accessibilityLabel={l.name}
-                  accessibilityState={{ selected: contains }}
-                  onPress={() => toggle(l.id, contains)}
+                  accessibilityLabel={t('save.newList')}
+                  onPress={() => setCreating(true)}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 >
-                  <Ionicons
-                    name={contains ? 'checkmark-circle' : 'ellipse-outline'}
-                    size={24}
-                    color={contains ? c.primary : c.placeholder}
-                  />
-                  <Text style={styles.rowName} numberOfLines={1}>
-                    {l.name}
-                  </Text>
-                  <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                  <Ionicons name="add-circle-outline" size={24} color={c.primary} />
+                  <Text style={[styles.rowName, styles.newLabel]}>{t('save.newList')}</Text>
                 </Pressable>
-              );
-            })}
-
-            {creating ? (
-              <View style={styles.createRow}>
-                <TextInput
-                  style={styles.input}
-                  value={newName}
-                  onChangeText={setNewName}
-                  placeholder={t('lists.namePlaceholder')}
-                  placeholderTextColor={c.placeholder}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={createAndAdd}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('lists.create')}
-                  onPress={createAndAdd}
-                  style={styles.createBtn}
-                >
-                  <Text style={styles.createBtnText}>{t('lists.create')}</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('save.newList')}
-                onPress={() => setCreating(true)}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <Ionicons name="add-circle-outline" size={24} color={c.primary} />
-                <Text style={[styles.rowName, styles.newLabel]}>{t('save.newList')}</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-      </SafeAreaView>
+              )}
+            </View>
+          )}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
+    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

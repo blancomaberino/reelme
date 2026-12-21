@@ -1,6 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateShare } from '@/api/hooks/useCreateShare';
@@ -68,70 +79,74 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <SafeAreaView style={styles.sheet} edges={['bottom']}>
-        <View style={styles.handle} />
-        <View style={styles.header}>
-          <Text style={styles.title}>{t('quickShare.title')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={onClose} hitSlop={8}>
-            <Ionicons name="close" size={24} color={c.text} />
-          </Pressable>
-        </View>
+      {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable style={styles.backdrop} onPress={onClose} />
+        <SafeAreaView style={styles.sheet} edges={['bottom']}>
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <Text style={styles.title}>{t('quickShare.title')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('save.done')} onPress={onClose} hitSlop={8}>
+              <Ionicons name="close" size={24} color={c.text} />
+            </Pressable>
+          </View>
 
-        {processing ? (
-          <View style={styles.processing}>
-            <ActivityIndicator color={c.primary} />
-            <Text style={styles.processingText}>{t('share.processing')}</Text>
-            {status && !done ? <Text style={styles.processingHint}>{t(stageKey(status))}</Text> : null}
-            {/* Only once the share exists: before that, closing really would lose it. */}
-            {shareId !== null ? <Text style={styles.processingHint}>{t('quickShare.canClose')}</Text> : null}
-          </View>
-        ) : share && done && status !== 'published' ? (
-          <View style={styles.stopped}>
-            <Ionicons name="alert-circle-outline" size={28} color={c.gold} style={styles.stoppedIcon} />
-            <Text style={styles.stoppedTitle}>{t(stoppedTitleKey(share))}</Text>
-            {share.can_publish_best_guess ? (
-              <Text style={styles.processingText}>{t('share.confirm.body')}</Text>
-            ) : share.failure ? (
-              <Text style={styles.processingText}>{t(failureBodyKey(share.failure.code))}</Text>
-            ) : null}
-            <ShareReviewActions share={share} onLeave={onClose} />
-            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8} style={styles.another}>
-              <Text style={styles.retry}>{t('share.another')}</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <>
-            <TextInput
-              style={styles.input}
-              value={text}
-              onChangeText={setText}
-              placeholder={t('quickShare.placeholder')}
-              placeholderTextColor={c.placeholder}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoFocus
-              returnKeyType="go"
-              onSubmitEditing={submit}
-            />
-            {create.isError ? <Text style={styles.error}>{t('share.submitError')}</Text> : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('quickShare.submit')}
-              onPress={submit}
-              style={({ pressed }) => [styles.submit, pressed && styles.submitPressed]}
-            >
-              <Text style={styles.submitText}>{t('quickShare.submit')}</Text>
-            </Pressable>
-          </>
-        )}
-      </SafeAreaView>
+          {processing ? (
+            <View style={styles.processing}>
+              <ActivityIndicator color={c.primary} />
+              <Text style={styles.processingText}>{t('share.processing')}</Text>
+              {status && !done ? <Text style={styles.processingHint}>{t(stageKey(status))}</Text> : null}
+              {/* Only once the share exists: before that, closing really would lose it. */}
+              {shareId !== null ? <Text style={styles.processingHint}>{t('quickShare.canClose')}</Text> : null}
+            </View>
+          ) : share && done && status !== 'published' ? (
+            <View style={styles.stopped}>
+              <Ionicons name="alert-circle-outline" size={28} color={c.gold} style={styles.stoppedIcon} />
+              <Text style={styles.stoppedTitle}>{t(stoppedTitleKey(share))}</Text>
+              {share.can_publish_best_guess ? (
+                <Text style={styles.processingText}>{t('share.confirm.body')}</Text>
+              ) : share.failure ? (
+                <Text style={styles.processingText}>{t(failureBodyKey(share.failure.code))}</Text>
+              ) : null}
+              <ShareReviewActions share={share} onLeave={onClose} />
+              <Pressable accessibilityRole="button" onPress={retry} hitSlop={8} style={styles.another}>
+                <Text style={styles.retry}>{t('share.another')}</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <TextInput
+                style={styles.input}
+                value={text}
+                onChangeText={setText}
+                placeholder={t('quickShare.placeholder')}
+                placeholderTextColor={c.placeholder}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+                returnKeyType="go"
+                onSubmitEditing={submit}
+              />
+              {create.isError ? <Text style={styles.error}>{t('share.submitError')}</Text> : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('quickShare.submit')}
+                onPress={submit}
+                style={({ pressed }) => [styles.submit, pressed && styles.submitPressed]}
+              >
+                <Text style={styles.submitText}>{t('quickShare.submit')}</Text>
+              </Pressable>
+            </>
+          )}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
+    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,
