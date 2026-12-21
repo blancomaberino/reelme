@@ -94,16 +94,15 @@ export function usePushNotifications(): void {
     return () => sub.remove();
   }, [qc]);
 
-  // Warm tap: the URL is the route, unless the app is still on its way in.
+  // Warm tap: staged like a cold one, because the app may be mid-entry or on the
+  // login screen. The last effect opens it at once when neither is true.
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const url = urlFromData(dataFromResponse(response));
-      if (!url) return;
-      if (settled) pushUrl(url);
-      else useUiStore.getState().setPendingNotificationUrl(url);
+      if (url) useUiStore.getState().setPendingNotificationUrl(url);
     });
     return () => sub.remove();
-  }, [settled]);
+  }, []);
 
   // Register on every authed session (first authed launch and after login).
   useEffect(() => {

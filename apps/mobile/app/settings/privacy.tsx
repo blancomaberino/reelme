@@ -4,6 +4,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
+  PixelRatio,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,11 +18,13 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useDeleteAccount, useExportMyData } from '@/api/hooks/useGdpr';
 import { Button } from '@/components/button';
 import { KeyboardAvoider } from '@/components/keyboard-avoider';
+import { NetworkError } from '@/api/types';
 import { ScreenHeader } from '@/components/screen-header';
 import { TextField } from '@/components/text-field';
 import { type MessageKey, useT } from '@/i18n';
 import { matchesConfirmationWord } from '@/lib/confirmation-word';
 import { featureFlags } from '@/lib/feature-flags';
+import { useScrollToFocusedField } from '@/lib/use-scroll-to-focused-field';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
@@ -77,8 +80,13 @@ export default function PrivacyScreen() {
         setConfirming(false);
         router.replace('/(auth)/welcome');
       },
-      onError: () => {
+      onError: (error) => {
         setConfirming(false);
+        // With no answer the account may be gone: say that, not that it failed.
+        if (error instanceof NetworkError) {
+          Alert.alert(t('privacy.delete.unknownTitle'), t('privacy.delete.unknownBody'));
+          return;
+        }
         Alert.alert(t('privacy.delete.failedTitle'), t('common.error.general'));
       },
     });
@@ -197,6 +205,7 @@ function DeleteConfirmSheet({
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
   const insets = useSafeAreaInsets();
+  const { scroll, content } = useScrollToFocusedField(visible, space.xl * PixelRatio.getFontScale());
   const [typed, setTyped] = useState('');
 
   const word = t('privacy.delete.typeWord');
@@ -231,12 +240,12 @@ function DeleteConfirmSheet({
       {/* The confirm field sits directly above both buttons, so without this
           the keyboard covers the decision itself. On a short phone what is left
           is less than the sheet, so its text scrolls and the buttons stay. */}
-      <KeyboardAvoider style={{ paddingTop: insets.top }}>
+      <KeyboardAvoider style={{ paddingTop: insets.top, justifyContent: 'flex-end' }}>
         {/* Unlabelled deliberately: a labelled full-bleed backdrop becomes
             VoiceOver's FIRST stop and announces "Cancel" before the question it
             is asking — and there is a real Cancel button right below. */}
         <Pressable
-          style={styles.backdrop}
+          style={[StyleSheet.absoluteFill, styles.backdrop]}
           onPress={close}
           accessibilityElementsHidden
           importantForAccessibility="no"
@@ -245,35 +254,37 @@ function DeleteConfirmSheet({
           <View style={styles.handle} />
 
           <ScrollView
+            ref={scroll}
             style={styles.sheetBodyScroll}
-            contentContainerStyle={styles.sheetScroll}
             keyboardShouldPersistTaps="handled"
             alwaysBounceVertical={false}
           >
-            <View style={[styles.badge, styles.badgeDelete]}>
-              <Ionicons name="warning-outline" size={18} color={c.danger} />
+            <View ref={content} style={styles.sheetScroll}>
+              <View style={[styles.badge, styles.badgeDelete]}>
+                <Ionicons name="warning-outline" size={18} color={c.danger} />
+              </View>
+
+              <Text style={styles.sheetTitle}>{t('privacy.delete.confirmTitle')}</Text>
+              <Text style={styles.sheetBody}>{t('privacy.delete.confirmBody')}</Text>
+
+              <TextField
+                label={t('privacy.delete.typePrompt', { word })}
+                value={typed}
+                onChangeText={setTyped}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                returnKeyType="done"
+                // No placeholder. Putting the word itself in one makes an empty
+                // field read as already filled — seen on the first device run,
+                // sitting above a disabled "delete everything" with no visible
+                // reason why.
+                testID="privacy-delete-confirm-input"
+              />
+
+              <Text style={styles.sheetFine}>
+                {t('privacy.delete.graceNote', { days: DELETION_GRACE_DAYS })}
+              </Text>
             </View>
-
-            <Text style={styles.sheetTitle}>{t('privacy.delete.confirmTitle')}</Text>
-            <Text style={styles.sheetBody}>{t('privacy.delete.confirmBody')}</Text>
-
-            <TextField
-              label={t('privacy.delete.typePrompt', { word })}
-              value={typed}
-              onChangeText={setTyped}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              returnKeyType="done"
-              // No placeholder. Putting the word itself in one makes an empty
-              // field read as already filled — seen on the first device run,
-              // sitting above a disabled "delete everything" with no visible
-              // reason why.
-              testID="privacy-delete-confirm-input"
-            />
-
-            <Text style={styles.sheetFine}>
-              {t('privacy.delete.graceNote', { days: DELETION_GRACE_DAYS })}
-            </Text>
           </ScrollView>
 
           <View style={styles.sheetActions}>
@@ -432,7 +443,7 @@ const makeStyles = (c: Palette) =>
     // the most consequential dialog in the app is not also the only unfamiliar
     // one — a novel presentation here would read as an interstitial, not a
     // decision.
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
+    backdrop: { backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,
       borderTopLeftRadius: radius.lg,

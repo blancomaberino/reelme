@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import OffersBrowseScreen from '../index';
 import { api } from '@/api/client';
+import { queryKeys } from '@/api/keys';
 import type { Offer } from '@/api/offers';
 import { mockRouter } from '@/../jest.setup';
 import * as initialRegion from '@/lib/initial-region';
@@ -149,6 +150,19 @@ describe('without a location fix', () => {
     await waitFor(() => expect(screen.getByText('Two-for-one pastéis')).toBeTruthy());
     // Only the press may have Android offer to turn location on.
     expect(locate.mock.calls.map(([options]) => !!options?.askToTurnOn)).toEqual([false, true]);
+  });
+
+  it('asks even when a silent read is already running', async () => {
+    locate.mockResolvedValueOnce({ ok: false, reason: 'denied' });
+    render(<OffersBrowseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('offers-location-cta')).toBeTruthy());
+
+    locate.mockReturnValueOnce(new Promise(() => {}));
+    void qc.refetchQueries({ queryKey: queryKeys.deviceLocation() });
+    await waitFor(() => expect(locate).toHaveBeenCalledTimes(2));
+    fireEvent.press(screen.getByTestId('offers-location-cta'));
+
+    await waitFor(() => expect(locate).toHaveBeenLastCalledWith({ askToTurnOn: true }));
   });
 });
 

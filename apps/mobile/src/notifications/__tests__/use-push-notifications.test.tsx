@@ -40,6 +40,7 @@ beforeEach(() => {
 });
 
 it('navigates to the deep-link when a notification is tapped (warm)', async () => {
+  useSessionStore.setState({ status: 'authed' });
   renderHook(() => usePushNotifications(), { wrapper });
 
   const onTap = (Notifications.addNotificationResponseReceivedListener as jest.Mock).mock.calls[0][0];
@@ -123,6 +124,20 @@ it('holds the tap through sign-in, whose own navigation would otherwise replace 
   rerender({});
 
   await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/place/tortoni'));
+});
+
+it('holds a tap made on the login screen, warm too', () => {
+  mockRouter.segments = ['(auth)', 'login'];
+  const { rerender } = renderHook(() => usePushNotifications(), { wrapper });
+  const onTap = (Notifications.addNotificationResponseReceivedListener as jest.Mock).mock.calls[0][0];
+
+  act(() => onTap(response('/shares/7/review')));
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  mockRouter.segments = ['(main)', 'map'];
+  act(() => useSessionStore.setState({ status: 'authed' }));
+  rerender({});
+  expect(mockRouter.push).toHaveBeenCalledWith('/shares/7/review');
 });
 
 it('keeps a tap that lands before the entry redirect instead of pushing it under the map', async () => {

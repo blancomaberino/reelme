@@ -17,12 +17,6 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
-# Google's default name for a downloaded key is <project>-<hash>.json, which no
-# pattern catches: download those outside the repo.
-google-services.json
-GoogleService-Info.plist
-*service-account*.json
-*-firebase-adminsdk-*.json
 
 # Metro
 .metro-health-check*

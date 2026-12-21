@@ -212,6 +212,23 @@ it('keeps the session when the server refuses the delete', async () => {
   await waitFor(() => expect(registerForPush).toHaveBeenCalled());
 });
 
+it('does not wait for ever, nor claim a failure it cannot know about', async () => {
+  jest.mocked(unregisterPush).mockReturnValueOnce(new Promise(() => {}));
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mock.onDelete('/me').timeout();
+  render(<PrivacyScreen />, { wrapper: Providers });
+  typeConfirmation();
+  jest.useFakeTimers();
+
+  fireEvent.press(screen.getByTestId('privacy-delete-confirm'));
+  await act(() => jest.advanceTimersByTimeAsync(6_000));
+  jest.useRealTimers();
+
+  await waitFor(() => expect(alert.mock.calls[0]?.[0]).toBe('We don’t know if your account was deleted'));
+  expect(mock.history.delete[0].timeout).toBeGreaterThan(0);
+  expect(screen.queryByTestId('privacy-delete-confirm-input')).toBeNull();
+});
+
 it('forgets the typed word after a FAILED delete, not just after cancel', async () => {
   mock.onDelete('/me').reply(500);
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);

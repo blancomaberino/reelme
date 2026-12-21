@@ -220,7 +220,7 @@ they are complete.**
    `EXPO_PUBLIC_SENTRY_DSN`. Without the org/project the config plugin is simply
    not registered and the build still succeeds — so a missing key here is silent.
 8. **`GOOGLE_MAPS_ANDROID_KEY`** — Android renders Google Maps and shows a blank
-   map without it, so a production Android build refuses to start until it is set.
+   map without it, so a production Android build fails until it is set.
    Every APK carries it in plain text: restrict it to the Maps SDK for Android, the
    package `pet.one.reelmap` and the SHA-1 of Play App Signing (plus the upload
    key's, for internal builds).

@@ -12,6 +12,9 @@ const files = ['app', 'src']
   .filter((file) => file.endsWith('.tsx') && !file.includes('__tests__'))
   .map((file) => ({ file, source: readFileSync(join(ROOT, file), 'utf8') }));
 
+const FIELD = /<Text(Input|Field)\b/;
+const WRAPPER = /<(KeyboardAvoider|SheetShell|FilterSheet|AuthScreenLayout)\b/;
+
 /** Has a text field and no wrapper of its own, and why that is right. */
 const EXCEPTIONS = [
   'app/(main)/search.tsx', // field at the top; dragging the list closes the keyboard
@@ -26,8 +29,8 @@ const EXCEPTIONS = [
 
 it('wraps every form with a text field, except the ones that say why not', () => {
   const bare = files
-    .filter(({ source }) => /<Text(Input|Field)\b/.test(source))
-    .filter(({ source }) => !/<(KeyboardAvoider|SheetShell|FilterSheet|AuthScreenLayout)\b/.test(source))
+    .filter(({ source }) => FIELD.test(source))
+    .filter(({ source }) => !WRAPPER.test(source))
     .map(({ file }) => file);
 
   expect(bare.sort()).toEqual(EXCEPTIONS);
@@ -40,7 +43,8 @@ it.each(['app/place/[slug].tsx', 'app/shares/[id]/review.tsx'])('wraps %s, whose
 it('does not swallow the first tap on a button the keyboard was moved away from', () => {
   // RN's default closes the keyboard and drops the press.
   const swallowing = files
-    .filter(({ source }) => /<KeyboardAvoider\b/.test(source) && /<(ScrollView|FlatList|FlashList)\b/.test(source))
+    .filter(({ source }) => FIELD.test(source) || WRAPPER.test(source))
+    .filter(({ source }) => /<(ScrollView|FlatList|FlashList)\b/.test(source))
     .filter(({ source }) => !source.includes('keyboardShouldPersistTaps="handled"'))
     .map(({ file }) => file);
 

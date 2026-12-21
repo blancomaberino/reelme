@@ -97,10 +97,13 @@ it('waits for the entry redirect on a cold start, which would otherwise replace 
 
 // iOS registers the bundle id as a scheme too, and the share module hands over
 // what it cannot parse. Any page or app can open these, and on iOS a staged share
-// submits itself. Each row is what the module really delivers for that link.
+// submits itself. All but the last are what the module delivers for that link.
 it.each([
   ['the bundle id scheme', 'pet.one.reelmap://dataUrl=reelmapShareKey?a;https://example.com/reel/#x'],
   ['the dev bundle id scheme', 'pet.one.reelmap.dev://dataUrl=reelmapShareKey?a;https://example.com/reel/#x'],
+  ['a scheme with no slashes', 'pet.one.reelmap:x?reelmap://dataUrl=a;https://example.com/reel/#x'],
+  ['a scheme with one slash', 'pet.one.reelmap:/x?reelmap://dataUrl=a;https://example.com/reel/#x'],
+  ['our own scheme with no slashes', 'reelmap:reelmap://dataUrl=a;https://example.com/reel/#x'],
   ['a scheme we do not know', '  other-app://x?u=https://example.com/reel/#x'],
 ])('drops a link forged through %s', async (_name, text) => {
   await setToken('tok_1');
@@ -113,6 +116,15 @@ it.each([
   await act(async () => {});
   expect(useUiStore.getState().pendingShare).toBeNull();
   expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+it('keeps a caption that only looks like a link', async () => {
+  await clearToken();
+  mockIntent = { webUrl: 'https://example.com/reel/', text: 'Receta:https://example.com/reel/' };
+
+  render(<RootLayout />);
+
+  await waitFor(() => expect(useUiStore.getState().pendingShare?.url).toBe('https://example.com/reel/'));
 });
 
 it('does not interrupt anyone for a share with nothing in it', async () => {

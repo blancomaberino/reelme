@@ -47,12 +47,12 @@ export function useDeviceLocation() {
   });
 
   const retry = useCallback(
-    () =>
-      void qc.fetchQuery({
-        queryKey: queryKeys.deviceLocation(),
-        queryFn: () => locateUser({ askToTurnOn: true }),
-        staleTime: 0,
-      }),
+    async () => {
+      const queryKey = queryKeys.deviceLocation();
+      // `fetchQuery` would join a silent read already running, which may not ask.
+      await qc.cancelQueries({ queryKey });
+      await qc.fetchQuery({ queryKey, queryFn: () => locateUser({ askToTurnOn: true }), staleTime: 0 });
+    },
     [qc],
   );
 

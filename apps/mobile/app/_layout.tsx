@@ -117,15 +117,17 @@ function ShareIntentRedirect() {
     // like /shares/:id/status, a shared-list link), NOT a shared post —
     // expo-share-intent captures every scheme open. Ignore it so expo-router
     // routes it normally instead of bouncing the user to the composer (T-098).
-    // ANY scheme but http(s), never a list of ours: iOS also registers the bundle
-    // id as one, and `pet.one.reelmap://dataUrl=…;https://…` got past a check for
-    // `reelmap://` and submitted a share nobody had tapped.
     // Check the raw intent fields (extractUrl only pulls http(s) links).
     // Trimmed, because everything downstream trims: an anchored test on the raw
     // value is defeated by a single leading space, and the payload would then
     // fall through into the caption instead of being dropped.
     const appLink = /^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i;
-    const isAppLink = appLink.test((shareIntent.webUrl ?? '').trim()) || appLink.test(text.trim());
+    // The iOS module also hands over, as text, any link it was opened with and could
+    // not read, so a web page could submit a share nobody tapped. It only looks at
+    // links containing this marker, wherever it sits, so the marker always gives them
+    // away; how the link starts does not (`pet.one.reelmap:x?…` has no slashes).
+    const isEchoedLink = text.includes('://dataUrl=');
+    const isAppLink = isEchoedLink || appLink.test((shareIntent.webUrl ?? '').trim()) || appLink.test(text.trim());
     // Nothing usable (a blank text, a file the module could not read) would only
     // interrupt whatever the user is doing.
     if (isAppLink || (!url && !text.trim())) {

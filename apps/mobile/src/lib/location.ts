@@ -177,6 +177,9 @@ export async function lastKnownRegion(bounds?: FixBounds): Promise<Region | null
   }
 }
 
+/** A backstop for a "turn on location" dialog that is never answered. */
+const DIALOG_TIMEOUT_MS = 60_000;
+
 /**
  * The first usable fix within `timeoutMs`, or null.
  *
@@ -206,7 +209,9 @@ function firstFixWithin(
       resolve(region);
     };
 
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    // Android's watch does not resolve until its dialog is answered, and nobody reads
+    // a dialog against the clock: the time for a fix starts after that.
+    let timer = setTimeout(() => finish(null), askToTurnOn ? DIALOG_TIMEOUT_MS : timeoutMs);
 
     m.watchPositionAsync(
       // Android only: by default every watch may open Google's "turn on location"
@@ -250,7 +255,12 @@ function firstFixWithin(
         // Already finished before the subscription landed — remove it here or
         // it watches forever with nobody listening, which is the exact leak
         // this function exists to avoid.
-        if (settled) sub.remove();
+        if (settled) {
+          sub.remove();
+        } else if (askToTurnOn) {
+          clearTimeout(timer);
+          timer = setTimeout(() => finish(null), timeoutMs);
+        }
       })
       .catch(() => finish(null));
   });

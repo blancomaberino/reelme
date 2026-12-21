@@ -30,6 +30,9 @@ export function useExportMyData() {
   });
 }
 
+const UNREGISTER_TIMEOUT_MS = 5_000;
+const DELETE_TIMEOUT_MS = 30_000;
+
 /**
  * Delete the account, then erase it from this device.
  *
@@ -48,8 +51,15 @@ export function useDeleteAccount() {
 
   return useMutation({
     mutationFn: async (): Promise<void> => {
-      await unregisterPush();
-      await api.delete('/me');
+      // The sheet cannot be closed while this runs and RN sets no timeout, so a
+      // stalled connection would hold the user there. The first is best-effort.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const giveUp = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, UNREGISTER_TIMEOUT_MS);
+      });
+      await Promise.race([unregisterPush(), giveUp]);
+      clearTimeout(timer);
+      await api.delete('/me', { timeout: DELETE_TIMEOUT_MS });
     },
     onSuccess: () => clearLocalSession(qc),
     // Step 1 already ran by the time we get here, so "leave the account intact"

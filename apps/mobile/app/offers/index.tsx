@@ -3,7 +3,7 @@ import { FlashList } from '@shopify/flash-list';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 
 import { useDeviceLocation } from '@/api/hooks/useDeviceLocation';
@@ -63,6 +63,7 @@ export default function OffersBrowseScreen() {
   const c = useColors();
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
+  const insets = useSafeAreaInsets();
 
   const currency = useSettingsStore((s) => s.currency);
 
@@ -167,6 +168,8 @@ export default function OffersBrowseScreen() {
         provider={PROVIDER_DEFAULT}
         style={StyleSheet.absoluteFill}
         initialRegion={mapRegion}
+        // Keeps the map's logo, which has to stay visible, off the navigation bar.
+        mapPadding={{ top: 0, right: 0, bottom: insets.bottom, left: 0 }}
         /*
          * Remounted once, when the first fix arrives, because an uncontrolled
          * MapView reads `initialRegion` exactly once. Without this a map opened
@@ -358,7 +361,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
     loading: { paddingVertical: space.xxl },
-    list: { paddingBottom: space.xxl },
+    list: { paddingBottom: space.lg },
     row: { paddingHorizontal: space.md, paddingTop: space.sm },
     centered: { alignItems: 'center', gap: space.sm, paddingTop: space.xl, paddingHorizontal: space.xl },
     emptyText: { ...type.body, color: c.muted, textAlign: 'center' },

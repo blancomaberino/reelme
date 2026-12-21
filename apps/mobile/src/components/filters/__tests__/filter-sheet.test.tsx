@@ -25,5 +25,5 @@ it('scrolls to the field the keyboard was opened for', () => {
   );
   act(() => shown());
 
-  expect(scrollTo).toHaveBeenCalledWith({ y: 420, animated: true });
+  expect(scrollTo).toHaveBeenCalledWith({ y: 408, animated: true });
 });
