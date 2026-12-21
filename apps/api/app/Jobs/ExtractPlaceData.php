@@ -40,28 +40,22 @@ class ExtractPlaceData extends PipelineStubJob
     private const DEFAULT_MIN_PUBLISH_CONFIDENCE = 0.75;
 
     /**
-     * Worst case: (1 + MAX_REPAIRS) hosted calls at ai.anthropic.timeout (180s)
-     * plus the local fallback at ai.ollama.timeout (180s) = 720s. Kept under the
+     * The model calls get ModelRouter's time budget (840s by default): each
+     * call — hosted, local, first or repair — only starts if it can run to its
+     * HTTP timeout inside it. Kept under this timeout, which is kept under the
      * analyze supervisor's timeout and the redis queue's retry_after (960s).
      */
     public int $timeout = 900;
 
     /**
-     * The longest one execution can spend on model calls: every hosted call
-     * (first + repairs, each with its in-SDK retries) at its HTTP timeout, then
-     * the local fallback at its own. Must stay below $timeout, or the worker is
-     * killed mid-call with the spend unbooked and the run row left `running`.
+     * The longest one execution can spend on model calls. Must stay below
+     * $timeout, or the worker is killed mid-call with the spend unbooked and
+     * the run row left `running`.
      */
     public static function worstCaseModelSeconds(): int
     {
-        $hostedCalls = (1 + self::MAX_REPAIRS) * (1 + (int) config('ai.anthropic.max_retries', 0));
-
-        return $hostedCalls * (int) config('ai.anthropic.timeout', 180)
-            + (int) config('ai.ollama.timeout', 180);
+        return ModelRouter::timeBudgetSeconds();
     }
-
-    /** @var array<int, int> */
-    public array $backoff = [30, 180, 600];
 
     /**
      * @param  bool  $force  Admin reprocess (T-072): re-run the LLM even when a

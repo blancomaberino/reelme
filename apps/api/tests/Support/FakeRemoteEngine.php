@@ -29,6 +29,9 @@ class FakeRemoteEngine implements AnalysisEngine
      */
     public array $failOnCall = [];
 
+    /** Runs inside every generate() — e.g. to move the clock as a slow call would. */
+    public ?\Closure $onGenerate = null;
+
     public function __construct(
         private readonly ?string $rawText = '{"remote":true}',
         private readonly string $model = 'remote/model',
@@ -50,6 +53,9 @@ class FakeRemoteEngine implements AnalysisEngine
     {
         $call = count($this->calledWithModels);
         $this->requests[] = $request;
+        if ($this->onGenerate !== null) {
+            ($this->onGenerate)();
+        }
         $this->calledWithModels[] = $model ?? '(default)';
 
         if (isset($this->failOnCall[$call])) {

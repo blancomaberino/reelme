@@ -30,6 +30,13 @@ use Illuminate\Support\Str;
  */
 class ModelRouter
 {
+    /**
+     * Epoch ms by which every model call of the current route() must have
+     * returned: a call only starts if its engine's timeout still fits. Reset at
+     * the start of each route(), so the singleton carries nothing between shares.
+     */
+    private ?float $deadlineMs = null;
+
     public function __construct(
         private readonly LocalEngine $local,
         private readonly AnalysisEngine $remote,
@@ -56,6 +63,8 @@ class ModelRouter
         Closure $validate,
         ?string $preferredModel = null,
     ): AnalysisRun {
+        $this->deadlineMs = now()->getPreciseTimestamp(3) + self::timeBudgetSeconds() * 1000;
+
         $preference = $preferredModel
             ?? $share->user->preferred_analysis_model
             ?? 'auto';
@@ -234,7 +243,10 @@ class ModelRouter
      * spend is booked only after a call returns: shares of one user analysed
      * concurrently can each pass the check. BOUND: the overshoot is at most one
      * run (max_cost_per_run) per concurrent analyze worker — the analyze
-     * supervisor's maxProcesses — on top of the daily budget.
+     * supervisor's maxProcesses — on top of the daily budget. "One run" is
+     * itself approximate: the cap is checked against an estimate, a call may
+     * use up to ai.anthropic.max_tokens, and a refusal-fallback hop bills a
+     * second model inside the same call.
      */
     private function overDailyBudget(Share $share): bool
     {
@@ -261,6 +273,10 @@ class ModelRouter
     ): AnalysisRun {
         $run = $this->startRun($share, $engine->name(), $model ?? '(auto)', $request->promptVersion);
 
+        if (! $this->callFits($engine)) {
+            return $this->fail($run, 'time_budget', 'no time left in this job for another call');
+        }
+
         try {
             $result = $engine->generate($request, $model);
         } catch (EngineUnavailable $e) {
@@ -284,6 +300,9 @@ class ModelRouter
         $repairOutput = 0;
         $resend = function (array $extraParts, float $temperature) use ($share, $engine, $request, $model, $result, &$repairCost, &$repairInput, &$repairOutput): string {
             $next = $request->withAppendedParts($extraParts, $temperature);
+            if (! $this->callFits($engine)) {
+                throw new GenerationFailed('repair skipped: no time left in this job for another call');
+            }
             $this->assertRepairAffordable($share, $engine, $next, $model, $result->costUsd + $repairCost);
 
             try {
@@ -364,6 +383,30 @@ class ModelRouter
         $run = $this->startRun($share, $this->local->name(), $localModel, $promptVersion);
 
         $this->fail($run, 'ollama_unreachable', 'health check failed');
+    }
+
+    /**
+     * Seconds the model calls of one route() may take in all — the hosted call,
+     * its repairs, the local fallback and its repairs. Callers size their queue
+     * timeout from this (ExtractPlaceData::worstCaseModelSeconds()).
+     */
+    public static function timeBudgetSeconds(): int
+    {
+        return (int) config('ai.time_budget_seconds', 840);
+    }
+
+    /** Whether one more call on `$engine`, run to its HTTP timeout, ends before the deadline. */
+    private function callFits(AnalysisEngine $engine): bool
+    {
+        if ($this->deadlineMs === null) {
+            return true;
+        }
+
+        $timeout = $engine->name() === AnalysisEngineEnum::Local
+            ? (int) config('ai.ollama.timeout', 180)
+            : (int) config('ai.'.$this->curated->driver().'.timeout', 180);
+
+        return now()->getPreciseTimestamp(3) + $timeout * 1000 <= $this->deadlineMs;
     }
 
     /**

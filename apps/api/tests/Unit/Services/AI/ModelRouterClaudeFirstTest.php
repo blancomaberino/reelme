@@ -292,3 +292,43 @@ it('still fails a pinned Claude model over the cap with CostCapExceeded (no fall
 
     claudeFirstRouter(claudeRemote())->route(Share::factory()->for($user)->create(), claudeFirstRequest(), $valid(0.9));
 })->throws(CostCapExceeded::class);
+
+it('skips a repair re-send that could not finish inside the time budget', function () {
+    config()->set('ai.time_budget_seconds', 840);
+    config()->set('ai.anthropic.timeout', 180);
+    $remote = claudeRemote(cost: 0.01);
+    // the first call takes 700 s: a 180 s re-send would end past 840 s
+    $remote->onGenerate = fn () => $this->travel(700)->seconds();
+    Http::fake(fn () => throw new ConnectionException('down'));
+
+    expect(fn () => claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(1), repairOnce()))
+        ->toThrow(AllEnginesFailed::class);
+
+    expect($remote->calledWithModels)->toHaveCount(1);
+});
+
+it('makes the repair re-send while it still fits the time budget (excluded case)', function () {
+    config()->set('ai.time_budget_seconds', 840);
+    config()->set('ai.anthropic.timeout', 180);
+    $remote = claudeRemote(cost: 0.01);
+    $remote->onGenerate = fn () => $this->travel(100)->seconds();
+
+    $run = claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(1), repairOnce());
+
+    expect($remote->calledWithModels)->toHaveCount(2)
+        ->and($run->status)->toBe(AnalysisStatus::Succeeded);
+});
+
+it('does not start the local fallback when it could not finish inside the time budget', function () {
+    config()->set('ai.time_budget_seconds', 840);
+    config()->set('ai.ollama.timeout', 180);
+    ollamaUp();
+    $remote = claudeRemote();
+    $remote->onGenerate = fn () => $this->travel(700)->seconds();
+
+    expect(fn () => claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), fn () => ValidationOutcome::invalid()))
+        ->toThrow(AllEnginesFailed::class);
+
+    expect(AnalysisRun::where('engine', 'local')->sole()->error)->toStartWith('fallback:time_budget');
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/api/chat'));
+});

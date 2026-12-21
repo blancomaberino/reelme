@@ -16,12 +16,9 @@ it('fits every hosted call plus the local fallback inside the job timeout', func
         ->and($job->timeout)->toBeLessThan((int) config('queue.connections.redis.retry_after'));
 });
 
-it('grows with the hosted timeout and its retries, so a raised timeout trips the guard', function () {
-    $base = ExtractPlaceData::worstCaseModelSeconds();
+it('follows the router time budget, so a raised budget trips the guard', function () {
+    config()->set('ai.time_budget_seconds', 1200);
 
-    config()->set('ai.anthropic.max_retries', 2);
-    config()->set('ai.anthropic.timeout', 300);
-
-    expect(ExtractPlaceData::worstCaseModelSeconds())->toBeGreaterThan($base)
+    expect(ExtractPlaceData::worstCaseModelSeconds())->toBe(1200)
         ->and(ExtractPlaceData::worstCaseModelSeconds())->toBeGreaterThan((new ExtractPlaceData(1))->timeout);
 });

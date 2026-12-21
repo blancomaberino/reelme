@@ -64,6 +64,9 @@ return [
     | resources/views/legal/privacy/* (and its effective date) in the same change.
     */
     'remote_driver' => env('AI_REMOTE_DRIVER', 'anthropic'),
+    // All model calls of one share (hosted + local, repairs included) end
+    // within this; it must stay under ExtractPlaceData::$timeout (900s).
+    'time_budget_seconds' => (int) env('AI_TIME_BUDGET_SECONDS', 840),
     'local_first' => (bool) env('AI_LOCAL_FIRST', false),
 
     /*
@@ -89,9 +92,8 @@ return [
         // Room for adaptive thinking plus the JSON answer (thinking counts here).
         // Also the cost ceiling of one call: 10k output tokens on Opus 5.5 is $0.20.
         'max_tokens' => (int) env('ANTHROPIC_MAX_TOKENS', 10000),
-        // Worst case per share is (1 + repairs) remote calls plus the local
-        // fallback: 3 × 180s + ollama.timeout must stay under ExtractPlaceData's
-        // $timeout (900s). Raise one, re-check the other.
+        // Per call. ModelRouter only starts a call (hosted or local, first or
+        // repair) that can run to its timeout inside ai.time_budget_seconds.
         'timeout' => (int) env('ANTHROPIC_TIMEOUT', 180),
         'max_retries' => (int) env('ANTHROPIC_MAX_RETRIES', 0),
         // Server-side retry on another model if Claude declines for policy
