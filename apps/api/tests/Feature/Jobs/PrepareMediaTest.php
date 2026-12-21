@@ -103,6 +103,27 @@ it('extracts a 16 kHz mono WAV, keyframes, and a thumbnail as media_assets', fun
     expect($assets['thumbnail'])->toHaveCount(1);
 });
 
+it('takes one frame per scene cut, each at the time of its cut', function () {
+    // Five solid shots of 1.5 s: four cuts, enough to skip the uniform fallback.
+    // Every colour differs, because identical frames are stored once.
+    $clip = tempnam(sys_get_temp_dir(), 'cuts_').'.mp4';
+    $inputs = [];
+    foreach (['0x000000', '0xffffff', '0x101010', '0xf0f0f0', '0x202020'] as $color) {
+        $inputs = [...$inputs, '-f', 'lavfi', '-i', "color=c={$color}:s=320x240:d=1.5:r=10"];
+    }
+    Process::run(['ffmpeg', '-y', '-v', 'error', ...$inputs, '-filter_complex', 'concat=n=5:v=1:a=0', '-pix_fmt', 'yuv420p', $clip])->throw();
+    $share = shareWithOriginal();
+    Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
+    @unlink($clip);
+
+    runPrepare($share->id);
+
+    $times = $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)
+        ->orderBy('frame_at_ms')->pluck('frame_at_ms')->all();
+
+    expect($times)->toBe([1_500, 3_000, 4_500, 6_000]);
+});
+
 it('produces no audio asset for a silent video and does not fail', function () {
     $share = shareWithOriginal('sample_noaudio.mp4');
 
