@@ -58,6 +58,8 @@ export type Discount = {
   /** The benefit as stated, e.g. "20% off". */
   terms: string;
   percent: number | null;
+  /** `percent` is the best of several rates; the terms say who gets it. */
+  up_to: boolean;
 };
 
 /** A Google-cached review snippet (place detail `google_reviews`). */

@@ -4,6 +4,7 @@ namespace App\Models\Builders;
 
 use App\Enums\PlaceStatus;
 use App\Enums\ShareStatus;
+use App\Models\CardDiscount;
 use App\Models\Dish;
 use App\Models\HiddenPlace;
 use App\Models\Influencer;
@@ -392,13 +393,21 @@ class PlaceQueryBuilder extends Builder
             return $this;
         }
 
-        $this->whereExists(fn ($sub) => $sub->from('place_sources')
-            ->whereColumn('place_sources.place_id', 'places.id')
-            ->whereRaw(
-                'EXISTS (SELECT 1 FROM jsonb_array_elements('.Place::DISCOUNTS_JSONB.
-                ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.') = ? AND '.Place::DISCOUNT_HAS_TERMS.')',
-                [$card],
-            ));
+        // Both kinds of discount the place shows: what its videos mentioned, and the
+        // imported list. Grouped, or the OR would escape every other filter here,
+        // visibility included.
+        $this->where(function (self $either) use ($card): void {
+            $either->whereExists(fn ($sub) => $sub->from('place_sources')
+                ->whereColumn('place_sources.place_id', 'places.id')
+                ->whereRaw(
+                    'EXISTS (SELECT 1 FROM jsonb_array_elements('.Place::DISCOUNTS_JSONB.
+                    ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.') = ? AND '.Place::DISCOUNT_HAS_TERMS.')',
+                    [$card],
+                ))->orWhereExists(CardDiscount::query()->current()
+                ->join('place_card_discount', 'place_card_discount.card_discount_id', '=', 'card_discounts.id')
+                ->whereColumn('place_card_discount.place_id', 'places.id')
+                ->whereRaw('lower(card_discounts.card) = ?', [$card]));
+        });
 
         return $this;
     }

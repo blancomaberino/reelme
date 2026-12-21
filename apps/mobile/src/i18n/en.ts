@@ -113,6 +113,7 @@ export const en = {
   'reviewSource.synced': 'Updated {{date}}',
   'place.offers': 'Offers here',
   'place.discounts': 'Card discounts',
+  'place.discounts.upTo': 'up to',
   'place.discounts.mine': 'With your cards',
   'place.discounts.others': 'With other cards',
   'place.discounts.choose': 'Choose your cards to see them first',

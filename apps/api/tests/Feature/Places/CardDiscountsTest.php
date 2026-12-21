@@ -83,7 +83,7 @@ it('agrees between the shown label and the filter for a handle stored with a lea
     $place = placeWithDiscounts([['handle' => '@prex.uy', 'terms' => '2x1', 'percent' => null]], 40.0, -3.0, 'Prex Bar');
 
     expect(PlaceAggregations::discounts($place))->toBe([
-        ['card' => '@prex.uy', 'terms' => '2x1', 'percent' => null],
+        ['card' => '@prex.uy', 'terms' => '2x1', 'percent' => null, 'up_to' => false],
     ]);
 
     $rows = $this->getJson('/api/v1/places?'.http_build_query(['card' => '@prex.uy']))->assertOk()->json('data');
@@ -126,7 +126,7 @@ it('drops discounts with no card label or no terms', function () {
     ]);
 
     expect(PlaceAggregations::discounts($place))->toBe([
-        ['card' => 'BROU', 'terms' => '15% off', 'percent' => 15],
+        ['card' => 'BROU', 'terms' => '15% off', 'percent' => 15, 'up_to' => false],
     ]);
 });
 
@@ -136,7 +136,7 @@ it('exposes discounts on the place detail payload', function () {
     $data = $this->getJson("/api/v1/places/{$place->slug}")->assertOk()->json('data');
 
     expect($data['discounts'])->toBe([
-        ['card' => 'Santander', 'terms' => '20% off', 'percent' => 20],
+        ['card' => 'Santander', 'terms' => '20% off', 'percent' => 20, 'up_to' => false],
     ]);
 });
 

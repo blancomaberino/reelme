@@ -48,6 +48,23 @@ return [
     */
     'card_discounts' => [
         'resolve_issuer' => (bool) env('PLACES_CARD_ISSUER_RESOLVE', true),
+
+        /*
+        | The card discounts of Divicuenta (the owner's own site), read daily by
+        | `reelmap:discounts:sync` and matched to places in Uruguay. A read that
+        | leaves an issuer, or the shops with a point, under `min_ratio` of what is
+        | stored is refused as a broken read rather than believed.
+        */
+        'catalog' => [
+            'enabled' => (bool) env('PLACES_DISCOUNT_CATALOG_ENABLED', true),
+            'url' => (string) env('PLACES_DISCOUNT_CATALOG_URL', 'https://www.divicuenta.com/api/descuentos'),
+            'timeout_seconds' => (int) env('PLACES_DISCOUNT_CATALOG_TIMEOUT', 30),
+            'max_bytes' => 6 * 1024 * 1024,
+            'max_items' => 10_000,
+            'min_ratio' => (float) env('PLACES_DISCOUNT_CATALOG_MIN_RATIO', 0.5),
+            'radius_meters' => (float) env('PLACES_DISCOUNT_RADIUS_M', 150),
+            'timezone' => 'America/Montevideo',
+        ],
     ],
 
     /*

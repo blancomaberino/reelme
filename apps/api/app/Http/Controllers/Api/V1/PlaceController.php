@@ -14,13 +14,13 @@ use App\Http\Resources\PlaceSummaryResource;
 use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Place;
 use App\Models\PlaceSource;
+use App\Repositories\Contracts\CardDiscountRepository;
 use App\Services\Moderation\BlockUsers;
 use App\Support\KeysetCursor;
 use App\Support\KeysetPage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use LogicException;
 
@@ -131,39 +131,20 @@ class PlaceController extends Controller
      * computes (resolved issuer → scheme → @handle), so a returned value feeds
      * straight back into `?card=`.
      */
-    public function paymentCards(): JsonResponse
+    public function paymentCards(CardDiscountRepository $discounts): JsonResponse
     {
         // The facet unnests every visible place's discount snapshots (no index on
         // the jsonb) — cache it: the set only shifts as new extractions publish,
         // and clients poll it on a 10-min staleTime. Short TTL keeps it fresh
         // enough while collapsing the repeated full scan.
-        $data = Cache::remember('places:payment-cards', now()->addMinutes(5), function () {
-            // Same array-guarded jsonb + label expression the card filter uses, so
-            // the facet lists exactly the labels `?card=` matches (Place::discountCard()).
-            $inner = Place::query()
-                ->publiclyVisible()
-                ->join('place_sources', 'place_sources.place_id', '=', 'places.id')
-                ->crossJoin(DB::raw('LATERAL jsonb_array_elements('.Place::DISCOUNTS_JSONB.') AS d'))
-                ->whereRaw(Place::DISCOUNT_HAS_TERMS)
-                ->selectRaw(Place::DISCOUNT_CARD_SQL.' AS card, places.id AS place_id');
-
-            return DB::query()
-                ->fromSub($inner, 't')
-                ->whereRaw("card IS NOT NULL AND card <> ''")
-                ->groupBy('card')
-                ->selectRaw('card, COUNT(DISTINCT place_id) AS uses')
-                ->orderByDesc('uses')
-                ->orderBy('card')
-                ->limit(40)
-                ->get()
-                ->map(fn ($r) => ['card' => (string) $r->card, 'count' => (int) $r->uses])
-                ->all();
+        $data = Cache::remember('places:payment-cards', now()->addMinutes(5), function () use ($discounts) {
+            return $discounts->cardFacet(40);
         });
 
         return ApiResponse::collection($data);
     }
 
-    public function show(PlaceShowRequest $request, Place $place): JsonResponse
+    public function show(PlaceShowRequest $request, Place $place, CardDiscountRepository $discounts): JsonResponse
     {
         $meta = [];
 
@@ -207,6 +188,7 @@ class PlaceController extends Controller
             // ReviewSource driver; eager-loaded so `review_sources[]` costs no N+1.
             'externalReviews',
         ]);
+        $discounts->loadCurrentFor($place);
         // Hidden (moderated) reviews never count toward the public aggregate.
         $place->loadCount(['reviews' => fn ($q) => $q->visible()])
             ->loadAvg(['reviews' => fn ($q) => $q->visible()], 'rating');

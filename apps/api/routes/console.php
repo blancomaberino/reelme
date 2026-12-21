@@ -163,3 +163,16 @@ Schedule::command('queue:prune-failed', ['--hours' => RetentionWindow::hours()])
 // failed KYC must never stop the others being paid — the command catches per
 // user and continues, so this schedule is safe to leave unattended.
 Schedule::command('reelmap:payouts:run')->monthlyOn(1, '09:00')->onOneServer()->withoutOverlapping();
+
+// Card discounts from Divicuenta: read the list again and re-match every place in
+// Uruguay. At 08:20 UTC, 05:20 in Montevideo, which is after the shops' day has
+// turned and before anybody looks for lunch.
+Schedule::command('reelmap:discounts:sync')
+    ->dailyAt('08:20')
+    ->onOneServer()
+    ->withoutOverlapping(120)
+    // A refused or failed read keeps yesterday's list, so nothing looks wrong on
+    // screen; this line is the only thing that says it is going stale.
+    ->onFailure(fn () => Log::error('discounts.sync_failed', [
+        'command' => 'reelmap:discounts:sync',
+    ]));

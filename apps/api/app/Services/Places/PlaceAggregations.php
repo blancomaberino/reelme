@@ -93,12 +93,27 @@ class PlaceAggregations
      * resolved issuer, else the scheme, else the `@handle`; deduped by
      * (card, terms) so two sources repeating the same offer collapse to one.
      *
-     * @return list<array{card: string, terms: string, percent: int|null}>
+     * The imported list comes first, and for a card it covers it is the only word:
+     * it is read from the bank every day, while a video says what was true when it
+     * was filmed.
+     *
+     * @return list<array{card: string, terms: string, percent: int|null, up_to: bool}>
      */
     public static function discounts(Place $place): array
     {
-        /** @var array<string, array{card: string, terms: string, percent: int|null}> $discounts */
+        /** @var array<string, array{card: string, terms: string, percent: int|null, up_to: bool}> $discounts */
         $discounts = [];
+        $imported = [];
+
+        foreach ($place->relationLoaded('cardDiscounts') ? $place->cardDiscounts : [] as $discount) {
+            $imported[mb_strtolower($discount->card)] = true;
+            $discounts[mb_strtolower($discount->card).'|'.mb_strtolower($discount->terms)] = [
+                'card' => $discount->card,
+                'terms' => $discount->terms,
+                'percent' => $discount->percent,
+                'up_to' => $discount->up_to,
+            ];
+        }
 
         foreach ($place->sources as $source) {
             $snapshot = $source->extraction_snapshot_json;
@@ -112,12 +127,12 @@ class PlaceAggregations
                 }
                 $card = self::discountCard($discount);
                 $terms = trim((string) ($discount['terms'] ?? ''));
-                if ($card === '' || $terms === '') {
+                if ($card === '' || $terms === '' || isset($imported[mb_strtolower($card)])) {
                     continue;
                 }
                 $percent = is_int($discount['percent'] ?? null) ? $discount['percent'] : null;
                 $key = mb_strtolower($card).'|'.mb_strtolower($terms);
-                $discounts[$key] ??= ['card' => $card, 'terms' => $terms, 'percent' => $percent];
+                $discounts[$key] ??= ['card' => $card, 'terms' => $terms, 'percent' => $percent, 'up_to' => false];
             }
         }
 

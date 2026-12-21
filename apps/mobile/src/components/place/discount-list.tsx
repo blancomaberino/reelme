@@ -27,7 +27,12 @@ export function DiscountList({ discounts }: { discounts: Discount[] }) {
 
   const row = (d: Discount, isMine: boolean) => (
     <View key={`${d.card}-${d.terms}`} style={[styles.row, isMine && styles.rowMine]} testID={isMine ? 'discount-mine' : 'discount-other'}>
-      {d.percent !== null ? <Text style={styles.percent}>{d.percent}%</Text> : null}
+      {d.percent !== null ? (
+        <View style={styles.rate}>
+          {d.up_to ? <Text style={styles.upTo}>{t('place.discounts.upTo')}</Text> : null}
+          <Text style={styles.percent}>{d.percent}%</Text>
+        </View>
+      ) : null}
       <View style={styles.text}>
         <Text style={styles.card}>{d.card}</Text>
         <Text style={styles.terms}>{d.terms}</Text>
@@ -77,7 +82,9 @@ const makeStyles = (c: Palette) =>
       backgroundColor: c.surface,
     },
     rowMine: { backgroundColor: c.secondarySoft, borderColor: c.secondary },
-    percent: { ...type.display, color: c.secondary, minWidth: 52 },
+    rate: { minWidth: 52 },
+    upTo: { ...type.caption, color: c.ink2 },
+    percent: { ...type.display, color: c.secondary },
     text: { flex: 1, gap: space.xxs },
     card: { ...type.bodyLg, color: c.text },
     terms: { ...type.bodySm, color: c.ink2, lineHeight: 18 },

@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Jobs\MatchPlaceDiscounts;
 use App\Models\Place;
 use App\Services\Places\OpenPeriodMaterializer;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,7 @@ class PlaceObserver
     public function created(Place $place): void
     {
         $this->project($place, isInsert: true);
+        $this->matchDiscounts($place);
     }
 
     /**
@@ -69,6 +71,23 @@ class PlaceObserver
     {
         if ($place->wasChanged(['opening_hours_periods_json', 'timezone'])) {
             $this->project($place);
+        }
+
+        if ($place->wasChanged(['name', 'region', 'city', 'country_code'])) {
+            $this->matchDiscounts($place);
+        }
+    }
+
+    /**
+     * Give the place the card discounts that are its own. Here for the same reason
+     * as the rest of this class: the match reads the name and where the place is,
+     * and the pipeline, the editor, an owner's suggestion and Filament all write
+     * those. The point has no trigger because nothing moves a place once created.
+     */
+    private function matchDiscounts(Place $place): void
+    {
+        if ((bool) config('places.card_discounts.catalog.enabled')) {
+            MatchPlaceDiscounts::dispatch($place->id);
         }
     }
 

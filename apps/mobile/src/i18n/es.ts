@@ -108,6 +108,7 @@ export const es: Record<MessageKey, string> = {
   'reviewSource.synced': 'Actualizado {{date}}',
   'place.offers': 'Ofertas acá',
   'place.discounts': 'Descuentos con tarjeta',
+  'place.discounts.upTo': 'hasta',
   'place.discounts.mine': 'Con tus tarjetas',
   'place.discounts.others': 'Con otras tarjetas',
   'place.discounts.choose': 'Elegí tus tarjetas para verlas primero',

@@ -588,8 +588,8 @@ it("puts the discounts for the viewer's own cards first", async () => {
   const withDiscounts: PlaceDetail = {
     ...PLACE,
     discounts: [
-      { card: 'Santander', terms: '20% off', percent: 20 },
-      { card: 'Visa', terms: '3 cuotas sin interés', percent: null },
+      { card: 'Santander', terms: '20% off', percent: 20, up_to: true },
+      { card: 'Visa', terms: '3 cuotas sin interés', percent: null, up_to: false },
     ],
   };
   mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: withDiscounts });
@@ -603,6 +603,8 @@ it("puts the discounts for the viewer's own cards first", async () => {
   const other = within(screen.getByTestId('discount-other'));
   expect(other.getByText('Santander')).toBeOnTheScreen();
   expect(other.getByText('20%')).toBeOnTheScreen();
+  expect(other.getByText('up to')).toBeOnTheScreen();
+  expect(mine.queryByText('up to')).toBeNull();
   const tree = JSON.stringify(screen.toJSON());
   expect(tree.indexOf('"3 cuotas')).toBeLessThan(tree.indexOf('"20% off"'));
   useSettingsStore.setState({ myCards: [] });
@@ -610,7 +612,7 @@ it("puts the discounts for the viewer's own cards first", async () => {
 
 it('offers someone with no cards chosen the way to choose them', async () => {
   mock.onGet(`/places/${PLACE.slug}`).reply(200, {
-    data: { ...PLACE, discounts: [{ card: 'Santander', terms: '20% off', percent: 20 }] },
+    data: { ...PLACE, discounts: [{ card: 'Santander', terms: '20% off', percent: 20, up_to: false }] },
   });
 
   render(<PlaceDetailScreen />, { wrapper: Providers });
@@ -901,7 +903,7 @@ describe('open/closed cue (T-155)', () => {
 it('puts what you came to do first: actions, then the facts, then everything else', async () => {
   useSessionStore.setState({ user: null, status: 'authed' });
   mock.onGet(`/places/${PLACE.slug}`).reply(200, {
-    data: { ...PLACE, discounts: [{ card: 'BROU', terms: '20%', percent: 20 }] },
+    data: { ...PLACE, discounts: [{ card: 'BROU', terms: '20%', percent: 20, up_to: false }] },
   });
   render(<PlaceDetailScreen />, { wrapper: Providers });
   await screen.findByRole('button', { name: 'Directions' });
