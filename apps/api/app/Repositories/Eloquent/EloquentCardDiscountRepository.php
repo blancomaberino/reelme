@@ -48,8 +48,9 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
                 ->delete();
 
             // A place whose country was corrected to one with no discounts is not read below.
+            $elsewhere = Place::query()->whereNotIn('country_code', Place::DISCOUNT_COUNTRIES)->select('id');
             DB::table('place_card_discount')
-                ->whereIn('place_id', Place::query()->whereNotIn('country_code', Place::DISCOUNT_COUNTRIES)->select('id'))
+                ->whereIn('place_id', $elsewhere)
                 ->delete();
 
             $catalog = $this->forMatching()->get();
