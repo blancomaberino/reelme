@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePlace } from '@/api/hooks/usePlace';
 import type { PlaceDetail } from '@/api/places';
 import { Chip } from '@/components/place/chip';
+import { DiscountList } from '@/components/place/discount-list';
 import { Button } from '@/components/button';
 import { OfferCard } from '@/components/offer/offer-card';
 import { MiniMap } from '@/components/place/mini-map';
@@ -385,21 +386,8 @@ function PlaceBody({
         </View>
       ) : null}
 
-      {/* Card/bank/wallet payment discounts mentioned in the reels (T-079) */}
-      {place.discounts.length > 0 ? (
-        <View style={styles.block}>
-          <Text style={styles.sectionTitle}>{t('place.discounts')}</Text>
-          <View style={styles.chips}>
-            {place.discounts.map((d) => (
-              <View key={`${d.card}-${d.terms}`} style={styles.discount}>
-                <Text style={styles.discountText}>
-                  💳 {d.card} · {d.terms}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      ) : null}
+      {/* Card/bank/wallet payment discounts (T-079), the viewer's own cards first */}
+      <DiscountList discounts={place.discounts} />
 
       {/* Menu — a button into the full dish/price list + its source & date */}
       {place.dishes.length > 0 ? (
@@ -720,15 +708,6 @@ const makeStyles = (c: Palette) =>
     metaMuted: { fontSize: 14, color: c.muted },
     rating: { fontSize: 14, color: c.text, fontWeight: '600' },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    discount: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: c.secondarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.secondary,
-    },
-    discountText: { color: c.secondary, fontSize: 13, fontWeight: '700' },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 6 },
     rowIcon: { marginTop: 1 },
     rowBody: { flex: 1, flexDirection: 'row', alignItems: 'center' },

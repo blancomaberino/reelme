@@ -101,3 +101,12 @@ it('shows a guest the way in and Settings, no account rows, and asks the API for
   await act(async () => {});
   expect(mock.history.get).toHaveLength(0);
 });
+
+it.each(['authed', 'guest'] as const)('leads to My cards, %s, since cards need no account', (status) => {
+  useSessionStore.setState({ user: status === 'authed' ? me() : null, status });
+
+  render(<ProfileScreen />, { wrapper });
+  fireEvent.press(screen.getByTestId('profile-cards'));
+
+  expect(mockRouter.push).toHaveBeenCalledWith('/cards');
+});

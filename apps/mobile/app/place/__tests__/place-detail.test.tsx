@@ -8,6 +8,7 @@ import PlaceDetailScreen from '../[slug]';
 
 import { LA_DIECISIETE, SCHEMA_ORG, SPANISH } from '@/test/opening-hours-fixtures';
 import { api } from '@/api/client';
+import { useSettingsStore } from '@/stores/settings';
 import type { PlaceDetail } from '@/api/places';
 import { useSessionStore } from '@/stores/session';
 import { schemes } from '@/theme/colors';
@@ -582,7 +583,8 @@ it('navigates to the map tab when the mini-map is tapped', async () => {
   );
 });
 
-it('renders card discount chips when the place has discounts', async () => {
+it("puts the discounts for the viewer's own cards first", async () => {
+  useSettingsStore.setState({ myCards: ['visa'] });
   const withDiscounts: PlaceDetail = {
     ...PLACE,
     discounts: [
@@ -595,8 +597,27 @@ it('renders card discount chips when the place has discounts', async () => {
   render(<PlaceDetailScreen />, { wrapper: Providers });
 
   expect(await screen.findByText('Card discounts')).toBeOnTheScreen();
-  expect(screen.getByText(/Santander · 20% off/)).toBeOnTheScreen();
-  expect(screen.getByText(/Visa · 3 cuotas sin interés/)).toBeOnTheScreen();
+  const mine = within(screen.getByTestId('discount-mine'));
+  expect(mine.getByText('Visa')).toBeOnTheScreen();
+  expect(mine.getByText('3 cuotas sin interés')).toBeOnTheScreen();
+  const other = within(screen.getByTestId('discount-other'));
+  expect(other.getByText('Santander')).toBeOnTheScreen();
+  expect(other.getByText('20%')).toBeOnTheScreen();
+  const tree = JSON.stringify(screen.toJSON());
+  expect(tree.indexOf('"3 cuotas')).toBeLessThan(tree.indexOf('"20% off"'));
+  useSettingsStore.setState({ myCards: [] });
+});
+
+it('offers someone with no cards chosen the way to choose them', async () => {
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, {
+    data: { ...PLACE, discounts: [{ card: 'Santander', terms: '20% off', percent: 20 }] },
+  });
+
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByText('Choose your cards to see them first'));
+
+  expect(screen.queryByText('With your cards')).toBeNull();
+  expect(mockRouter.push).toHaveBeenCalledWith('/cards');
 });
 
 it('omits the discounts section when there are none', async () => {

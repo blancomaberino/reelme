@@ -61,6 +61,7 @@ export default function RootLayout() {
                   <Stack.Screen name="shares/[id]/review" />
                   <Stack.Screen name="tag/[slug]" />
                   <Stack.Screen name="settings" />
+                  <Stack.Screen name="cards" />
                   <Stack.Screen name="profile/edit" />
                   <Stack.Screen name="lists/index" />
                   <Stack.Screen name="lists/[id]" />

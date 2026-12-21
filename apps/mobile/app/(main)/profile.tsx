@@ -29,7 +29,10 @@ function GuestScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <GuestPrompt icon="person-outline" title={t('profile.guest.title')} body={t('profile.guest.body')} />
-      <SettingsRow styles={styles} c={c} />
+      <View>
+        <MyCardsRow styles={styles} c={c} />
+        <SettingsRow styles={styles} c={c} />
+      </View>
     </SafeAreaView>
   );
 }
@@ -50,6 +53,23 @@ function SettingsRow({ styles, c }: { styles: ReturnType<typeof makeStyles>; c: 
     >
       <Ionicons name="settings-outline" size={20} color={c.text} />
       <Text style={styles.settingsLabel}>{t('profile.settings')}</Text>
+      <Ionicons name="chevron-forward" size={18} color={c.muted} />
+    </Pressable>
+  );
+}
+
+function MyCardsRow({ styles, c }: { styles: ReturnType<typeof makeStyles>; c: Palette }) {
+  const t = useT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('cards.title')}
+      onPress={() => router.push('/cards')}
+      style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
+      testID="profile-cards"
+    >
+      <Ionicons name="card-outline" size={20} color={c.text} />
+      <Text style={styles.settingsLabel}>{t('cards.title')}</Text>
       <Ionicons name="chevron-forward" size={18} color={c.muted} />
     </Pressable>
   );
@@ -149,6 +169,7 @@ function AccountScreen() {
           <Text style={styles.settingsLabel}>{t('profile.lists')}</Text>
           <Ionicons name="chevron-forward" size={18} color={c.muted} />
         </Pressable>
+        <MyCardsRow styles={styles} c={c} />
         {/* The restaurant surface (T-042) appears only once a place claim has
             been verified — `is_restaurant_owner` is set by that approval. A
             diner has nothing to manage, so the row would be a dead end. */}

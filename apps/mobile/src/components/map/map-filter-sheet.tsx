@@ -7,8 +7,10 @@ import { FilterGroup, FilterSheet } from '@/components/filters/filter-sheet';
 import { OptionPill } from '@/components/filters/option-pill';
 import { TagAutocomplete } from '@/components/filters/tag-autocomplete';
 import { useT } from '@/i18n';
+import { splitByMyCards } from '@/lib/my-cards';
 import { useFormat } from '@/lib/use-format';
 import { useMapStore } from '@/stores/map';
+import { useSettingsStore } from '@/stores/settings';
 
 /** Active map filters that surface as chips/badge (price + card + tags). */
 export function mapFilterCount(f: MapFilters): number {
@@ -29,6 +31,11 @@ export function MapFilterSheet({ visible, onClose }: { visible: boolean; onClose
   const toggleCard = useMapStore((s) => s.toggleCard);
   const toggleTag = useMapStore((s) => s.toggleTag);
   const { data: cards } = usePaymentCards();
+  const myCards = useSettingsStore((s) => s.myCards);
+  const orderedCards = useMemo(() => {
+    const { mine, others } = splitByMyCards(cards ?? [], myCards);
+    return [...mine, ...others];
+  }, [cards, myCards]);
   const tagCatalog = useMapTagCatalog();
 
   const activeTags = useMemo(() => filters.tags ?? [], [filters.tags]);
@@ -52,9 +59,9 @@ export function MapFilterSheet({ visible, onClose }: { visible: boolean; onClose
         ))}
       </FilterGroup>
 
-      {(cards ?? []).length > 0 ? (
+      {orderedCards.length > 0 ? (
         <FilterGroup label={t('filters.cards')}>
-          {(cards ?? []).map((card) => (
+          {orderedCards.map((card) => (
             <OptionPill
               key={`card-${card.card}`}
               label={`💳 ${card.card}`}

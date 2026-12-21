@@ -3,6 +3,7 @@ import { create } from 'zustand';
 
 import { LOCALIZED_KEY_PREFIXES } from '@/api/keys';
 import { queryClient } from '@/api/query-client';
+import { readCards, sameCard } from '@/lib/my-cards';
 
 export type Locale = 'es' | 'en';
 export type Currency = '$' | '€' | '£';
@@ -12,6 +13,7 @@ export type Currency = '$' | '€' | '£';
 // dependency for the auth token — no extra native module / AsyncStorage rebuild).
 const LOCALE_KEY = 'app_locale';
 const CURRENCY_KEY = 'app_currency';
+const MY_CARDS_KEY = 'my_cards';
 export const DEFAULT_LOCALE: Locale = 'es';
 // The price tier is an abstract affordability glyph; "$" reads right for the
 // Spanish/LatAm-first audience (was "€" from the European MERCADO flourish).
@@ -21,17 +23,25 @@ export const CURRENCIES: Currency[] = ['$', '€', '£'];
 type SettingsState = {
   locale: Locale;
   currency: Currency;
+  /**
+   * The cards this person pays with, as the labels the API lists. On the device
+   * only: which banks somebody uses is theirs, and nothing here needs an account.
+   */
+  myCards: string[];
   /** Persist + apply a new locale (subscribers re-render via the store). */
   setLocale: (locale: Locale) => void;
   /** Persist + apply the price-glyph currency symbol. */
   setCurrency: (currency: Currency) => void;
+  /** Persist + add or remove one of the person's cards. */
+  toggleMyCard: (card: string) => void;
   /** Load saved settings on boot; falls back to the Spanish / "$" defaults. */
   hydrate: () => Promise<void>;
 };
 
-export const useSettingsStore = create<SettingsState>((set) => ({
+export const useSettingsStore = create<SettingsState>((set, get) => ({
   locale: DEFAULT_LOCALE,
   currency: DEFAULT_CURRENCY,
+  myCards: [],
   setLocale: (locale) => {
     set({ locale });
     void SecureStore.setItemAsync(LOCALE_KEY, locale);
@@ -40,13 +50,22 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     set({ currency });
     void SecureStore.setItemAsync(CURRENCY_KEY, currency);
   },
+  toggleMyCard: (card) => {
+    const current = get().myCards;
+    const without = current.filter((mine) => !sameCard(mine, card));
+    const myCards = without.length === current.length ? [...current, card] : without;
+    set({ myCards });
+    void SecureStore.setItemAsync(MY_CARDS_KEY, JSON.stringify(myCards));
+  },
   hydrate: async () => {
-    const [savedLocale, savedCurrency] = await Promise.all([
+    const [savedLocale, savedCurrency, savedCards] = await Promise.all([
       SecureStore.getItemAsync(LOCALE_KEY),
       SecureStore.getItemAsync(CURRENCY_KEY),
+      SecureStore.getItemAsync(MY_CARDS_KEY),
     ]);
     if (savedLocale === 'es' || savedLocale === 'en') set({ locale: savedLocale });
     if (savedCurrency === '$' || savedCurrency === '€' || savedCurrency === '£') set({ currency: savedCurrency });
+    if (savedCards) set({ myCards: readCards(savedCards) });
   },
 }));
 

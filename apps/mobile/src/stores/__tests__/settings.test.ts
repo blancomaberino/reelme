@@ -49,6 +49,32 @@ it('hydrate applies a saved currency', async () => {
   expect(useSettingsStore.getState().currency).toBe('£');
 });
 
+describe('my cards', () => {
+  beforeEach(() => useSettingsStore.setState({ myCards: [] }));
+
+  it('adds a card, takes it off again whatever its case, and saves both', () => {
+    useSettingsStore.getState().toggleMyCard('Santander');
+    useSettingsStore.getState().toggleMyCard('BBVA');
+    expect(useSettingsStore.getState().myCards).toEqual(['Santander', 'BBVA']);
+    expect(SecureStore.setItemAsync).toHaveBeenLastCalledWith('my_cards', '["Santander","BBVA"]');
+
+    useSettingsStore.getState().toggleMyCard('santander');
+    expect(useSettingsStore.getState().myCards).toEqual(['BBVA']);
+    expect(SecureStore.setItemAsync).toHaveBeenLastCalledWith('my_cards', '["BBVA"]');
+  });
+
+  it.each([
+    ['["Itaú","OCA"]', ['Itaú', 'OCA']],
+    ['["Itaú",7,null]', ['Itaú']],
+    ['{"a":1}', []],
+    ['not json', []],
+  ])('hydrates %s', async (saved, expected) => {
+    (SecureStore.getItemAsync as jest.Mock).mockImplementation(async (k: string) => (k === 'my_cards' ? saved : null));
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().myCards).toEqual(expected);
+  });
+});
+
 describe('locale change re-asks for what the server localized (T-168)', () => {
   // Asserted as an INVARIANT over every writer, not as a property of one setter.
   //

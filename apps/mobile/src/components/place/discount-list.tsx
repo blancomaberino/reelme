@@ -1,0 +1,87 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import type { Discount } from '@/api/places';
+import { useT } from '@/i18n';
+import { splitByMyCards } from '@/lib/my-cards';
+import { useSettingsStore } from '@/stores/settings';
+import { type Palette, useColors } from '@/theme/colors';
+import { radius, space, type } from '@/theme/tokens';
+
+/**
+ * A place's card discounts, the ones for the person's own cards first.
+ *
+ * The percent leads each row because it is what people compare; the terms sit
+ * under the card's name, since they say which of that bank's cards get it.
+ */
+export function DiscountList({ discounts }: { discounts: Discount[] }) {
+  const c = useColors();
+  const t = useT();
+  const styles = useMemo(() => makeStyles(c), [c]);
+  const myCards = useSettingsStore((s) => s.myCards);
+  const { mine, others } = useMemo(() => splitByMyCards(discounts, myCards), [discounts, myCards]);
+
+  if (discounts.length === 0) return null;
+
+  const row = (d: Discount, isMine: boolean) => (
+    <View key={`${d.card}-${d.terms}`} style={[styles.row, isMine && styles.rowMine]} testID={isMine ? 'discount-mine' : 'discount-other'}>
+      {d.percent !== null ? <Text style={styles.percent}>{d.percent}%</Text> : null}
+      <View style={styles.text}>
+        <Text style={styles.card}>{d.card}</Text>
+        <Text style={styles.terms}>{d.terms}</Text>
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={styles.block} testID="place-discounts">
+      <Text accessibilityRole="header" style={styles.heading}>
+        {t('place.discounts')}
+      </Text>
+      {mine.length > 0 ? (
+        <>
+          <Text style={styles.group}>{t('place.discounts.mine')}</Text>
+          {mine.map((d) => row(d, true))}
+        </>
+      ) : null}
+      {mine.length > 0 && others.length > 0 ? <Text style={styles.group}>{t('place.discounts.others')}</Text> : null}
+      {others.map((d) => row(d, false))}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push('/cards')}
+        hitSlop={8}
+        style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+        testID="discounts-my-cards"
+      >
+        <Ionicons name="card-outline" size={17} color={c.secondary} />
+        <Text style={styles.linkText}>{t(myCards.length > 0 ? 'place.discounts.edit' : 'place.discounts.choose')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    block: { gap: space.xs },
+    heading: { ...type.title, color: c.text },
+    group: { ...type.bodySm, color: c.muted, marginTop: space.xxs },
+    row: {
+      flexDirection: 'row',
+      gap: space.sm,
+      padding: space.sm,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+    },
+    rowMine: { backgroundColor: c.secondarySoft, borderColor: c.secondary },
+    percent: { ...type.display, color: c.secondary, minWidth: 52 },
+    text: { flex: 1, gap: space.xxs },
+    card: { ...type.bodyLg, color: c.text },
+    terms: { ...type.bodySm, color: c.ink2, lineHeight: 18 },
+    link: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
+    linkText: { ...type.body, color: c.secondary, fontWeight: '600', flexShrink: 1 },
+    pressed: { opacity: 0.6 },
+  });
