@@ -57,7 +57,7 @@ class CatalogItemParser
 
         if (! is_string($id) || ! Str::isUuid($id) || ! isset(self::ISSUERS[$issuer]) || $merchant === '' || $title === ''
             || $startsOn === false || $endsOn === false || $points === null
-            || ! is_array($departments) || array_diff($departments, Departments::NAMES) !== []
+            || ! is_array($departments) || array_filter($departments, is_string(...)) !== $departments || array_diff($departments, Departments::NAMES) !== []
             // Only for buying online: nothing to use at the table.
             || ($item['channel'] ?? null) === 'online') {
             return null;
@@ -88,7 +88,9 @@ class CatalogItemParser
             return '';
         }
 
-        $plain = (string) preg_replace('/[\p{Cc}\p{Cf}\s]+/u', ' ', strip_tags($value));
+        // Only real tags: strip_tags would cut "compras <$2000, tope $500" at the "<".
+        $plain = (string) preg_replace('/<\/?[a-z][^>]*>/i', '', $value);
+        $plain = (string) preg_replace('/[\p{Cc}\p{Cf}\s]+/u', ' ', $plain);
 
         return trim(Str::limit(trim($plain), $max - 1, '…'));
     }
@@ -99,7 +101,8 @@ class CatalogItemParser
         if ($value === null) {
             return null;
         }
-        $date = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
+        // Four digits from 1000: PHP takes the year 0 and Postgres does not.
+        $date = is_string($value) && preg_match('/^[12]\d{3}-\d\d-\d\d$/D', $value) === 1 ? DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
 
         return $date !== false && $date->format('Y-m-d') === $value ? $value : false;
     }

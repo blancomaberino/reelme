@@ -18,14 +18,26 @@ class CardDiscountBuilder extends Builder
      */
     public function current(): self
     {
-        $today = now((string) config('places.card_discounts.catalog.timezone'))->toDateString();
+        // Turned off, the list goes stale: it is hidden, not shown as it was left.
+        if (! (bool) config('places.card_discounts.catalog.enabled')) {
+            return $this->whereRaw('FALSE');
+        }
 
-        return $this
-            ->where(function (self $q) use ($today): void {
-                $q->whereNull('card_discounts.starts_on')->orWhere('card_discounts.starts_on', '<=', $today);
-            })
-            ->where(function (self $q) use ($today): void {
-                $q->whereNull('card_discounts.ends_on')->orWhere('card_discounts.ends_on', '>=', $today);
-            });
+        return $this->notEnded()->where(function (self $q): void {
+            $q->whereNull('card_discounts.starts_on')->orWhere('card_discounts.starts_on', '<=', $this->today());
+        });
+    }
+
+    /** Running today or yet to start. */
+    public function notEnded(): self
+    {
+        return $this->where(function (self $q): void {
+            $q->whereNull('card_discounts.ends_on')->orWhere('card_discounts.ends_on', '>=', $this->today());
+        });
+    }
+
+    private function today(): string
+    {
+        return now((string) config('places.card_discounts.catalog.timezone'))->toDateString();
     }
 }

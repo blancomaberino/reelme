@@ -22,6 +22,8 @@ class DivicuentaClient
                 ->connectTimeout(10)
                 ->withOptions([
                     'allow_redirects' => false,
+                    // A compressed body would pass the limit below and then grow past it.
+                    'decode_content' => false,
                     // Stops a body that keeps growing while it downloads, which the
                     // length check below would only see once it was all in memory.
                     'progress' => function (int $expected, int $received) use ($maxBytes): void {

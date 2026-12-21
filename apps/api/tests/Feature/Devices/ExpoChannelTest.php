@@ -55,7 +55,7 @@ it('sends one Expo message per device with the 05 §5.2 payload shape', function
             && $body[0]['to'] === 'tok-ok'
             && $body[0]['sound'] === 'default'
             && $body[0]['channelId'] === 'default'
-            && $body[0]['title'] === '¡Lugar añadido!'
+            && $body[0]['title'] === '¡Lugar agregado!'
             && $body[0]['data']['type'] === 'share.published'
             && $body[0]['data']['url'] === '/place/'.$share->publishedPlaceSource->place->slug;
     });

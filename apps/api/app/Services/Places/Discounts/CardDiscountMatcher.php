@@ -13,7 +13,8 @@ use WeakMap;
  * in doubt there is none:
  *  - a discount whose shops are on the map needs one of them at the place's spot
  *    and a name that agrees;
- *  - one that only names departments needs the same name in that department;
+ *  - one that only names departments needs the same name in that department, and
+ *    in the same neighbourhood when the merchant's name has one;
  *  - one that says neither is never given.
  */
 class CardDiscountMatcher
@@ -46,7 +47,7 @@ class CardDiscountMatcher
         foreach ($catalog as $discount) {
             $merchant = $this->names[$discount] ??= VenueName::of($discount->merchant);
             $isSame = $name->sameAs($merchant);
-            if (! $isSame && ! $name->overlaps($merchant)) {
+            if ((! $isSame && ! $name->overlaps($merchant)) || $name->conflictsWith($merchant)) {
                 continue;
             }
 
@@ -54,7 +55,7 @@ class CardDiscountMatcher
             if ($distance !== null && $distance <= $radius) {
                 if ($isSame) {
                     $same[] = $discount->id;
-                } elseif (! $name->conflictsWith($merchant)) {
+                } else {
                     $overlapping[implode(' ', $merchant->words)][] = ['id' => $discount->id, 'distance' => $distance];
                 }
 
@@ -64,7 +65,7 @@ class CardDiscountMatcher
             $knowsEveryShop = $discount->points !== [] && ! $discount->points_incomplete;
             if ($isSame && ! $knowsEveryShop && $department !== null
                 && in_array($department, $discount->departments, true)
-                && ! $name->conflictsWith($merchant)) {
+                && $name->isInAreasOf($merchant)) {
                 $same[] = $discount->id;
             }
         }

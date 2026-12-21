@@ -23,7 +23,7 @@ export default function MyCardsScreen() {
   const styles = useMemo(() => makeStyles(c), [c]);
   const myCards = useSettingsStore((s) => s.myCards);
   const toggleMyCard = useSettingsStore((s) => s.toggleMyCard);
-  const { data: cards, isError, isFetching, refetch } = usePaymentCards();
+  const { data: cards, isError, isFetching, isPaused, refetch } = usePaymentCards();
 
   // A chosen card stays listed when no place carries it today, or nobody could
   // take it off again.
@@ -43,7 +43,12 @@ export default function MyCardsScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.subtitle}>{t('cards.subtitle')}</Text>
 
-        {cards === undefined && isError ? (
+        {cards === undefined && isPaused ? (
+          // Parked until there is a connection; it asks by itself then.
+          <Text style={[styles.noticeText, styles.notice]} testID="cards-offline">
+            {t('common.error.offline')}
+          </Text>
+        ) : cards === undefined && isError ? (
           <View style={styles.notice} testID="cards-error">
             <Text style={styles.noticeText}>{t('cards.error')}</Text>
             <Button title={t('common.tryAgain')} variant="secondary" onPress={() => void refetch()} loading={isFetching} />
@@ -61,20 +66,21 @@ export default function MyCardsScreen() {
         {rows.length > 0 ? (
           <View style={styles.group}>
             {rows.map((card) => {
+              const places = card.count > 0 ? t('cards.places', { count: card.count }) : null;
               const checked = myCards.some((mine) => sameCard(mine, card.card));
               return (
                 <Pressable
                   key={card.card}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked }}
-                  accessibilityLabel={card.card}
+                  accessibilityLabel={places ? `${card.card}, ${places}` : card.card}
                   onPress={() => toggleMyCard(card.card)}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                   testID={`card-${card.card}`}
                 >
                   <View style={styles.text}>
                     <Text style={styles.card}>{card.card}</Text>
-                    {card.count > 0 ? <Text style={styles.count}>{t('cards.places', { count: card.count })}</Text> : null}
+                    {places ? <Text style={styles.count}>{places}</Text> : null}
                   </View>
                   <Ionicons
                     name={checked ? 'checkmark-circle' : 'ellipse-outline'}
@@ -94,7 +100,7 @@ export default function MyCardsScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
-    scroll: { padding: space.lg, gap: space.md },
+    scroll: { padding: space.lg, paddingBottom: space.xxl, gap: space.md },
     subtitle: { ...type.body, color: c.muted, lineHeight: 21 },
     spinner: { marginTop: space.xl },
     notice: { marginTop: space.lg, gap: space.md },

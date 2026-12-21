@@ -29,18 +29,19 @@ final readonly class VenueName
         'sucursal' => null, 'local' => null, 'uruguay' => null, 'uy' => null,
     ];
 
-    /** Where a branch is, besides the departments. */
+    /** Neighbourhoods and towns: which branch it is, when the name says. */
     private const PLACES = [
         'punta del diablo', 'punta del este', 'punta carretas', 'punta gorda', 'parque batlle', 'parque rodo', 'ciudad vieja',
         'jose ignacio', 'tres cruces', 'barrio sur', 'la paloma', 'la pedrera', 'la barra', 'manantiales', 'piriapolis',
-        'carrasco', 'pocitos', 'palermo', 'malvin', 'cordon', 'buceo', 'centro', 'prado', 'mvd', 'pde',
+        'carrasco', 'pocitos', 'palermo', 'malvin', 'cordon', 'buceo', 'centro', 'prado',
     ];
 
     /**
      * @param  list<string>  $words  what identifies it, sorted; empty for "Heladerías"
      * @param  list<string>  $kinds  what kinds of venue it says it is
+     * @param  list<string>  $areas  neighbourhoods and towns it names
      */
-    private function __construct(public string $full, public array $words, public array $kinds) {}
+    private function __construct(public string $full, public array $words, public array $kinds, public array $areas) {}
 
     public static function of(string $name): self
     {
@@ -49,7 +50,9 @@ final readonly class VenueName
         $plain = Str::of($plain)->ascii()->lower()->toString();
         $full = trim((string) preg_replace('/[^a-z0-9]+/', ' ', $plain));
 
-        $words = trim((string) preg_replace('/\b('.implode('|', [...self::PLACES, ...Departments::plainNames()]).')\b/', ' ', $full));
+        $located = (string) preg_replace('/\bpde\b/', 'punta del este', $full);
+        preg_match_all('/\b('.implode('|', self::PLACES).')\b/', $located, $areas);
+        $words = trim((string) preg_replace('/\b('.implode('|', [...self::PLACES, 'mvd', ...Departments::plainNames()]).')\b/', ' ', $located));
         $words = $words === '' ? [] : array_values(array_unique((array) preg_split('/\s+/', $words)));
 
         $kinds = array_values(array_unique(array_filter(array_map(fn (string $w) => self::KINDS[$w] ?? null, $words))));
@@ -59,7 +62,7 @@ final readonly class VenueName
         ));
         sort($words);
 
-        return new self($full, $words, $kinds);
+        return new self($full, $words, $kinds, array_values(array_unique($areas[1])));
     }
 
     /** The same venue by name alone. */
@@ -87,6 +90,15 @@ final readonly class VenueName
         }
 
         return array_diff($short, $long) === [];
+    }
+
+    /**
+     * This one is in every neighbourhood the other names. Without a point that is
+     * all there is to tell "Rex La Barra" from the Rex of another town.
+     */
+    public function isInAreasOf(self $other): bool
+    {
+        return array_diff($other->areas, $this->areas) === [];
     }
 
     /** Both say what they are and they disagree: "Alison Café" and "Alison Pizza". */

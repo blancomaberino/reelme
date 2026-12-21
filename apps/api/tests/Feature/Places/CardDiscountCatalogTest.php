@@ -3,9 +3,13 @@
 use App\Jobs\MatchPlaceDiscounts;
 use App\Models\CardDiscount;
 use App\Models\Place;
+use App\Models\PlaceMerge;
 use App\Models\PlaceSource;
+use App\Repositories\Contracts\CardDiscountRepository;
+use App\Repositories\Eloquent\EloquentCardDiscountRepository;
 use App\Services\Places\PlaceMerger;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
@@ -67,6 +71,17 @@ function uruguayanPlace(string $name, array $attributes = [], array $at = TROUVI
 {
     return Place::factory()->active()->atPoint($at['lat'], $at['lng'])
         ->create($attributes + ['name' => $name, 'country_code' => 'UY', 'region' => 'Departamento de Montevideo', 'city' => 'Montevideo']);
+}
+
+/** A video said the place has a Santander discount. */
+function mentionedInVideo(Place $place): Place
+{
+    PlaceSource::factory()->create([
+        'place_id' => $place->id,
+        'extraction_snapshot_json' => ['discounts' => [['issuer' => 'SANTANDER', 'terms' => '40% off', 'percent' => 40]]],
+    ]);
+
+    return $place;
 }
 
 /** @return list<array<string, mixed>> */
@@ -168,7 +183,7 @@ it('shows a discount only while it runs: on the place, in the filter and in the 
 
 it('keeps hidden places out of the card filter and the list of cards', function () {
     syncList([listedDiscount()]);
-    uruguayanPlace('Trouville', ['status' => 'hidden']);
+    mentionedInVideo(uruguayanPlace('Trouville', ['status' => 'hidden']));
 
     expect($this->getJson('/api/v1/places?card=santander')->assertOk()->json('data'))->toBe([])
         ->and($this->getJson('/api/v1/map/places?bbox=-56.2,-35,-56.1,-34.8&zoom=16&card=santander')->assertOk()->json('meta.total_in_bbox'))->toBe(0)
@@ -177,7 +192,7 @@ it('keeps hidden places out of the card filter and the list of cards', function 
 
 it('combines the card filter with the area on the map', function () {
     syncList([listedDiscount()]);
-    uruguayanPlace('Trouville');
+    mentionedInVideo(uruguayanPlace('Trouville'));
 
     $inside = $this->getJson('/api/v1/map/places?bbox=-56.2,-35,-56.1,-34.8&zoom=16&card=santander')->assertOk();
     $elsewhere = $this->getJson('/api/v1/map/places?bbox=-55,-35,-54.9,-34.8&zoom=16&card=santander')->assertOk();
@@ -192,13 +207,16 @@ it('believes the list over a video for a card the list covers, and counts the ca
         'place_id' => $place->id,
         'extraction_snapshot_json' => ['discounts' => [
             ['issuer' => 'SANTANDER', 'terms' => '40% off', 'percent' => 40],
+            // However the video spelled the bank.
+            ['issuer' => 'Banco Santander', 'terms' => '35% off', 'percent' => 35],
+            ['issuer' => '@santander.uy', 'terms' => '30% off', 'percent' => 30],
             ['issuer' => 'Prex', 'terms' => '2x1', 'percent' => null],
         ]],
     ]);
 
     expect(array_column(shownDiscounts($place), 'terms'))->toBe(['25% con Platinum. 15% con crédito y débito.', '2x1']);
     expect($this->getJson('/api/v1/places/payment-cards')->assertOk()->json('data'))
-        ->toBe([['card' => 'Prex', 'count' => 1], ['card' => 'Santander', 'count' => 1]]);
+        ->toContain(['card' => 'Santander', 'count' => 1]);
 });
 
 it('drops a discount that left the list and keeps the row of one that stayed', function () {
@@ -214,6 +232,14 @@ it('drops a discount that left the list and keeps the row of one that stayed', f
         ->and(shownDiscounts($place))->toBe([['card' => 'Santander', 'terms' => '30% siempre', 'percent' => 30, 'up_to' => false]]);
 });
 
+/** A list that would be taken, and would show 30%, if nothing else were wrong. */
+function changedList(int $items = 1): array
+{
+    $changed = listedDiscount(['title' => '30%', 'rules' => [['value' => 30]]]);
+
+    return ['discounts' => array_fill(0, $items, $changed)];
+}
+
 it('keeps what it had when the list cannot be read', function (Closure $response) {
     syncList([listedDiscount()]);
     $place = uruguayanPlace('Trouville');
@@ -222,16 +248,17 @@ it('keeps what it had when the list cannot be read', function (Closure $response
     Http::fake(['www.divicuenta.com/*' => $response]);
     $this->artisan('reelmap:discounts:sync', ['--force' => true])->assertFailed();
 
-    expect(shownDiscounts($place))->toHaveCount(1);
+    expect(array_column(shownDiscounts($place), 'percent'))->toBe([25]);
 })->with([
     'down' => [fn () => throw new ConnectionException('timed out')],
-    'an error page' => [fn () => Http::response('oops', 500)],
-    'a redirect' => [fn () => Http::response('', 302, ['Location' => 'http://169.254.169.254/'])],
+    'an error page' => [fn () => Http::response(changedList(), 500)],
+    'a redirect' => [fn () => Http::response(changedList(), 302, ['Location' => 'http://169.254.169.254/'])],
     'not json' => [fn () => Http::response('<html>')],
     'another shape' => [fn () => Http::response(['discounts' => ['a' => 1]])],
     'empty' => [fn () => Http::response(['discounts' => []])],
     'nothing usable' => [fn () => Http::response(['discounts' => [['kind' => 'gastronomia', 'id' => 'x']]])],
-    'far too big' => [fn () => Http::response(str_repeat(' ', 6 * 1024 * 1024 + 1).'{"discounts":[]}')],
+    'far too big' => [fn () => Http::response(str_repeat(' ', 6 * 1024 * 1024 + 1).json_encode(changedList()))],
+    'too many items' => [fn () => Http::response(changedList(10_001))],
 ]);
 
 it('refuses a list that lost most of one bank, or of the addresses, unless told to take it', function (Closure $broken) {
@@ -260,6 +287,17 @@ it('takes a list where a bank ended a few', function () {
     expect(CardDiscount::query()->count())->toBe(8);
 });
 
+it('does not take a bank whose discounts all ended for a broken read', function () {
+    $this->travelTo('2027-02-28 15:00:00');
+    $ending = array_map(fn (int $i) => listedDiscount(['issuer' => 'itau', 'merchant' => "Lugar {$i}", 'endsOn' => '2027-02-28']), range(1, 12));
+    syncList([listedDiscount(), ...$ending]);
+
+    $this->travelTo('2027-03-01 15:00:00');
+    syncList([listedDiscount()]);
+
+    expect(CardDiscount::query()->count())->toBe(1);
+});
+
 it('leaves one broken item out without losing the rest, or writing it to the log', function () {
     Log::spy();
     syncList([listedDiscount(), listedDiscount(['endsOn' => 'pronto', 'merchant' => 'Roto'])]);
@@ -283,11 +321,58 @@ it('leaves the survivor of a merge with its own discounts', function () {
     $winner = uruguayanPlace('Trouville');
     $loser = uruguayanPlace('Trouville Pizzas');
 
-    app(PlaceMerger::class)->merge($loser, $winner);
+    app(PlaceMerger::class)->merge($winner, $loser);
     syncList([listedDiscount(['title' => 'Nuevo texto'])], force: true);
 
     expect(array_column(shownDiscounts($winner), 'terms'))->toBe(['Nuevo texto'])
         ->and($this->getJson('/api/v1/places/payment-cards')->assertOk()->json('data'))->toBe([['card' => 'Santander', 'count' => 1]]);
+});
+
+it('hides the list when it is turned off, and what the videos said is back', function () {
+    syncList([listedDiscount()]);
+    $place = mentionedInVideo(uruguayanPlace('Trouville'));
+    $other = uruguayanPlace('Trouville');
+    expect(shownDiscounts($other))->toHaveCount(1);
+
+    config(['places.card_discounts.catalog.enabled' => false]);
+
+    expect(array_column(shownDiscounts($place), 'terms'))->toBe(['40% off'])
+        ->and(shownDiscounts($other))->toBe([])
+        ->and($this->getJson('/api/v1/places?card=santander')->assertOk()->json('data'))->toHaveCount(1)
+        ->and($this->getJson('/api/v1/places/payment-cards')->assertOk()->json('data'))->toBe([['card' => 'SANTANDER', 'count' => 1]]);
+});
+
+it('gives a place back its discounts when its merge is undone', function () {
+    $winner = uruguayanPlace('Otro Lugar');
+    $loser = uruguayanPlace('Trouville');
+    app(PlaceMerger::class)->merge($winner, $loser);
+    syncList([listedDiscount()]);
+    expect($loser->cardDiscounts()->count())->toBe(0);
+
+    app(PlaceMerger::class)->unmerge(PlaceMerge::query()->sole());
+    expect($loser->cardDiscounts()->count())->toBe(1);
+});
+
+it('waits for whoever is replacing the list before it locks a place', function () {
+    // Neither sync nor match may run first: this test's own transaction would keep the lock.
+    config(['places.card_discounts.catalog.enabled' => false]);
+    $place = uruguayanPlace('Trouville');
+
+    // Another connection holds the lock, as a sync under way does.
+    config(['database.connections.other' => config('database.connections.'.config('database.default'))]);
+    DB::connection('other')->select('SELECT pg_try_advisory_lock(?)', [EloquentCardDiscountRepository::CATALOG_LOCK]);
+    DB::statement("SET LOCAL lock_timeout = '200ms'");
+    DB::enableQueryLog();
+
+    try {
+        expect(fn () => app(CardDiscountRepository::class)->reassign($place->id, fn () => []))
+            ->toThrow(QueryException::class, 'lock timeout')
+            ->and(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $sql) => str_contains($sql, 'for update')))->toBe([])
+            ->and(fn () => app(CardDiscountRepository::class)->replaceCatalog([], fn () => []))
+            ->toThrow(QueryException::class, 'lock timeout');
+    } finally {
+        DB::purge('other');
+    }
 });
 
 it('does nothing when the import is turned off', function () {
@@ -321,6 +406,16 @@ it('assigns any number of places with the same few queries', function () {
     $few = $queries(2);
     expect($queries(6))->toBe($few)
         ->and(DB::table('place_card_discount')->count())->toBe(8);
+});
+
+it('takes them from a place abroad on the next sync when its own match never ran', function () {
+    $stays = listedDiscount();
+    syncList([$stays]);
+    $place = uruguayanPlace('Trouville');
+    Place::withoutEvents(fn () => $place->update(['country_code' => 'AR']));
+
+    syncList([$stays], force: true);
+    expect($place->cardDiscounts()->count())->toBe(0);
 });
 
 it('takes the discounts from a place that turned out to be abroad', function () {

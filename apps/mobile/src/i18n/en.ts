@@ -12,6 +12,7 @@ export const en = {
   'common.loading': 'Loading',
   'common.error.general': 'Something went wrong. Please try again.',
   'common.error.offline': 'No connection. Check your network and try again.',
+  'common.dateInvalid': 'That date does not exist. Check the day and the month.',
   'common.dateIncomplete': 'Type the full date: day, month and year.',
 
   // Connection states (T-103). `offline` is the network being gone; `rateLimited`
@@ -116,7 +117,9 @@ export const en = {
   'place.discounts.upTo': 'up to',
   'place.discounts.mine': 'With your cards',
   'place.discounts.others': 'With other cards',
-  'place.discounts.choose': 'Choose your cards to see them first',
+  'place.discounts.choose': 'Choose your cards to see their discounts first',
+  'place.discounts.more': 'Show more',
+  'place.discounts.less': 'Show less',
   'place.discounts.edit': 'Change my cards',
   'cards.title': 'My cards',
   'cards.subtitle': 'Check the ones you use. Their discounts come first on each place and in the map filters. They are saved only on this phone.',
@@ -217,6 +220,8 @@ export const en = {
   'map.empty.cta': 'Add my first place',
   'map.empty.elsewhere': 'You have no places in this area',
   'map.empty.elsewhereCta': 'See my places',
+  'map.empty.guest': 'No places in this area',
+  'map.empty.guestCta': 'Zoom out',
   'map.empty.filtered': 'Nothing here with these filters',
   'map.empty.filteredCta': 'Clear filters',
   'map.zoomInLabel': 'Zoom in',

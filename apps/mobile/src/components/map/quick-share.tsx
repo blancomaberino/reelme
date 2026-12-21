@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateShare } from '@/api/hooks/useCreateShare';
 import { useShareStatus } from '@/api/hooks/useShareStatus';
+import { queryKeys } from '@/api/keys';
 import { isTerminal, type SharePlace } from '@/api/shares';
 import { ShareReviewActions } from '@/components/share/review-actions';
 import { useT } from '@/i18n';
@@ -40,6 +41,7 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
   const styles = useMemo(() => makeStyles(c), [c]);
 
   const [text, setText] = useState('');
+  const qc = useQueryClient();
   const create = useCreateShare();
   // The share this modal created, if any — derived straight from the mutation,
   // so there's no state to sync (and the parent mounts a fresh modal each open,
@@ -56,10 +58,12 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
   useEffect(() => {
     if (status === 'published' && share?.place && !publishedRef.current) {
       publishedRef.current = true;
+      void qc.invalidateQueries({ queryKey: queryKeys.mapAll() });
+      void qc.invalidateQueries({ queryKey: queryKeys.myPlacesAll() });
       onPublished(share.place);
       onClose();
     }
-  }, [status, share?.place, onPublished, onClose]);
+  }, [status, share?.place, onPublished, onClose, qc]);
 
   const submit = useCallback(() => {
     const v = text.trim();
@@ -81,7 +85,7 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Pressable style={styles.backdrop} onPress={onClose} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />

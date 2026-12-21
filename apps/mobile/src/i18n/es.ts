@@ -11,6 +11,7 @@ export const es: Record<MessageKey, string> = {
   'common.loading': 'Cargando',
   'common.error.general': 'Algo salió mal. Probá de nuevo.',
   'common.error.offline': 'Sin conexión. Revisá tu red y probá de nuevo.',
+  'common.dateInvalid': 'Esa fecha no existe. Revisá el día y el mes.',
   'common.dateIncomplete': 'Escribí la fecha completa: día, mes y año.',
 
   'connection.offline': 'Estás sin conexión: mostramos tus lugares guardados',
@@ -41,7 +42,7 @@ export const es: Record<MessageKey, string> = {
   'tonight.answer.looking': 'Mirando cerca tuyo',
   'tonight.openNow': 'Abierto ahora',
   'tonight.zone': '{{km}} km',
-  'tonight.dish.placeholder': '¿Qué se te antoja?',
+  'tonight.dish.placeholder': '¿De qué tenés ganas?',
   'tonight.dish.label': 'Plato',
   'tonight.needsLocation': 'Esta noche necesita tu ubicación para encontrar lugares cerca tuyo.',
   'tonight.empty': 'No encontramos nada así cerca tuyo.',
@@ -111,7 +112,9 @@ export const es: Record<MessageKey, string> = {
   'place.discounts.upTo': 'hasta',
   'place.discounts.mine': 'Con tus tarjetas',
   'place.discounts.others': 'Con otras tarjetas',
-  'place.discounts.choose': 'Elegí tus tarjetas para verlas primero',
+  'place.discounts.choose': 'Elegí tus tarjetas para ver primero sus descuentos',
+  'place.discounts.more': 'Ver más',
+  'place.discounts.less': 'Ver menos',
   'place.discounts.edit': 'Cambiar mis tarjetas',
   'cards.title': 'Mis tarjetas',
   'cards.subtitle': 'Marcá las que usás. Sus descuentos aparecen primero en cada lugar y en los filtros del mapa. Quedan guardadas solo en este teléfono.',
@@ -209,6 +212,8 @@ export const es: Record<MessageKey, string> = {
   'map.empty.cta': 'Agregar mi primer lugar',
   'map.empty.elsewhere': 'No tenés lugares en esta zona',
   'map.empty.elsewhereCta': 'Ver mis lugares',
+  'map.empty.guest': 'No hay lugares en esta zona',
+  'map.empty.guestCta': 'Alejar el mapa',
   'map.empty.filtered': 'Nada con estos filtros acá',
   'map.empty.filteredCta': 'Quitar filtros',
   'map.zoomInLabel': 'Acercar',
@@ -601,7 +606,7 @@ export const es: Record<MessageKey, string> = {
   // strings stored on the row, so the list follows the language toggle. Keep
   // them in step with apps/api/lang/es/notifications.php, which writes the same
   // copy into the PUSH — the banner and the row describe one event.
-  'notif.share.published.title': '¡Lugar añadido!',
+  'notif.share.published.title': '¡Lugar agregado!',
   'notif.share.published.body': '{{place}} ya está en tu mapa.',
   'notif.share.published.bodyFallback': 'Tu lugar ya está en el mapa.',
   'notif.share.reviewNeeded.title': 'Revisá tu lugar',

@@ -123,6 +123,9 @@ class Place extends Model
      */
     public const DISCOUNT_COUNTRIES = ['UY', 'XX'];
 
+    /** What the matcher reads of a place besides its point; a change to any of them matches it again. */
+    public const DISCOUNT_MATCH_FIELDS = ['name', 'region', 'city', 'country_code'];
+
     // Written by the resolver/merger only; `location` is set via setPoint(), not
     // mass-assignment (it carries a raw SQL expression, not a scalar).
     protected $fillable = [

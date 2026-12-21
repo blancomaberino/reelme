@@ -3,6 +3,7 @@
 namespace App\Services\Places;
 
 use App\Models\Place;
+use Illuminate\Support\Str;
 
 /**
  * Cross-source aggregation for a place (T-096), split out of the Place model so
@@ -106,8 +107,8 @@ class PlaceAggregations
         $imported = [];
 
         foreach ($place->relationLoaded('cardDiscounts') ? $place->cardDiscounts : [] as $discount) {
-            $imported[mb_strtolower($discount->card)] = true;
-            $discounts[mb_strtolower($discount->card).'|'.mb_strtolower($discount->terms)] = [
+            $imported[self::cardKey($discount->card)] = true;
+            $discounts[mb_strtolower($discount->card).'|'.mb_strtolower($discount->terms)] ??= [
                 'card' => $discount->card,
                 'terms' => $discount->terms,
                 'percent' => $discount->percent,
@@ -127,7 +128,7 @@ class PlaceAggregations
                 }
                 $card = self::discountCard($discount);
                 $terms = trim((string) ($discount['terms'] ?? ''));
-                if ($card === '' || $terms === '' || isset($imported[mb_strtolower($card)])) {
+                if ($card === '' || $terms === '' || isset($imported[self::cardKey($card)])) {
                     continue;
                 }
                 $percent = is_int($discount['percent'] ?? null) ? $discount['percent'] : null;
@@ -137,6 +138,12 @@ class PlaceAggregations
         }
 
         return array_values($discounts);
+    }
+
+    /** The bank behind a label: a video may say "Itau", "Banco Itaú" or "@itau.uy" for "Itaú". */
+    private static function cardKey(string $card): string
+    {
+        return (string) preg_replace('/\b(banco|uruguay|uy)\b|[^a-z0-9]/', '', Str::of($card)->ascii()->lower()->toString());
     }
 
     /**

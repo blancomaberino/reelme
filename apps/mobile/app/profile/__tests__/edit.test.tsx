@@ -229,5 +229,16 @@ it('shows the stored birthdate day first, and never erases it over a half-typed 
   fireEvent.press(screen.getByRole('button', { name: 'Save' }));
 
   expect(screen.getByText('Type the full date: day, month and year.')).toBeOnTheScreen();
+
+  fireEvent.changeText(screen.getByLabelText('Date of birth'), '31/02/1990');
+  fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByText('That date does not exist. Check the day and the month.')).toBeOnTheScreen();
   expect(mock.history.patch).toHaveLength(0);
+
+  // Emptied on purpose is an answer: no date.
+  mock.onPatch('/me').reply(200, { data: { user: ME } });
+  fireEvent.changeText(screen.getByLabelText('Date of birth'), '');
+  fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+  expect(JSON.parse(mock.history.patch[0].data).birthdate).toBeNull();
 });

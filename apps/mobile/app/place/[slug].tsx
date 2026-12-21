@@ -47,7 +47,8 @@ export default function PlaceDetailScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <Header
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(main)/map'))}
-        onSave={authed && place ? () => setSaveOpen(true) : undefined}
+        // Shown to a guest too: saving is what an account is for.
+        onSave={place ? () => (authed ? setSaveOpen(true) : router.push('/(auth)/login')) : undefined}
         styles={styles}
         c={c}
       />

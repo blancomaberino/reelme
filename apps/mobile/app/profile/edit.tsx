@@ -11,7 +11,7 @@ import { CountryPicker } from '@/components/country-picker';
 import { PickerField, TextField } from '@/components/text-field';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
-import { displayToIso, isoToDisplay, maskDate } from '@/lib/date-input';
+import { dateProblem, displayToIso, isoToDisplay, maskDate } from '@/lib/date-input';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
 
@@ -40,7 +40,7 @@ export default function EditProfileScreen() {
     user?.country_code ? { code: user.country_code, name: user.country_name ?? user.country_code } : null,
   );
   const [pickingCountry, setPickingCountry] = useState(false);
-  const [dateIncomplete, setDateIncomplete] = useState(false);
+  const [dateRefused, setDateRefused] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
@@ -49,7 +49,7 @@ export default function EditProfileScreen() {
     // A half-typed date must not be sent as "no date": that erases the stored one.
     const isoBirthdate = displayToIso(birthdate);
     const incomplete = birthdate !== '' && isoBirthdate === null;
-    setDateIncomplete(incomplete);
+    setDateRefused(incomplete);
     if (incomplete) return;
     update.mutate(
       {
@@ -90,11 +90,11 @@ export default function EditProfileScreen() {
           value={birthdate}
           onChangeText={(text) => {
             setBirthdate(maskDate(text));
-            setDateIncomplete(false);
+            setDateRefused(false);
           }}
           placeholder={t('editProfile.birthdatePlaceholder')}
           keyboardType="number-pad"
-          error={dateIncomplete ? t('common.dateIncomplete') : undefined}
+          error={dateRefused ? t(dateProblem(birthdate) ?? 'common.dateIncomplete') : undefined}
         />
         {user?.age != null ? <Text style={styles.hint}>{t('editProfile.age', { age: user.age })}</Text> : null}
 

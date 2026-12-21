@@ -8,7 +8,7 @@ import { AuthScreenLayout, useAuthFormStyles } from '@/components/auth-screen-la
 import { Button } from '@/components/button';
 import { TextField } from '@/components/text-field';
 import { useT } from '@/i18n';
-import { displayToIso, maskDate } from '@/lib/date-input';
+import { dateProblem, displayToIso, maskDate } from '@/lib/date-input';
 import { formErrors } from '@/lib/form-errors';
 import { legalUrl } from '@/lib/legal';
 import { openWebUrl } from '@/lib/linking';
@@ -26,7 +26,7 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
-  const [dateIncomplete, setDateIncomplete] = useState(false);
+  const [dateRefused, setDateRefused] = useState(false);
   const register = useRegister();
   // The document is opened in the language the app is set to, not the browser's.
   const locale = useSettingsStore((s) => s.locale);
@@ -52,7 +52,7 @@ export default function RegisterScreen() {
 
   function submit() {
     const isoDate = displayToIso(dateOfBirth);
-    setDateIncomplete(isoDate === null);
+    setDateRefused(isoDate === null);
     if (isoDate === null) return;
     register.mutate(
       {
@@ -63,7 +63,7 @@ export default function RegisterScreen() {
         date_of_birth: isoDate,
       },
       {
-        onSuccess: () => router.replace(pendingShare ? '/(main)/share' : '/(main)/map'),
+        onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map'),
         // The date survives a failed attempt on purpose: it is the one field
         // here that is tedious to retype, and clearing it alongside the password
         // would punish someone whose username was merely taken.
@@ -109,12 +109,12 @@ export default function RegisterScreen() {
         value={dateOfBirth}
         onChangeText={(text) => {
           setDateOfBirth(maskDate(text));
-          setDateIncomplete(false);
+          setDateRefused(false);
         }}
         placeholder={t('auth.field.dateOfBirthPlaceholder')}
         keyboardType="number-pad"
         autoComplete="birthdate-full"
-        error={dateIncomplete ? t('common.dateIncomplete') : (ageError ?? fieldErrors.date_of_birth)}
+        error={dateRefused ? t(dateProblem(dateOfBirth) ?? 'common.dateIncomplete') : (ageError ?? fieldErrors.date_of_birth)}
         testID="register-date-of-birth"
       />
       <Text style={styles.consent}>{t('auth.register.dateOfBirthHint')}</Text>

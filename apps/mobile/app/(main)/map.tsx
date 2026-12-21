@@ -160,7 +160,7 @@ function MapCanvas({
   const filters = useMapStore((s) => s.filters);
   const selected = useMapStore((s) => s.selected);
   const select = useMapStore((s) => s.select);
-  const clearFilters = useMapStore((s) => s.clearFilters);
+  const clearFacets = useMapStore((s) => s.clearFacets);
   const authed = useSessionStore((s) => s.status === 'authed');
 
   // The home map is the viewer's OWN places (T-071 personal model): authed →
@@ -188,7 +188,7 @@ function MapCanvas({
   // question `useViewerPosition` asked at mount and got "not allowed" to.
   const refreshViewer = useRefreshViewerPosition();
 
-  const { data, fetchedAt, isFetching, isError, refetch } = useMapPlaces(
+  const { data, fetchedAt, isFetching, isError, isPlaceholderData, refetch } = useMapPlaces(
     queryRegion,
     effectiveFilters,
     viewer,
@@ -204,7 +204,8 @@ function MapCanvas({
   // The third cause: the request worked and the viewport is genuinely empty.
   // With a facet on, the facet is the reason, for a guest as much as for an
   // account. Without one, only the viewer's own map can be "yours and empty".
-  const viewportEmpty = !activeList && !isFetching && !isError && data !== undefined && nothingToShow;
+  // Offline, `data` is still the previous area's: nobody asked about this one.
+  const viewportEmpty = !isFetching && !isError && !isPlaceholderData && data !== undefined && nothingToShow;
   const filtered = mapFilterCount(filters) > 0;
 
   // With a saved list as the active scope, a tapped pin is already in that list,
@@ -579,7 +580,8 @@ function MapCanvas({
               <Ionicons name="close" size={16} color={c.onPrimary} />
             </Pressable>
           </View>
-        ) : showFetchError ? (
+        ) : null}
+        {showFetchError ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${t('map.error')} — ${t('common.tryAgain')}`}
@@ -599,11 +601,18 @@ function MapCanvas({
           <EmptyMapChip
             text={t('map.empty.filtered')}
             action={t('map.empty.filteredCta')}
-            onPress={clearFilters}
+            onPress={clearFacets}
             testID="map-empty-filtered"
           />
-        ) : viewportEmpty && authed ? (
+        ) : viewportEmpty && !activeList && authed ? (
           <EmptyMapHint onAdd={openQuickAdd} />
+        ) : viewportEmpty && !activeList ? (
+          <EmptyMapChip
+            text={t('map.empty.guest')}
+            action={t('map.empty.guestCta')}
+            onPress={() => camera.zoomBy(4)}
+            testID="map-empty-guest"
+          />
         ) : null}
 
         {/* Location is permanently denied — the only fix is the OS settings
@@ -632,8 +641,8 @@ function MapCanvas({
           router.push({ pathname: '/place/[slug]', params: { slug: id } });
         }}
         // In a list scope, the pin action removes from that list; otherwise it
-        // saves to a list. Both are authed-only.
-        onSave={authed && !activeList ? (id) => setSaveFor(id) : undefined}
+        // saves to a list, which asks a guest to sign in.
+        onSave={activeList ? undefined : (id) => (authed ? setSaveFor(id) : router.push('/(auth)/login'))}
         onRemoveFromList={authed && activeList ? onRemoveFromList : undefined}
       />
 
@@ -664,11 +673,21 @@ function PreviewSheet({
   onSave?: (id: string) => void;
   onRemoveFromList?: (id: string) => void;
 }) {
+  const c = useColors();
   const sheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['32%'], []);
 
   return (
-    <BottomSheet ref={sheetRef} index={pin ? 0 : -1} snapPoints={snapPoints} enablePanDownToClose onClose={onClose}>
+    <BottomSheet
+      ref={sheetRef}
+      index={pin ? 0 : -1}
+      snapPoints={snapPoints}
+      enablePanDownToClose
+      onClose={onClose}
+      // The library's own are white, under text that is light in dark mode.
+      backgroundStyle={{ backgroundColor: c.background }}
+      handleIndicatorStyle={{ backgroundColor: c.border }}
+    >
       <BottomSheetView>
         {pin ? (
           <PlaceSheet

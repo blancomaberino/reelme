@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Discount } from '@/api/places';
@@ -9,6 +9,9 @@ import { splitByMyCards } from '@/lib/my-cards';
 import { useSettingsStore } from '@/stores/settings';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
+
+/** About three lines on a phone; the bank's own words can run to ten. */
+const LONG_TERMS = 140;
 
 /**
  * A place's card discounts, the ones for the person's own cards first.
@@ -25,21 +28,6 @@ export function DiscountList({ discounts }: { discounts: Discount[] }) {
 
   if (discounts.length === 0) return null;
 
-  const row = (d: Discount, isMine: boolean) => (
-    <View key={`${d.card}-${d.terms}`} style={[styles.row, isMine && styles.rowMine]} testID={isMine ? 'discount-mine' : 'discount-other'}>
-      {d.percent !== null ? (
-        <View style={styles.rate}>
-          {d.up_to ? <Text style={styles.upTo}>{t('place.discounts.upTo')}</Text> : null}
-          <Text style={styles.percent}>{d.percent}%</Text>
-        </View>
-      ) : null}
-      <View style={styles.text}>
-        <Text style={styles.card}>{d.card}</Text>
-        <Text style={styles.terms}>{d.terms}</Text>
-      </View>
-    </View>
-  );
-
   return (
     <View style={styles.block} testID="place-discounts">
       <Text accessibilityRole="header" style={styles.heading}>
@@ -48,11 +36,11 @@ export function DiscountList({ discounts }: { discounts: Discount[] }) {
       {mine.length > 0 ? (
         <>
           <Text style={styles.group}>{t('place.discounts.mine')}</Text>
-          {mine.map((d) => row(d, true))}
+          {mine.map((d) => <DiscountRow key={`${d.card}-${d.terms}`} discount={d} isMine />)}
         </>
       ) : null}
       {mine.length > 0 && others.length > 0 ? <Text style={styles.group}>{t('place.discounts.others')}</Text> : null}
-      {others.map((d) => row(d, false))}
+      {others.map((d) => <DiscountRow key={`${d.card}-${d.terms}`} discount={d} isMine={false} />)}
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push('/cards')}
@@ -64,6 +52,44 @@ export function DiscountList({ discounts }: { discounts: Discount[] }) {
         <Text style={styles.linkText}>{t(myCards.length > 0 ? 'place.discounts.edit' : 'place.discounts.choose')}</Text>
       </Pressable>
     </View>
+  );
+}
+
+function DiscountRow({ discount: d, isMine }: { discount: Discount; isMine: boolean }) {
+  const c = useColors();
+  const t = useT();
+  const styles = useMemo(() => makeStyles(c), [c]);
+  const [open, setOpen] = useState(false);
+  const long = d.terms.length > LONG_TERMS;
+  const upTo = d.up_to ? `${t('place.discounts.upTo')} ` : '';
+  const rate = d.percent !== null ? `, ${upTo}${d.percent}%` : '';
+
+  return (
+    // One stop for a screen reader, with the whole text whether or not it is cut here.
+    <Pressable
+      accessible
+      accessibilityRole={long ? 'button' : undefined}
+      accessibilityState={long ? { expanded: open } : undefined}
+      accessibilityLabel={`${d.card}${rate}. ${d.terms}`}
+      disabled={!long}
+      onPress={() => setOpen((was) => !was)}
+      style={[styles.row, isMine && styles.rowMine]}
+      testID={isMine ? 'discount-mine' : 'discount-other'}
+    >
+      {d.percent !== null ? (
+        <View style={styles.rate}>
+          {d.up_to ? <Text style={styles.upTo}>{t('place.discounts.upTo')}</Text> : null}
+          <Text style={styles.percent}>{d.percent}%</Text>
+        </View>
+      ) : null}
+      <View style={styles.text}>
+        <Text style={styles.card}>{d.card}</Text>
+        <Text style={styles.terms} numberOfLines={long && !open ? 3 : undefined}>
+          {d.terms}
+        </Text>
+        {long ? <Text style={styles.more}>{t(open ? 'place.discounts.less' : 'place.discounts.more')}</Text> : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -88,6 +114,7 @@ const makeStyles = (c: Palette) =>
     text: { flex: 1, gap: space.xxs },
     card: { ...type.bodyLg, color: c.text },
     terms: { ...type.bodySm, color: c.ink2, lineHeight: 18 },
+    more: { ...type.bodySm, color: c.secondary, fontWeight: '600' },
     link: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
     linkText: { ...type.body, color: c.secondary, fontWeight: '600', flexShrink: 1 },
     pressed: { opacity: 0.6 },

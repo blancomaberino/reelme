@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { type Href, router } from 'expo-router';
 import { type ComponentProps, useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useLogout } from '@/api/hooks/useAuth';
@@ -28,11 +28,13 @@ function GuestScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.content}>
       <GuestPrompt icon="person-outline" title={t('profile.guest.title')} body={t('profile.guest.body')} />
       <View>
         <MyCardsRow />
         <SettingsRow />
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -98,13 +100,16 @@ function AccountScreen() {
   const { data: publicProfile } = useProfile(user?.username ?? null);
 
   function onLogout() {
-    logout.mutate(undefined, { onSuccess: () => router.replace('/(auth)/welcome') });
+    // The promise, not mutate's own onSuccess: that one is dropped when this screen
+    // unmounts, and ending the session is what swaps it for the guest's.
+    void logout.mutateAsync().then(() => router.replace('/(auth)/welcome'));
   }
 
   const initial = (user?.name ?? user?.username ?? '?').charAt(0).toUpperCase();
 
   return (
     <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initial}</Text>
@@ -166,13 +171,16 @@ function AccountScreen() {
       <View style={styles.footer}>
         <Button title={t('profile.logout')} variant="secondary" onPress={onLogout} loading={logout.isPending} />
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    safe: { flex: 1, padding: 24, justifyContent: 'space-between', backgroundColor: c.background },
+    safe: { flex: 1, backgroundColor: c.background },
+    // Fills a tall phone, and scrolls on a short one instead of sliding under the button.
+    content: { flexGrow: 1, padding: 24, justifyContent: 'space-between' },
     header: { marginTop: 24, gap: 6, alignItems: 'center' },
     avatar: {
       width: 80,
@@ -200,7 +208,7 @@ const makeStyles = (c: Palette) =>
     },
     badgeText: { color: c.onPrimary, fontSize: 11, fontWeight: '800' },
     username: { fontSize: 16, color: c.muted },
-    body: { flex: 1, marginTop: 24 },
+    body: { flexGrow: 1, marginVertical: 24 },
     settingsRow: {
       flexDirection: 'row',
       alignItems: 'center',

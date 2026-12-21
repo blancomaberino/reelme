@@ -34,6 +34,8 @@ type SettingsState = {
   setCurrency: (currency: Currency) => void;
   /** Persist + add or remove one of the person's cards. */
   toggleMyCard: (card: string) => void;
+  /** Forget them, here and on disk: they belong to whoever is signing out. */
+  clearMyCards: () => Promise<void>;
   /** Load saved settings on boot; falls back to the Spanish / "$" defaults. */
   hydrate: () => Promise<void>;
 };
@@ -56,6 +58,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const myCards = without.length === current.length ? [...current, card] : without;
     set({ myCards });
     void SecureStore.setItemAsync(MY_CARDS_KEY, JSON.stringify(myCards));
+  },
+  clearMyCards: async () => {
+    set({ myCards: [] });
+    await SecureStore.deleteItemAsync(MY_CARDS_KEY);
   },
   hydrate: async () => {
     const [savedLocale, savedCurrency, savedCards] = await Promise.all([

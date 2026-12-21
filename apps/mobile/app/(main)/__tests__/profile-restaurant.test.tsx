@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import * as SecureStore from 'expo-secure-store';
 import type { ReactNode } from 'react';
 
 import ProfileScreen from '../profile';
@@ -109,4 +110,23 @@ it.each(['authed', 'guest'] as const)('leads to My cards, %s, since cards need n
   fireEvent.press(screen.getByTestId('profile-cards'));
 
   expect(mockRouter.push).toHaveBeenCalledWith('/cards');
+});
+
+it('takes someone who signs out to the welcome screen', async () => {
+  mockRouter.replace.mockClear();
+  mock.onPost('/auth/logout').reply(204);
+  useSessionStore.setState({ user: me(), status: 'authed' });
+  render(<ProfileScreen />, { wrapper });
+
+  // The device takes a moment to forget the account, and the session ends first:
+  // the screen with the button is gone by the time signing out is done.
+  let forgotten = () => {};
+  (SecureStore.deleteItemAsync as jest.Mock).mockImplementationOnce(() => new Promise<void>((done) => (forgotten = done)));
+
+  fireEvent.press(screen.getByText('Log out'));
+  await screen.findByTestId('guest-prompt');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  await act(async () => forgotten());
+
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/welcome'));
 });

@@ -14,9 +14,12 @@ use Illuminate\Support\Facades\DB;
 
 class EloquentCardDiscountRepository implements CardDiscountRepository
 {
+    /** Held by whoever replaces the list, shared by those matching against it. Any number no other lock uses. */
+    public const CATALOG_LOCK = 20_261_220;
+
     public function catalogCounts(): array
     {
-        $issuers = CardDiscount::query()->toBase()
+        $issuers = CardDiscount::query()->notEnded()->toBase()
             ->groupBy('issuer')
             ->selectRaw('issuer, COUNT(*) AS total, COUNT(*) FILTER (WHERE jsonb_array_length(points) > 0) AS located')
             ->get();
@@ -30,6 +33,8 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
     public function replaceCatalog(array $discounts, Closure $match): array
     {
         return DB::transaction(function () use ($discounts, $match): array {
+            DB::select('SELECT pg_advisory_xact_lock(?)', [self::CATALOG_LOCK]);
+
             $now = now();
             foreach (array_chunk($discounts, 200) as $chunk) {
                 CardDiscount::query()->upsert(
@@ -42,37 +47,43 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
                 ->whereNotIn('external_id', array_map(fn (CatalogDiscount $d) => $d->externalId, $discounts))
                 ->delete();
 
-            $catalog = $this->forMatching()->get();
-            $places = $assigned = 0;
+            // A place whose country was corrected to one with no discounts is not read below.
+            DB::table('place_card_discount')
+                ->whereIn('place_id', Place::query()->whereNotIn('country_code', Place::DISCOUNT_COUNTRIES)->select('id'))
+                ->delete();
 
+            $catalog = $this->forMatching()->get();
+            $wanted = [];
             $this->placesWithPoint()
                 ->whereIn('country_code', Place::DISCOUNT_COUNTRIES)
                 ->whereNull('merged_into_place_id')
-                ->chunkById(500, function (Collection $chunk) use ($catalog, $match, &$places, &$assigned): void {
-                    $wanted = [];
+                ->chunkById(500, function (Collection $chunk) use ($catalog, $match, &$wanted): void {
                     foreach ($chunk as $place) {
                         $wanted[$place->id] = $match($place, $this->pointOf($place), $catalog);
                     }
-                    $this->assign($wanted);
-                    $places += count($wanted);
-                    $assigned += count(array_filter($wanted));
                 });
 
-            return ['places' => $places, 'assigned' => $assigned];
+            // Written after everything is matched: an insert locks its place until the
+            // end, and somebody may be editing it.
+            foreach (array_chunk($wanted, 500, preserve_keys: true) as $chunk) {
+                $this->assign($chunk);
+            }
+
+            return ['places' => count($wanted), 'assigned' => count(array_filter($wanted))];
         });
     }
 
     public function reassign(int $placeId, Closure $match): void
     {
         DB::transaction(function () use ($placeId, $match): void {
-            $place = $this->placesWithPoint()->lockForUpdate()->find($placeId);
-            if ($place === null) {
-                return;
-            }
+            // Before the place is locked and the list is read, so this never makes a
+            // sync wait for the place, nor matches against the list it replaced.
+            DB::select('SELECT pg_advisory_xact_lock_shared(?)', [self::CATALOG_LOCK]);
 
-            // Shared, so a sync cannot delete a row between the match and the insert.
-            $catalog = $this->forMatching()->sharedLock()->get();
-            $this->assign([$place->id => $match($place, $this->pointOf($place), $catalog)]);
+            $place = $this->placesWithPoint()->lockForUpdate()->find($placeId);
+            if ($place !== null) {
+                $this->assign([$place->id => $match($place, $this->pointOf($place), $this->forMatching()->get())]);
+            }
         });
     }
 
@@ -121,7 +132,7 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
     private function placesWithPoint(): PlaceQueryBuilder
     {
         return Place::query()
-            ->select(['places.id', 'places.name', 'places.region', 'places.city', 'places.country_code'])
+            ->select(['id', ...Place::DISCOUNT_MATCH_FIELDS])
             ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
     }
 

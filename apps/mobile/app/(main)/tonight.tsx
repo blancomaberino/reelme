@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useDeviceLocation } from '@/api/hooks/useDeviceLocation';
 import { useTagCatalog } from '@/api/hooks/useTags';
-import { DEFAULT_ZONE_M, useTonight, type ZoneM, ZONES_M } from '@/api/hooks/useTonight';
+import { DEFAULT_ZONE_M, MIN_DISH_QUERY, useTonight, type ZoneM, ZONES_M } from '@/api/hooks/useTonight';
 import type { PlaceSummary } from '@/api/places';
 import { Button } from '@/components/button';
 import { OptionPill } from '@/components/filters/option-pill';
@@ -134,7 +134,8 @@ export default function TonightScreen() {
       ? [{ label: t('tonight.relax.zone', { km: widerZone / 1000 }), onPress: () => setZone(widerZone) }]
       : []),
     ...(openNow ? [{ label: t('tonight.relax.closed'), onPress: () => setOpenNow(false) }] : []),
-    ...(dish.trim() ? [{ label: t('tonight.relax.dish', { dish: dish.trim() }), onPress: () => setDish('') }] : []),
+    // Shorter than this it was never sent, so taking it off changes nothing.
+    ...(dish.trim().length >= MIN_DISH_QUERY ? [{ label: t('tonight.relax.dish', { dish: dish.trim() }), onPress: () => setDish('') }] : []),
   ];
 
   return (

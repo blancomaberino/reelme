@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Requests\PlaceShowRequest;
+use App\Models\CardDiscount;
 use App\Models\Influencer;
 use App\Models\Offer;
 use App\Models\Place;
@@ -84,6 +85,12 @@ function contractPlace(): Place
         'created_by_user_id' => User::factory()->create()->id,
     ]);
 
+    config(['places.card_discounts.catalog.enabled' => true]);
+    $place->cardDiscounts()->attach(CardDiscount::query()->create([
+        'external_id' => fake()->uuid(), 'issuer' => 'itau', 'card' => 'Itaú', 'merchant' => $place->name,
+        'terms' => 'Hasta 25%', 'percent' => 25, 'up_to' => true, 'departments' => [], 'points' => [],
+    ]));
+
     return $place;
 }
 
@@ -147,6 +154,9 @@ it('place detail validates against place.json with every supported include', fun
         expect($data)->toHaveKey($include);
         expect($data[$include])->not->toBeEmpty("`{$include}` embed is empty — the fixture no longer populates it, so its item schema is untested.");
     }
+
+    // Both kinds of discount: the imported one, and the one its video mentioned.
+    expect(array_column($data['discounts'], 'up_to'))->toBe([true, false]);
 
     $result = ApiSchema::validate($data, 'place');
     expect(ApiSchema::errors($result))->toBe([]);

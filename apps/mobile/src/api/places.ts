@@ -204,7 +204,7 @@ export type PlaceDetail = {
    * present on the live API; optional here so older cached payloads still type.
    */
   review_sources?: ReviewSourceSummary[];
-  /** Card/bank/wallet payment discounts across the place's sources (T-079). */
+  /** Card/bank/wallet payment discounts: the imported list first, then what its videos said. */
   discounts: Discount[];
   google_reviews?: GoogleReview[];
   reviews?: ContractPlaceDetail['reviews'];

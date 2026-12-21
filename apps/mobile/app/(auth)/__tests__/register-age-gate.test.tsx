@@ -173,11 +173,15 @@ it('takes the date as digits, day first, and sends it as ISO', async () => {
   expect(JSON.parse(mock.history.post[0].data)).toMatchObject({ date_of_birth: '1990-05-20' });
 });
 
-it.each(['', '20/05', '31/02/1990'])('does not submit with the date %p, and says why', async (typed) => {
+it.each([
+  ['', 'Type the full date: day, month and year.'],
+  ['20/05', 'Type the full date: day, month and year.'],
+  ['31/02/1990', 'That date does not exist. Check the day and the month.'],
+])('does not submit with the date %p, and says why', async (typed, why) => {
   render(<RegisterScreen />, { wrapper: Providers });
   await fillAndSubmit(typed);
 
-  expect(screen.getByText('Type the full date: day, month and year.')).toBeTruthy();
+  expect(screen.getByText(why)).toBeTruthy();
   expect(mock.history.post).toHaveLength(0);
 });
 

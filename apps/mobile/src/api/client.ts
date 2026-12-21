@@ -3,6 +3,7 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { router } from 'expo-router';
 
+import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
@@ -64,7 +65,9 @@ api.interceptors.response.use(
 
     const unauthorized = status === 401 && !isAuthPath;
 
-    if (unauthorized && useSessionStore.getState().status === 'guest') {
+    // A stored token with no session is a cold start that could not ask who it
+    // belongs to; if the API now refuses it, that session did end.
+    if (unauthorized && useSessionStore.getState().status === 'guest' && !(await getToken())) {
       // No session ended, so there is nothing to tear down. Doing something that
       // needs an account asks for one; reading something that does must not throw
       // a guest out of the screen they were looking at.
@@ -76,6 +79,8 @@ api.interceptors.response.use(
       const bootstrapping = useSessionStore.getState().status === 'loading';
       await clearToken();
       useSessionStore.getState().clear();
+      // A list of that account must not stay as the guest map's scope.
+      useMapStore.getState().clearFilters();
       // The cache holds this account's private collection (T-103) — a revoked
       // session must not leave it in memory for the next user to see, nor on
       // disk for the next launch to rehydrate.

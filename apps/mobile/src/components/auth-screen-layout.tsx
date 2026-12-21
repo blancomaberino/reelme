@@ -1,7 +1,10 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { type ReactNode, useMemo } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useT } from '@/i18n';
 import { type Palette, useColors } from '@/theme/colors';
 
 /** Shared scaffold for the login/register forms: safe area + keyboard avoidance + heading. */
@@ -15,10 +18,24 @@ export function AuthScreenLayout({
   children: ReactNode;
 }) {
   const c = useColors();
+  const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
 
   return (
     <SafeAreaView style={styles.safe}>
+      {/* A guest who opened this over a place has to be able to go back to it. */}
+      {router.canGoBack() ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          onPress={() => router.back()}
+          hitSlop={12}
+          style={styles.back}
+          testID="auth-back"
+        >
+          <Ionicons name="chevron-back" size={26} color={c.text} />
+        </Pressable>
+      ) : null}
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.heading}>
@@ -36,6 +53,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
     flex: { flex: 1 },
+    back: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
     content: { padding: 24, gap: 16, flexGrow: 1, justifyContent: 'center' },
     heading: { gap: 6, marginBottom: 8 },
     title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.4, color: c.text },

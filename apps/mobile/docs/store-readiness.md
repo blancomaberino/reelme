@@ -25,7 +25,7 @@ from the environment and is not set yet (§5) — a checklist that reads "all fi
 | Requirement | Status | Where |
 |---|---|---|
 | **A method for filtering objectionable content** | ✅ | Moderation queue in Filament (T-049); places gate on `PlaceStatus`, shares on `ShareStatus`. |
-| **A mechanism to report offensive content** | ✅ | `POST /api/v1/reports` (T-049). In-app: on a profile (`profile-report`), on a place (`place-report`), and on each native review (its own endpoint + reason set). |
+| **A mechanism to report offensive content** | ✅ | `POST /api/v1/reports` (T-049). In-app: on a profile (`profile-menu` → Report), on a place (`place-report`), and on each native review (its own endpoint + reason set). |
 | **The ability to block abusive users** | ✅ | `POST/DELETE /api/v1/me/blocks/{username}` (T-054). In-app: **Block** on any other profile, undone from **Settings → Blocked accounts**. Effects are mutual and sever follows in both directions. Reachable from a place: the sharer's `@handle` on a source card taps through to their profile. |
 | **Published contact information for a moderation response** | ⚠️ **needs `LEGAL_CONTACT_EMAIL` set** | The address is published in both documents in both languages, and asserted by `LegalDocumentTest` on all four pages so it cannot quietly disappear — but it comes from the environment (§5) and there is no default. Unset ⇒ the pages 503. |
 | **A EULA with zero tolerance for objectionable content and abusive users** | ✅ | Terms §6, both languages, with the 24-hour commitment to act on reports. Users agree to it at the moment of registration — the consent line under **Create account** links both documents. |

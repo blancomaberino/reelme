@@ -82,7 +82,7 @@ it('follows the language toggle', async () => {
 
   render(<NotificationsScreen />, { wrapper: Providers });
 
-  expect(await screen.findByText('¡Lugar añadido!')).toBeTruthy();
+  expect(await screen.findByText('¡Lugar agregado!')).toBeTruthy();
   expect(screen.getByText('Bar Tinta ya está en tu mapa.')).toBeTruthy();
 });
 

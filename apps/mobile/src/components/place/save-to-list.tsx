@@ -4,8 +4,8 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -59,7 +59,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Pressable style={styles.backdrop} onPress={onClose} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
@@ -73,7 +73,9 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
           {isLoading ? (
             <ActivityIndicator color={c.primary} style={styles.loading} />
           ) : (
-            <View>
+            <>
+              {/* Scrolls on its own, so the new-list row stays in reach above the keyboard. */}
+              <ScrollView style={styles.lists} keyboardShouldPersistTaps="handled" testID="save-lists">
               {(lists ?? []).map((l) => {
                 const contains = !!l.contains;
                 return (
@@ -97,6 +99,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
                   </Pressable>
                 );
               })}
+              </ScrollView>
 
               {creating ? (
                 <View style={styles.createRow}>
@@ -130,7 +133,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
                   <Text style={[styles.rowName, styles.newLabel]}>{t('save.newList')}</Text>
                 </Pressable>
               )}
-            </View>
+            </>
           )}
         </SafeAreaView>
       </KeyboardAvoidingView>
@@ -149,7 +152,9 @@ const makeStyles = (c: Palette) =>
       paddingHorizontal: 20,
       paddingTop: 8,
       paddingBottom: 12,
+      maxHeight: '85%',
     },
+    lists: { flexGrow: 0, flexShrink: 1 },
     handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: c.border, marginBottom: 10 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
     title: { fontFamily: fonts.display, fontSize: 19, fontWeight: '700', color: c.text },

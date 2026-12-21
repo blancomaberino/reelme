@@ -5,6 +5,7 @@ import { clearPersistedQueryCache } from '@/lib/query-persist';
 import { unregisterPush } from '@/notifications/push';
 import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
+import { useSettingsStore } from '@/stores/settings';
 import { useViewportStore } from '@/stores/viewport';
 
 import { api } from '../client';
@@ -47,6 +48,9 @@ async function authenticate(path: string, body: Record<string, unknown>): Promis
 async function onAuthenticated(qc: ReturnType<typeof useQueryClient>, { token, user }: AuthResponse) {
   await setToken(token);
   useSessionStore.getState().setUser(user);
+  // What a guest was browsing carries nothing of this account; the screens below
+  // the sign-in ask again.
+  void qc.invalidateQueries();
   qc.setQueryData(queryKeys.me, user);
 }
 
@@ -118,6 +122,8 @@ export async function clearLocalSession(qc: ReturnType<typeof useQueryClient>): 
     // the next person to sign in on this device must not open on the previous
     // user's last map position.
     () => useViewportStore.getState().clear(),
+    // Which banks somebody uses is theirs too.
+    () => useSettingsStore.getState().clearMyCards(),
     // …and the on-disk copy of the cache (T-103).
     clearPersistedQueryCache,
   ];

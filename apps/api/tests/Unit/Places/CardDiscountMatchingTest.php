@@ -72,6 +72,7 @@ it('gives a name that overlaps several merchants only the nearest one', function
 
 it('does not take the café for the pizzeria next door', function () {
     expect(matchesFor('Alison Café', [discountAt(1, 'Alison Pizza', null)]))->toBe([])
+        ->and(matchesFor('Alison Café', [discountAt(1, 'Alison Pizza', 10)]))->toBe([])
         ->and(matchesFor('Alison Café Pocitos', [discountAt(1, 'Alison Tostadas Pizza', 10)]))->toBe([])
         ->and(matchesFor('Alison', [discountAt(1, 'Alison Pizza', null)]))->toBe([1]);
 });
@@ -81,6 +82,15 @@ it('goes by department when the list knows of shops it has no address for', func
 
     expect(matchesFor('Del Abuelo', [discountAt(1, 'Del Abuelo', $far, ['points_incomplete' => true])]))->toBe([1])
         ->and(matchesFor('Del Abuelo', [discountAt(1, 'Del Abuelo', $far)]))->toBe([]);
+});
+
+it('does not take one branch for another when only the name says which it is', function () {
+    expect(matchesFor('The Beer House', [discountAt(1, 'Cordon Beer', null)]))->toBe([])
+        ->and(matchesFor('Rex Punta del Este', [discountAt(1, 'REX La Barra', null)]))->toBe([])
+        ->and(matchesFor('Rex PDE', [discountAt(1, 'REX Punta del Este', null)]))->toBe([1])
+        // One that names no neighbourhood is for all of them, and a point settles it.
+        ->and(matchesFor('Rex La Barra', [discountAt(1, 'REX', null)]))->toBe([1])
+        ->and(matchesFor('Rex', [discountAt(1, 'REX La Barra', 10)]))->toBe([1]);
 });
 
 it('gives nothing when the list says neither where nor in which department', function () {
@@ -125,6 +135,8 @@ it('drops an item with something in it that makes no sense', function (array $br
     'end date' => [['endsOn' => '2026-02-31']],
     'start date' => [['startsOn' => 20261220]],
     'department' => [['departments' => ['Buenos Aires']]],
+    'department of another shape' => [['departments' => [['name' => 'Rocha']]]],
+    'year zero' => [['endsOn' => '0000-01-01']],
     'point abroad' => [['points' => [[-3.7, 40.4]]]],
     'half a point' => [['points' => [[-56.1]]]],
     'too many points' => [['points' => array_fill(0, 101, [-56.1, -34.9])]],
@@ -134,7 +146,8 @@ it('drops an item with something in it that makes no sense', function (array $br
 it('keeps the text plain and within bounds', function () {
     $discount = parsed(['merchant' => "<b>Trou</b>ville\u{202E}\n  Bar", 'title' => str_repeat('a', 900)]);
 
-    expect($discount->merchant)->toBe('Trouville Bar')->and(mb_strlen($discount->terms))->toBeLessThanOrEqual(600);
+    expect($discount->merchant)->toBe('Trouville Bar')->and(mb_strlen($discount->terms))->toBeLessThanOrEqual(600)
+        ->and(parsed(['title' => '25% en compras <$2000, tope $500'])->terms)->toBe('25% en compras <$2000, tope $500');
 });
 
 it('puts the days and the cap before the bank\'s words', function () {

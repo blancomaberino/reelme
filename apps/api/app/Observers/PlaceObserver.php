@@ -73,7 +73,7 @@ class PlaceObserver
             $this->project($place);
         }
 
-        if ($place->wasChanged(['name', 'region', 'city', 'country_code'])) {
+        if ($place->wasChanged([...Place::DISCOUNT_MATCH_FIELDS, 'merged_into_place_id'])) {
             $this->matchDiscounts($place);
         }
     }
@@ -82,7 +82,8 @@ class PlaceObserver
      * Give the place the card discounts that are its own. Here for the same reason
      * as the rest of this class: the match reads the name and where the place is,
      * and the pipeline, the editor, an owner's suggestion and Filament all write
-     * those. The point has no trigger because nothing moves a place once created.
+     * those. An undone merge counts too: the daily sync skips a merged place. The point
+     * has no trigger because nothing moves a place once created.
      */
     private function matchDiscounts(Place $place): void
     {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 import { Linking, Share, StyleSheet } from 'react-native';
@@ -610,13 +610,36 @@ it("puts the discounts for the viewer's own cards first", async () => {
   useSettingsStore.setState({ myCards: [] });
 });
 
+it('cuts long terms until they are tapped, and always reads them whole aloud', async () => {
+  const terms = 'Todos los jueves '.repeat(12).trim();
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, {
+    data: {
+      ...PLACE,
+      discounts: [
+        { card: 'Santander', terms, percent: 25, up_to: true },
+        { card: 'OCA', terms: '2x1', percent: null, up_to: false },
+      ],
+    },
+  });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+
+  const row = await screen.findByLabelText(`Santander, up to 25%. ${terms}`);
+  expect(screen.getByText(terms).props.numberOfLines).toBe(3);
+  expect(screen.getAllByText('Show more')).toHaveLength(1);
+
+  fireEvent.press(row);
+  expect(screen.getByText(terms).props.numberOfLines).toBeUndefined();
+  expect(screen.getByText('Show less')).toBeOnTheScreen();
+  expect(screen.getByLabelText('OCA. 2x1')).toBeOnTheScreen();
+});
+
 it('offers someone with no cards chosen the way to choose them', async () => {
   mock.onGet(`/places/${PLACE.slug}`).reply(200, {
     data: { ...PLACE, discounts: [{ card: 'Santander', terms: '20% off', percent: 20, up_to: false }] },
   });
 
   render(<PlaceDetailScreen />, { wrapper: Providers });
-  fireEvent.press(await screen.findByText('Choose your cards to see them first'));
+  fireEvent.press(await screen.findByText('Choose your cards to see their discounts first'));
 
   expect(screen.queryByText('With your cards')).toBeNull();
   expect(mockRouter.push).toHaveBeenCalledWith('/cards');
@@ -703,6 +726,10 @@ describe('reporting (T-049)', () => {
 
     expect(await screen.findByTestId('report-signed-out')).toBeTruthy();
     expect(screen.queryByTestId('report-submit')).toBeNull();
+
+    mockRouter.push.mockClear();
+    fireEvent.press(screen.getByTestId('report-sign-in'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
   });
 
   it('is reachable from the place page and files against the place', async () => {
@@ -938,4 +965,39 @@ it('leaves a guest reading the place: opening it asks for nothing that needs an 
 
   expect(mock.history.get.map((r) => r.url)).not.toContain('/me/lists');
   expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+it('takes a guest who wants to save or review to sign in, and an account to the lists', async () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: PLACE });
+  mock.onGet('/me/lists').reply(200, { data: [] });
+  const { unmount } = render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByText(PLACE.name);
+
+  mockRouter.push.mockClear();
+  fireEvent.press(screen.getByLabelText('Save to a list'));
+  fireEvent.press(screen.getByTestId('review-sign-in'));
+  expect(mockRouter.push.mock.calls).toEqual([['/(auth)/login'], ['/(auth)/login']]);
+  expect(screen.queryByText('New list')).toBeNull();
+  unmount();
+
+  mockRouter.push.mockClear();
+  useSessionStore.setState({ user: null, status: 'authed' });
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByLabelText('Save to a list'));
+  expect(await screen.findByText('New list')).toBeOnTheScreen();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+it('keeps the place on screen when asking for it again fails', async () => {
+  mock.onGet(`/places/${PLACE.slug}`).replyOnce(200, { data: PLACE });
+  mock.onGet(`/places/${PLACE.slug}`).reply(500);
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByText(PLACE.name);
+
+  await act(() => qc.refetchQueries({ queryKey: ['places'] }).catch(() => undefined));
+
+  const asked = mock.history.get.filter((r) => r.url === `/places/${PLACE.slug}`);
+  expect(asked.length).toBeGreaterThan(1);
+  expect(screen.getByText(PLACE.name)).toBeOnTheScreen();
 });

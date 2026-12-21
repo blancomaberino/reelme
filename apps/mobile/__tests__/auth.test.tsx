@@ -149,5 +149,5 @@ it('login screen renders the 422 field error, then navigates to the map on a suc
   fireEvent.changeText(screen.getByLabelText('Password'), 'secret123!');
   fireEvent.press(screen.getByRole('button', { name: 'Log in' }));
 
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(main)/map'));
+  await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(main)/map'));
 });

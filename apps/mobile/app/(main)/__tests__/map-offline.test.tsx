@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { MapData } from '@/api/hooks/useMapPlaces';
 import type { MapPin } from '@/api/places';
@@ -26,7 +26,7 @@ jest.mock('@/lib/use-viewer-position', () => ({
   useViewerPosition: () => null,
   useRefreshViewerPosition: () => () => {},
 }));
-const mockQuery: { current: { data: MapData | undefined; isError: boolean } } = {
+const mockQuery: { current: { data: MapData | undefined; isError: boolean; isFetching?: boolean; isPlaceholderData?: boolean } } = {
   current: { data: { pins: [], clusters: [], truncated: false, fetchedAt: Date.now() }, isError: false },
 };
 const mockRefetch = jest.fn();
@@ -34,7 +34,8 @@ jest.mock('@/api/hooks/useMapPlaces', () => ({
   useMapPlaces: () => ({
     data: mockQuery.current.data,
     isError: mockQuery.current.isError,
-    isFetching: false,
+    isFetching: mockQuery.current.isFetching ?? false,
+    isPlaceholderData: mockQuery.current.isPlaceholderData ?? false,
     refetch: mockRefetch,
   }),
 }));
@@ -185,6 +186,35 @@ describe('why a filtered map has no pins', () => {
 
     expect(useMapStore.getState().filters.card).toBeNull();
     expect(screen.queryByTestId('map-empty-filtered')).toBeNull();
+  });
+
+  it('stays in the list whose filters it takes off', () => {
+    useMapStore.setState((s) => ({ filters: { ...s.filters, list: { id: '1', name: 'Viaje' } } }));
+    render(<MapScreen />);
+
+    fireEvent.press(screen.getByTestId('map-empty-filtered'));
+
+    expect(useMapStore.getState().filters).toMatchObject({ card: null, list: { id: '1' } });
+  });
+
+  it.each([
+    ['is still being asked about', { isFetching: true }],
+    ['could not be asked about, offline, with the last one on screen', { isPlaceholderData: true }],
+  ])('claims nothing about an area that %s', (_name, state) => {
+    mockQuery.current = { ...mockQuery.current, ...state };
+    render(<MapScreen />);
+    expect(screen.queryByTestId('map-empty-filtered')).toBeNull();
+
+    act(() => useMapStore.getState().clearFacets());
+    expect(screen.queryByTestId('map-empty-guest')).toBeNull();
+  });
+
+  it('tells a guest with no filters that the area is empty', () => {
+    act(() => useMapStore.getState().clearFacets());
+    render(<MapScreen />);
+
+    expect(screen.getByTestId('map-empty-guest')).toBeOnTheScreen();
+    expect(screen.queryByTestId('map-empty')).toBeNull();
   });
 
   it('stays quiet while the filtered map has pins', () => {

@@ -2,6 +2,8 @@ import AxiosMockAdapter from 'axios-mock-adapter';
 
 import { api } from '@/api/client';
 import { queryClient } from '@/api/query-client';
+import { getToken, setToken } from '@/api/token';
+import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 
 import { mockRouter } from '../../../jest.setup';
@@ -45,4 +47,16 @@ it('asks a guest to sign in when they do something that needs an account, over t
   expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
   expect(queryClient.getQueryData(['places', 'near'])).toEqual(['what they were browsing']);
   queryClient.clear();
+});
+
+it('ends a session it could not ask about at launch, once the API refuses its token', async () => {
+  await setToken('revoked');
+  useSessionStore.setState({ user: null, status: 'guest' });
+  useMapStore.getState().setList({ id: '1', name: 'Viaje' });
+
+  await expect(api.get('/me/lists')).rejects.toBeTruthy();
+
+  expect(await getToken()).toBeNull();
+  expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
+  expect(useMapStore.getState().filters.list).toBeNull();
 });

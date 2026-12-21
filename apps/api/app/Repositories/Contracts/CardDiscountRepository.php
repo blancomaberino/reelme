@@ -12,7 +12,8 @@ use Illuminate\Database\Eloquent\Collection;
 interface CardDiscountRepository
 {
     /**
-     * How many have points, and how many each issuer has.
+     * Of those that have not ended, how many have points and how many each issuer
+     * has. An ended one leaves the list as it should, and says nothing about a broken read.
      *
      * @return array{located: int, issuers: array<string, int>}
      */

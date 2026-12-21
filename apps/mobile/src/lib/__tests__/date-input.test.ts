@@ -1,4 +1,4 @@
-import { displayToIso, isoToDisplay, maskDate } from '@/lib/date-input';
+import { dateProblem, displayToIso, isoToDisplay, maskDate } from '@/lib/date-input';
 
 it.each([
   ['2', '2'],
@@ -26,4 +26,13 @@ it.each([
 it('shows nothing for a missing date', () => {
   expect(isoToDisplay(null)).toBe('');
   expect(isoToDisplay('1990-05-20T00:00:00Z')).toBe('20/05/1990');
+});
+
+it.each([
+  ['20/05/1990', null],
+  ['20/05/19', 'common.dateIncomplete'],
+  ['', 'common.dateIncomplete'],
+  ['31/02/1990', 'common.dateInvalid'],
+])('says what is wrong with %p: %p', (shown, problem) => {
+  expect(dateProblem(shown)).toBe(problem);
 });

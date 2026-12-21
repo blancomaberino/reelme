@@ -18,6 +18,8 @@ type MapState = {
   /** Restrict the map to a list (or null to clear); keeps other filters. */
   setList: (list: { id: string; name: string } | null) => void;
   clearFilters: () => void;
+  /** Take off what narrows the map, and stay in the list it is showing. */
+  clearFacets: () => void;
   select: (pin: MapPin | null) => void;
 };
 
@@ -56,5 +58,7 @@ export const useMapStore = create<MapState>((set) => ({
   // already mine); clearing the list restores the personal default (map.tsx).
   setList: (list) => set((s) => ({ filters: { ...s.filters, list, filter: list ? null : s.filters.filter }, selected: null })),
   clearFilters: () => set({ filters: EMPTY, selected: null }),
+  clearFacets: () =>
+    set((s) => ({ filters: { ...EMPTY, list: s.filters.list, filter: s.filters.filter }, selected: null })),
   select: (selected) => set({ selected }),
 }));

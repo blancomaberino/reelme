@@ -36,6 +36,7 @@ it('submits a pasted link and hands back the published place', async () => {
     data: { id: 's1', status: 'published', status_history: [], source_post: {}, analysis: null, failure: null, place },
   });
 
+  const invalidated = jest.spyOn(qc, 'invalidateQueries');
   const onPublished = jest.fn();
   const onClose = jest.fn();
   render(<QuickShareModal visible onClose={onClose} onPublished={onPublished} />, { wrapper: Providers });
@@ -48,6 +49,7 @@ it('submits a pasted link and hands back the published place', async () => {
   // On publish, the place is handed back and the popup closes.
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith(place));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(invalidated).toHaveBeenCalledWith({ queryKey: ['places', 'map'] });
 });
 
 it('sends free text as a caption, not a url', async () => {
@@ -95,14 +97,16 @@ it('sends a share that needs review to the review form, closing itself first', a
     analysis: { extraction: { places: [{ name: 'La Pasiva' }] } },
   });
 
+  mockRouter.push.mockClear();
   fireEvent.press(screen.getByText('Review & publish'));
 
-  expect(onClose).toHaveBeenCalled();
+  expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(mockRouter.push.mock.invocationCallOrder[0]);
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/shares/[id]/review', params: { id: 's3' } });
 });
 
 it('publishes the best guess without leaving the map', async () => {
-  await submitInto({ status: 'review', can_publish_best_guess: true });
+  const onClose = await submitInto({ status: 'review', can_publish_best_guess: true });
+  mockRouter.push.mockClear();
   mock.onPost('/shares/s3/publish-best-guess').reply(200, {
     data: { id: 's3', status: 'analyzing', status_history: [], source_post: {} },
   });
@@ -110,6 +114,8 @@ it('publishes the best guess without leaving the map', async () => {
   fireEvent.press(screen.getByText('Publish anyway'));
 
   await waitFor(() => expect(mock.history.post.map((r) => r.url)).toContain('/shares/s3/publish-best-guess'));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
 });
 
 it('offers a retry, and no review form, when nothing was extracted', async () => {
@@ -118,6 +124,20 @@ it('offers a retry, and no review form, when nothing was extracted', async () =>
   expect(screen.getByText('Try again')).toBeOnTheScreen();
   expect(screen.queryByText('Review & publish')).toBeNull();
   expect(screen.queryByText('Publish anyway')).toBeNull();
+
+  mock.onPost('/shares/s3/retry').reply(500);
+  fireEvent.press(screen.getByText('Try again'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+});
+
+it('gives a private post a way out: adding it by hand', async () => {
+  const onClose = await submitInto({ status: 'review', failure: { code: 'fetch_auth_required', message: 'x' } });
+  expect(screen.queryByText('Try again')).toBeNull();
+
+  fireEvent.press(screen.getByText('Add by hand'));
+
+  expect(onClose).toHaveBeenCalled();
+  expect(mockRouter.push).toHaveBeenCalledWith('/(main)/share');
 });
 
 it('names the stage and says closing is safe while the share is processing', async () => {

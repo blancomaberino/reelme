@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -139,7 +139,7 @@ export function ReportSheet({ visible, onClose, target, subject }: Props) {
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.fill}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <Pressable
           style={styles.backdrop}
@@ -177,6 +177,14 @@ export function ReportSheet({ visible, onClose, target, subject }: Props) {
                 // signed out is trapped in the sheet.
                 <View style={styles.doneBlock} testID="report-signed-out">
                   <Text style={styles.body}>{t('report.signedOut')}</Text>
+                  <Button
+                    title={t('auth.welcome.login')}
+                    onPress={() => {
+                      onClose();
+                      router.push('/(auth)/login');
+                    }}
+                    testID="report-sign-in"
+                  />
                   <Button
                     title={t('common.close')}
                     variant="secondary"

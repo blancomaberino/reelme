@@ -377,6 +377,17 @@ it('offers save (not remove-from-list) on the personal map with no active list',
   expect(screen.queryByLabelText('Remove from list')).toBeNull();
 });
 
+it('asks a guest to sign in to save a pin', () => {
+  useSessionStore.setState({ user: null, status: 'guest' });
+  render(<MapScreen />);
+  fireEvent.press(screen.getByLabelText('Place 1'));
+  mockRouter.push.mockClear();
+
+  fireEvent.press(screen.getByLabelText('Save to a list'));
+
+  expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/login');
+});
+
 /*
  * The offers browse ships as a screen but is only worth anything if a diner can
  * reach it. It was deep-link-only when T-047 first went up — the screen worked

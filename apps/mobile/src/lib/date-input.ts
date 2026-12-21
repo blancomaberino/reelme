@@ -1,8 +1,10 @@
+import type { MessageKey } from '@/i18n';
+
 /**
  * Typing a date of birth, day first, on a number pad.
  *
  * The API speaks ISO (`1990-05-20`); nobody types their birthday that way, and
- * doing it by hand meant finding the dash on a second keyboard. These three
+ * doing it by hand meant finding the dash on a second keyboard. These
  * functions are the whole translation, so both date fields agree on it.
  */
 const ISO = /^(\d{4})-(\d{2})-(\d{2})/;
@@ -29,4 +31,10 @@ export function displayToIso(display: string): string | null {
   const date = new Date(`${iso}T00:00:00Z`);
   // `Date` rolls 31/02 over to March rather than refusing it, so compare back.
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : null;
+}
+
+/** What to tell someone whose date cannot be sent, or null when it can. Empty is the caller's call. */
+export function dateProblem(display: string): MessageKey | null {
+  if (displayToIso(display) !== null) return null;
+  return display.length < 'DD/MM/YYYY'.length ? 'common.dateIncomplete' : 'common.dateInvalid';
 }

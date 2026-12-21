@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 
@@ -30,16 +30,16 @@ it('checks a card on and off', async () => {
   mock.onGet('/places/payment-cards').reply(200, { data: [{ card: 'Santander', count: 5 }, { card: 'OCA', count: 1 }] });
   render(<MyCardsScreen />, { wrapper: Providers });
 
-  const santander = await screen.findByLabelText('Santander');
+  const santander = await screen.findByLabelText('Santander, 5 places');
   expect(screen.getByText('5 places')).toBeOnTheScreen();
   expect(screen.getByText('1 place')).toBeOnTheScreen();
   expect(santander).not.toBeChecked();
 
   fireEvent.press(santander);
-  expect(screen.getByLabelText('Santander')).toBeChecked();
-  expect(screen.getByLabelText('OCA')).not.toBeChecked();
+  expect(screen.getByLabelText('Santander, 5 places')).toBeChecked();
+  expect(screen.getByLabelText('OCA, 1 place')).not.toBeChecked();
 
-  fireEvent.press(screen.getByLabelText('Santander'));
+  fireEvent.press(screen.getByLabelText('Santander, 5 places'));
   expect(useSettingsStore.getState().myCards).toEqual([]);
 });
 
@@ -62,4 +62,16 @@ it('says when there are none, and when they could not load, and tries again', as
 
   fireEvent.press(screen.getByText('Try again'));
   expect(await screen.findByTestId('cards-empty')).toBeOnTheScreen();
+});
+
+it('says there is no connection instead of loading for ever, and asks by itself once there is', async () => {
+  mock.onGet('/places/payment-cards').reply(200, { data: [{ card: 'OCA', count: 1 }] });
+  onlineManager.setOnline(false);
+  render(<MyCardsScreen />, { wrapper: Providers });
+
+  expect(await screen.findByTestId('cards-offline')).toBeOnTheScreen();
+  expect(screen.queryByTestId('cards-loading')).toBeNull();
+
+  act(() => onlineManager.setOnline(true));
+  expect(await screen.findByLabelText('OCA, 1 place')).toBeOnTheScreen();
 });

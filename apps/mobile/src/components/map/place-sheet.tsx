@@ -11,7 +11,7 @@ import { fonts, type Palette, useColors } from '@/theme/colors';
 type Props = {
   pin: MapPin;
   onViewPlace: (slug: string) => void;
-  /** When set (authed viewers), shows a "save to a list" action (T-073). */
+  /** When set, shows a "save to a list" action (T-073). */
   onSave?: (pinId: string) => void;
   /**
    * When set (a list is the active map scope, owner viewing their own list),

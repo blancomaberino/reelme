@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 
@@ -316,4 +316,40 @@ it('an empty answer offers each dial that is narrowing it, and each one re-asks'
   // And with every dial open, no button that would do nothing.
   await waitFor(() => expect(screen.getByTestId('tonight-empty')).toBeTruthy());
   expect(screen.queryByText('Include closed places')).toBeNull();
+});
+
+it('offers to take the dish off, but not one too short to have been sent', async () => {
+  mock.onGet('/places').reply(200, {
+    data: [],
+    meta: { pagination: { next_cursor: null, prev_cursor: null, limit: 20 } },
+  });
+  await renderTonight();
+  const box = screen.getByLabelText('Dish');
+
+  fireEvent.changeText(box, 'mi');
+  await screen.findByTestId('tonight-empty');
+  expect(screen.queryByText('Without “mi”')).toBeNull();
+
+  fireEvent.changeText(box, 'milanesa');
+  await waitFor(() => expect(requests().at(-1)).toHaveProperty('dish', 'milanesa'));
+  fireEvent.press(await screen.findByText('Without “milanesa”'));
+  await waitFor(() => expect(requests().at(-1)).not.toHaveProperty('dish'));
+});
+
+it('ages each page on its own: a second page does not make the first one fresh', async () => {
+  const page = (id: string, name: string, next: string | null) => ({
+    data: [place({ id, slug: id, name, distance_m: 450 })],
+    meta: { pagination: { next_cursor: next, prev_cursor: null, limit: 20 } },
+  });
+  mock.onGet('/places').reply((config) => [200, config.params?.cursor ? page('2', 'Tona', null) : page('1', 'Ganache', 'c2')]);
+  await renderTonight();
+  await screen.findByText('450 m');
+
+  act(() => jest.advanceTimersByTime(6 * 60_000));
+  expect(screen.queryByText('450 m')).toBeNull();
+
+  fireEvent.press(screen.getByTestId('flash-list-end'));
+  await screen.findByText('Tona');
+
+  expect(screen.getAllByText('450 m')).toHaveLength(1);
 });
