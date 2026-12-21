@@ -209,6 +209,8 @@ export const es: Record<MessageKey, string> = {
   'map.empty.cta': 'Agregar mi primer lugar',
   'map.empty.elsewhere': 'No tenés lugares en esta zona',
   'map.empty.elsewhereCta': 'Ver mis lugares',
+  'map.empty.filtered': 'Nada con estos filtros acá',
+  'map.empty.filteredCta': 'Quitar filtros',
   'map.zoomInLabel': 'Acercar',
   'map.zoomOutLabel': 'Alejar',
   // accessibilityHints (T-101) — solo donde la etiqueta nombra el control pero

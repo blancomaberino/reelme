@@ -8,8 +8,9 @@ import type { PlaceListDetail, PlaceListSummary, PublicPlaceList } from '../list
  * The viewer's place lists (T-062), newest-touched first. Pass `containsPlaceId`
  * to also get a `contains` flag per list (for the save-to-list picker).
  */
-export function useLists(containsPlaceId?: string) {
+export function useLists(containsPlaceId?: string, opts?: { enabled?: boolean }) {
   return useQuery({
+    enabled: opts?.enabled ?? true,
     queryKey: containsPlaceId ? ([...queryKeys.lists(), 'contains', containsPlaceId] as const) : queryKeys.lists(),
     queryFn: async () => {
       const { data } = await api.get<{ data: PlaceListSummary[] }>('/me/lists', {

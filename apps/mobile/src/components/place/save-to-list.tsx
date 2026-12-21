@@ -23,7 +23,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
 
-  const { data: lists, isLoading } = useLists(visible ? placeId : undefined);
+  const { data: lists, isLoading } = useLists(placeId, { enabled: visible });
   const { add, remove } = useListMembership();
   const create = useCreateList();
   const [newName, setNewName] = useState('');

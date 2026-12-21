@@ -69,17 +69,15 @@ appId: pet.one.reelmap
 # --- The undo lives in Settings ---------------------------------------------
 - tapOn: ".*Perfil, tab.*"
 
-# Waited on by id, tapped by POINT — the same workaround privacy-entry-points.yaml
-# documents: `tapOn: id: profile-settings` and `tapOn: "Ajustes"` BOTH land on
-# "Invitar amigos", the row above, reproducibly. The element is found correctly
-# and the TAP is what misses; 69% is the centre of its real bounds. The WAIT
-# stays id-based so this fails loudly if the row ever moves.
+# The rows shift while the counters load, so wait for the screen to settle and
+# then tap by label (see privacy-entry-points.yaml).
 - extendedWaitUntil:
     visible:
       id: "profile-settings"
     timeout: 30000
-- tapOn:
-    point: "50%,69%"
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "Ajustes"
 - extendedWaitUntil:
     visible: "Seguridad"
     timeout: 30000

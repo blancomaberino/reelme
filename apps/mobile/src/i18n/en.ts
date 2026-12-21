@@ -217,6 +217,8 @@ export const en = {
   'map.empty.cta': 'Add my first place',
   'map.empty.elsewhere': 'You have no places in this area',
   'map.empty.elsewhereCta': 'See my places',
+  'map.empty.filtered': 'Nothing here with these filters',
+  'map.empty.filteredCta': 'Clear filters',
   'map.zoomInLabel': 'Zoom in',
   'map.zoomOutLabel': 'Zoom out',
   // accessibilityHints (T-101) — only where the label names the control but not

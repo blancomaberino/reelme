@@ -924,3 +924,18 @@ it('keeps the report control on the page for a guest, who has no edit row beside
   expect(await screen.findByTestId('place-report')).toBeOnTheScreen();
   expect(screen.queryByTestId('place-suggest-edit')).toBeNull();
 });
+
+it('leaves a guest reading the place: opening it asks for nothing that needs an account', async () => {
+  mockRouter.replace.mockClear();
+  useSessionStore.setState({ user: null, status: 'guest' });
+  mock.onGet(`/places/${PLACE.slug}`).reply(200, { data: PLACE });
+  // What the server really answers a guest; the default 404 of the mock hid it.
+  mock.onAny().reply(401, { error: { code: 'unauthenticated', message: 'no' } });
+
+  render(<PlaceDetailScreen />, { wrapper: Providers });
+  await screen.findByText(PLACE.name);
+  await waitFor(() => expect(qc.isFetching()).toBe(0));
+
+  expect(mock.history.get.map((r) => r.url)).not.toContain('/me/lists');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+});

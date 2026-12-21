@@ -31,16 +31,12 @@ export function EmptyMapHint({ onAdd }: { onAdd: () => void }) {
 
   if (data.pages.some((page) => page.data.length > 0)) {
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${t('map.empty.elsewhere')} — ${t('map.empty.elsewhereCta')}`}
+      <EmptyMapChip
+        text={t('map.empty.elsewhere')}
+        action={t('map.empty.elsewhereCta')}
         onPress={() => router.push('/(main)/places')}
-        style={styles.chip}
         testID="map-empty-elsewhere"
-      >
-        <Text style={styles.chipText}>{t('map.empty.elsewhere')}</Text>
-        <Text style={styles.chipAction}>{t('map.empty.elsewhereCta')}</Text>
-      </Pressable>
+      />
     );
   }
 
@@ -51,6 +47,35 @@ export function EmptyMapHint({ onAdd }: { onAdd: () => void }) {
       <Text style={styles.body}>{t('map.empty.body')}</Text>
       <Button title={t('map.empty.cta')} icon="add" onPress={onAdd} testID="map-empty-add" />
     </View>
+  );
+}
+
+/** One line over an empty map: why it is empty, and the one thing to do about it. */
+export function EmptyMapChip({
+  text,
+  action,
+  onPress,
+  testID,
+}: {
+  text: string;
+  action: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  const c = useColors();
+  const styles = useMemo(() => makeStyles(c), [c]);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${text} — ${action}`}
+      onPress={onPress}
+      style={styles.chip}
+      testID={testID}
+    >
+      <Text style={styles.chipText}>{text}</Text>
+      <Text style={styles.chipAction}>{action}</Text>
+    </Pressable>
   );
 }
 

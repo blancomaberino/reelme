@@ -169,3 +169,28 @@ describe('why the personal map has no pins', () => {
     expect(screen.queryByTestId('map-empty')).toBeNull();
   });
 });
+
+describe('why a filtered map has no pins', () => {
+  beforeEach(() => {
+    mockQuery.current = { data: { pins: [], clusters: [], truncated: false, fetchedAt: Date.now() }, isError: false };
+    useSessionStore.setState({ user: null, status: 'guest' });
+    useMapStore.setState((s) => ({ filters: { ...s.filters, card: 'Itaú' } }));
+  });
+  afterEach(() => useMapStore.getState().clearFilters());
+
+  it('says the filters are the reason, to a guest too, and takes them off', () => {
+    render(<MapScreen />);
+
+    fireEvent.press(screen.getByTestId('map-empty-filtered'));
+
+    expect(useMapStore.getState().filters.card).toBeNull();
+    expect(screen.queryByTestId('map-empty-filtered')).toBeNull();
+  });
+
+  it('stays quiet while the filtered map has pins', () => {
+    mockQuery.current = { data: { pins: [pin('1')], clusters: [], truncated: false, fetchedAt: Date.now() }, isError: false };
+    render(<MapScreen />);
+
+    expect(screen.queryByTestId('map-empty-filtered')).toBeNull();
+  });
+});

@@ -11,7 +11,7 @@ import { useMapPlaces } from '@/api/hooks/useMapPlaces';
 import type { MapPin } from '@/api/places';
 import type { SharePlace } from '@/api/shares';
 import { ClusterMarker } from '@/components/map/cluster-marker';
-import { EmptyMapHint } from '@/components/map/empty-map-hint';
+import { EmptyMapChip, EmptyMapHint } from '@/components/map/empty-map-hint';
 import { FilterBar } from '@/components/map/filter-bar';
 import { LocationBlockedHint, MapControls, useMapCamera } from '@/components/map/map-controls';
 import { mapFilterCount } from '@/components/map/map-filter-sheet';
@@ -160,6 +160,7 @@ function MapCanvas({
   const filters = useMapStore((s) => s.filters);
   const selected = useMapStore((s) => s.selected);
   const select = useMapStore((s) => s.select);
+  const clearFilters = useMapStore((s) => s.clearFilters);
   const authed = useSessionStore((s) => s.status === 'authed');
 
   // The home map is the viewer's OWN places (T-071 personal model): authed →
@@ -201,10 +202,10 @@ function MapCanvas({
   const nothingToShow = (data?.pins.length ?? 0) === 0 && (data?.clusters.length ?? 0) === 0;
   const showFetchError = isError && nothingToShow;
   // The third cause: the request worked and the viewport is genuinely empty.
-  // Only for the viewer's own unfiltered map — with a facet on, "you have no
-  // places" would be a false explanation, and a guest's map is not theirs.
-  const showEmptyHint =
-    authed && !activeList && !isFetching && !isError && data !== undefined && nothingToShow && mapFilterCount(filters) === 0;
+  // With a facet on, the facet is the reason, for a guest as much as for an
+  // account. Without one, only the viewer's own map can be "yours and empty".
+  const viewportEmpty = !activeList && !isFetching && !isError && data !== undefined && nothingToShow;
+  const filtered = mapFilterCount(filters) > 0;
 
   // With a saved list as the active scope, a tapped pin is already in that list,
   // so the sheet's action removes it from THAT list only (T-073 follow-up) —
@@ -594,7 +595,14 @@ function MapCanvas({
           <View style={styles.zoomChip}>
             <Text style={styles.zoomChipText}>{t('map.zoomIn')}</Text>
           </View>
-        ) : showEmptyHint ? (
+        ) : viewportEmpty && filtered ? (
+          <EmptyMapChip
+            text={t('map.empty.filtered')}
+            action={t('map.empty.filteredCta')}
+            onPress={clearFilters}
+            testID="map-empty-filtered"
+          />
+        ) : viewportEmpty && authed ? (
           <EmptyMapHint onAdd={openQuickAdd} />
         ) : null}
 
