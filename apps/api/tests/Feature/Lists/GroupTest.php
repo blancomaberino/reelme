@@ -15,6 +15,8 @@ use App\Services\Places\PlaceMerger;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Laravel\Scout\EngineManager;
+use Laravel\Scout\Engines\Engine;
 
 /** @param  list<User>  $members */
 function groupOf(User $owner, array $members = [], string $name = 'Viaje'): PlaceList
@@ -523,4 +525,29 @@ it('undoes a merge although a group in it was deleted meanwhile', function () {
 
     expect($kept->items()->count())->toBe(2)
         ->and(DB::table('place_list_items')->count())->toBe(2);
+});
+
+it('bans although search is down, and only once however often it is asked', function () {
+    app(EngineManager::class)->extend('down', fn () => Mockery::mock(Engine::class)
+        ->shouldReceive('delete')->andThrow(new RuntimeException('no search'))->getMock());
+    config(['scout.driver' => 'down']);
+    $group = groupOf($this->ana, [$this->beto, $this->eva]);
+    $this->ana->createToken('phone');
+    // The second admin's ban read which groups are Ana's before the first one landed.
+    $again = false;
+    DB::listen(function ($query) use (&$again, $group): void {
+        if (! $again && str_starts_with($query->sql, 'select "id" from "place_lists"')) {
+            $again = true;
+            $group->members()->where('user_id', $this->beto->id)->delete();
+            DB::table('place_lists')->where('id', $group->id)->update(['user_id' => $this->beto->id, 'slug' => 'de-beto']);
+            $group->members()->create(['user_id' => $this->ana->id]);
+        }
+    });
+
+    app(BanUser::class)->handle($this->ana);
+
+    expect($again)->toBeTrue()
+        ->and($this->ana->fresh()->trashed())->toBeTrue()
+        ->and($this->ana->tokens()->count())->toBe(0)
+        ->and($group->fresh()->user_id)->toBe($this->beto->id);
 });

@@ -5,6 +5,7 @@ namespace App\Services\Moderation;
 use App\Models\User;
 use App\Services\Lists\GroupMembership;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Ban an account: revoke every token, pass on the groups it owns, soft-delete.
@@ -22,7 +23,19 @@ class BanUser
         DB::transaction(function () use ($user): void {
             $user->tokens()->delete();
             $this->groups->handOver($user);
-            $user->delete();
+            // Off the search index only once it is committed, and guarded: a search
+            // outage must not undo a ban, nor hold the groups' locks meanwhile.
+            User::withoutSyncingToSearch(fn () => $user->delete());
+            DB::afterCommit(fn () => $this->unindex($user));
         });
+    }
+
+    private function unindex(User $user): void
+    {
+        try {
+            $user->unsearchable();
+        } catch (\Throwable $e) {
+            Log::warning('ban.unsearchable_failed', ['user_id' => $user->id, 'reason' => $e->getMessage()]);
+        }
     }
 }

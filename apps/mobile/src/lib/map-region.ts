@@ -1,5 +1,11 @@
 import type { Region } from 'react-native-maps';
 
+/** Padded, never closer than a few streets, and short of the whole globe: Android
+ *  works out the frame's edges from it, and past that they meet on the far side. */
+function span(distance: number, max: number): number {
+  return Math.min(max, Math.max(0.02, distance * 1.4));
+}
+
 /** A map region that fits all given points (with padding), or null if none. */
 export function fitRegion(points: { lat: number; lng: number }[]): Region | null {
   const pts = points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
@@ -13,7 +19,7 @@ export function fitRegion(points: { lat: number; lng: number }[]): Region | null
   return {
     latitude: (minLat + maxLat) / 2,
     longitude: (minLng + maxLng) / 2,
-    latitudeDelta: Math.max(0.02, (maxLat - minLat) * 1.4),
-    longitudeDelta: Math.max(0.02, (maxLng - minLng) * 1.4),
+    latitudeDelta: span(maxLat - minLat, 170),
+    longitudeDelta: span(maxLng - minLng, 350),
   };
 }

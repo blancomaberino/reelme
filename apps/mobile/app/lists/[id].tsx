@@ -97,8 +97,8 @@ export default function ListDetailScreen() {
         listName: list?.name ?? '',
         listKind: isGroup ? 'group' : 'personal',
         ...(region ? regionToParams(region) : {}),
-        // The map tab stays mounted and acts on a CHANGE of params, so asking for
-        // the same list twice has to look like one.
+        // A map that is already open acts on a CHANGE of params, so asking for the
+        // same list twice has to look like one.
         openedAt: String(Date.now()),
       },
     });

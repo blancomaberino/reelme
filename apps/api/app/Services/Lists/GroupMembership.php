@@ -172,6 +172,11 @@ class GroupMembership
         $moved = 0;
         foreach ($ids as $id) {
             $moved += $this->locked($id, function (PlaceList $group) use ($leaving): int {
+                // Somebody else's by now: another ban of the same account got here first.
+                if (! $group->isOwnedBy($leaving)) {
+                    return 0;
+                }
+
                 $heir = $group->members()->whereHas('user')->orderBy('id')->first();
                 if ($heir === null) {
                     return 0;
@@ -196,7 +201,8 @@ class GroupMembership
         return $moved;
     }
 
-    /** Take an erased account out of every group it joined. */
+    /** Take an erased account out of every group it joined. No locks: it is already
+     *  gone from every roster, and nothing is decided on its rows. */
     public function withdraw(User $user): int
     {
         return PlaceListMember::query()->where('user_id', $user->id)->delete();

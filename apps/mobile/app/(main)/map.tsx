@@ -339,14 +339,15 @@ function MapCanvas({
     moveMap(next, 450, { persist: false });
   }, [viewer, initialRegion, initial.source, selected, moveMap]);
 
-  // Opened from a list: frame its places. This screen stays mounted under its tab,
-  // so after the first time the opening region is not read again. Not persisted,
-  // for the reason above: nobody panned here.
+  // Opened from a list: frame its places. A map that is already open does not read
+  // its opening region again. Not persisted, for the reason above: nobody panned
+  // here, so any earlier pan no longer counts either.
   const { list: focusList, lat, lng, latDelta, lngDelta, openedAt } = params;
   useEffect(() => {
     const target = focusList ? regionFromParams(lat, lng, latDelta, lngDelta) : null;
     if (!target) return;
     centred.current = true;
+    interacted.current = false;
     moveMap(target, 450, { persist: false });
   }, [focusList, lat, lng, latDelta, lngDelta, openedAt, moveMap]);
 
