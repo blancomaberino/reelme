@@ -170,7 +170,9 @@ describe('the cards on this phone', () => {
 it('still has the profile to restore after a long session', async () => {
   await setToken('tok_1');
   mock.onGet('/me').reply(200, { data: { user: CACHED_USER } });
-  jest.useFakeTimers();
+  // Immediates stay real: RN's StatusBar keeps its last one in a static and clears
+  // it on the next mount, and Node's event loop hangs if handed a fake one.
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'clearImmediate'] });
 
   render(<RootLayout />);
   await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));

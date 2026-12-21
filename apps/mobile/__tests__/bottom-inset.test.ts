@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 
 /**
  * A pushed screen has no tab bar under it, so its last control sits behind the
@@ -13,7 +13,7 @@ const FULL_BLEED = ['influencer/[id]/map.tsx', 'offers/index.tsx', 'users/[usern
 
 const screens = readdirSync(APP, { recursive: true, encoding: 'utf8' })
   .filter((file) => file.endsWith('.tsx') && !/__tests__|^\(main\)|^\(auth\)|_layout|\+/.test(file))
-  .map((file) => ({ file: relative('.', file), source: readFileSync(join(APP, file), 'utf8') }));
+  .map((file) => ({ file, source: readFileSync(join(APP, file), 'utf8') }));
 
 it('gives every pushed screen the bottom inset, except the full-bleed maps', () => {
   const topOnly = screens.filter(({ source }) => source.includes("edges={['top']}")).map(({ file }) => file);

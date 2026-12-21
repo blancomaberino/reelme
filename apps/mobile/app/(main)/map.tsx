@@ -162,6 +162,8 @@ function MapCanvas({
   const filters = useMapFilters();
   const selected = useMapStore((s) => s.selected);
   const select = useMapStore((s) => s.select);
+  // Stable, or the sheet would drop and re-add its back listener on every render.
+  const closePreview = useCallback(() => select(null), [select]);
   const clearFacets = useMapStore((s) => s.clearFacets);
   const authed = useSessionStore((s) => s.status === 'authed');
 
@@ -637,7 +639,7 @@ function MapCanvas({
         // When these pins were fetched — the sheet's open/closed cue ages out on
         // it rather than repainting a stale "Abierto" from a persisted query.
         fetchedAt={fetchedAt}
-        onClose={() => select(null)}
+        onClose={closePreview}
         onViewPlace={(id) => {
           select(null);
           router.push({ pathname: '/place/[slug]', params: { slug: id } });

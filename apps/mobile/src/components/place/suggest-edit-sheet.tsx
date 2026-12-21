@@ -215,8 +215,7 @@ export function SuggestEditSheet({ visible, onClose, place, onQueued }: Props) {
 
         {suggest.isError ? <Text style={styles.error}>{t('common.error.general')}</Text> : null}
 
-        {/* Bottom breathing room: the last field must clear the pinned footer
-            when the keyboard is up. */}
+        {/* Breathing room between the last field and the pinned footer. */}
         <View style={styles.tail} />
       </ScrollView>
     </SheetShell>

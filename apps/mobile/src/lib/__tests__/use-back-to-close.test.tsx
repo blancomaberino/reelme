@@ -1,5 +1,6 @@
-import { act, renderHook } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { renderHook } from '@testing-library/react-native';
+
+import { fakeBackButton } from '@/test/back-button';
 
 import { useBackToClose } from '../use-back-to-close';
 
@@ -15,34 +16,18 @@ jest.mock('expo-router', () => {
     },
   };
 });
+let back: ReturnType<typeof fakeBackButton>;
 beforeEach(() => {
   mockFocused = true;
-});
-
-let handlers: (() => boolean | null | undefined)[] = [];
-beforeEach(() => {
-  handlers = [];
-  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
-    handlers.push(handler as () => boolean | null | undefined);
-    return { remove: () => void (handlers = handlers.filter((h) => h !== handler)) };
-  });
+  back = fakeBackButton();
 });
 afterEach(() => jest.restoreAllMocks());
-
-/** Press back the way the OS does: last subscriber first, until one claims it. */
-const pressBack = () => {
-  let claimed = false;
-  act(() => {
-    claimed = [...handlers].reverse().some((h) => h() === true);
-  });
-  return claimed;
-};
 
 it('closes the overlay and claims the press', () => {
   const onClose = jest.fn();
   renderHook(() => useBackToClose(true, onClose));
 
-  expect(pressBack()).toBe(true);
+  expect(back.press()).toBe(true);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -53,7 +38,7 @@ it('lets the press through once the overlay is closed', () => {
   });
   rerender({ open: false });
 
-  expect(pressBack()).toBe(false);
+  expect(back.press()).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -63,6 +48,6 @@ it('does not take the press from a screen on top of it', () => {
   mockFocused = false;
   rerender({});
 
-  expect(pressBack()).toBe(false);
+  expect(back.press()).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
 });

@@ -1,20 +1,17 @@
 import { act, render, screen } from '@testing-library/react-native';
-import { DeviceEventEmitter, Keyboard, Platform, StyleSheet, Text } from 'react-native';
+import { DeviceEventEmitter, Keyboard, StyleSheet, Text } from 'react-native';
 
 import { KeyboardAvoider } from '@/components/keyboard-avoider';
+import { onPlatform } from '@/test/platform';
 
 const WINDOW = 800;
 const KEYBOARD_TOP = 500;
 
-const os = Object.getOwnPropertyDescriptor(Platform, 'OS');
-afterEach(() => {
-  if (os) Object.defineProperty(Platform, 'OS', os);
-  jest.restoreAllMocks();
-});
+afterEach(() => jest.restoreAllMocks());
 
 /** Lay the view out full height, raise the keyboard, and return the room it makes. */
 async function paddingWithKeyboard(platform: 'ios' | 'android'): Promise<unknown> {
-  Object.defineProperty(Platform, 'OS', { value: platform, configurable: true });
+  onPlatform(platform);
   const listeners: Record<string, (event: unknown) => void> = {};
   jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, cb: (event: unknown) => void) => {
     listeners[name] = cb;
@@ -26,8 +23,6 @@ async function paddingWithKeyboard(platform: 'ios' | 'android'): Promise<unknown
       <Text>form</Text>
     </KeyboardAvoider>,
   );
-  const view = screen.getByText('form').parent?.parent;
-  if (!view) throw new Error('the avoider rendered no host view');
 
   const event = {
     duration: 0,
@@ -35,14 +30,13 @@ async function paddingWithKeyboard(platform: 'ios' | 'android'): Promise<unknown
     endCoordinates: { screenX: 0, screenY: KEYBOARD_TOP, width: 400, height: WINDOW - KEYBOARD_TOP },
   };
   await act(async () => {
-    const host = screen.root;
-    host.props.onLayout({
+    screen.root.props.onLayout({
       persist: () => {},
       nativeEvent: { layout: { x: 0, y: 0, width: 400, height: WINDOW } },
     });
   });
   await act(async () => {
-    (listeners.keyboardWillShow ?? listeners.keyboardWillChangeFrame ?? listeners.keyboardDidShow)?.(event);
+    (listeners.keyboardWillShow ?? listeners.keyboardDidShow)?.(event);
   });
 
   return StyleSheet.flatten(screen.root.props.style).paddingBottom;

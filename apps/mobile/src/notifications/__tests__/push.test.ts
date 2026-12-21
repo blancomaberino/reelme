@@ -1,8 +1,8 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
 
 import { api } from '@/api/client';
+import { onPlatform } from '@/test/platform';
 
 import { configureForegroundHandler, registerForPush, setCurrentPath, unregisterPush } from '../push';
 
@@ -87,12 +87,10 @@ describe('registerForPush', () => {
 
 // Android 13 ignores a permission request made before any channel exists.
 describe('the notification channel', () => {
-  const os = Object.getOwnPropertyDescriptor(Platform, 'OS');
-  afterEach(() => {
-    if (os) Object.defineProperty(Platform, 'OS', os);
-  });
-  const registerOn = async (platform: string) => {
-    Object.defineProperty(Platform, 'OS', { value: platform, configurable: true });
+  let platform: ReturnType<typeof onPlatform> | undefined;
+  afterEach(() => platform?.restore());
+  const registerOn = async (os: 'ios' | 'android') => {
+    platform = onPlatform(os);
     const order: string[] = [];
     (Notifications.setNotificationChannelAsync as jest.Mock).mockImplementationOnce(async () => {
       await Promise.resolve();

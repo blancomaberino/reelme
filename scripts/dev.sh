@@ -118,22 +118,31 @@ launch_ios() {
   fi
 }
 
-launch_android() {
-  local ip url; ip="$(lan_ip)"
-  [ -n "$ip" ] || die "Couldn't detect this Mac's LAN IP (en0/en1) — connect to Wi-Fi first."
-  url="http://$ip:8080"
-  log "Android points at $url — make sure your phone is on the SAME Wi-Fi (a physical device can't reach localhost)."
+# $1 = API URL, $2 = `start` for Metro only, $3 = device for `expo run:android`
+# (empty: Expo asks, or takes the only one connected).
+run_android() {
+  local url="$1" mode="${2:-}" device="${3:-}"
   [ -n "${GOOGLE_MAPS_ANDROID_KEY:-}" ] || echo "  (heads up: GOOGLE_MAPS_ANDROID_KEY is unset — the map screen will be blank on Android)"
   use_node; cd "$MOBILE_DIR"
-  if [ "${1:-}" = start ]; then
+  if [ "$mode" = start ]; then
     # --clear: fresh Metro cache (see the iOS note) so a branch switch can't leave
     # the device running a stale JS bundle.
     EXPO_PUBLIC_API_URL="$url" npx expo start --dev-client --clear
   else
-    log "Building & launching on the Android device (needs a device connected — check with: adb devices)."
-    EXPO_PUBLIC_API_URL="$url" npx expo run:android --device
+    log "Building & launching on Android…"
+    EXPO_PUBLIC_API_URL="$url" npx expo run:android --device ${device:+"$device"}
   fi
 }
+
+launch_android() {
+  local ip url; ip="$(lan_ip)"
+  [ -n "$ip" ] || die "Couldn't detect this Mac's LAN IP (en0/en1) — connect to Wi-Fi first."
+  url="http://$ip:8080"
+  log "Android points at $url — make sure your phone is on the SAME Wi-Fi (a physical device can't reach localhost) and shows up in: adb devices."
+  run_android "$url" "${1:-}"
+}
+
+running_emulator() { "$1" devices | awk '/^emulator-.*device$/ { print $1; exit }'; }
 
 # Boot an emulator unless one is already up, and wait until Android answers.
 # Sets EMULATOR_AVD to the name `expo run:android --device` expects, so a phone
@@ -145,14 +154,14 @@ ensure_emulator() {
     || die "Android SDK not found in $ANDROID_HOME — install platform-tools and emulator with Android Studio, or set ANDROID_HOME."
   export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
-  serial="$("$adb" devices | awk '/^emulator-.*device$/ { print $1; exit }')"
+  serial="$(running_emulator "$adb")"
   if [ -z "$serial" ]; then
     EMULATOR_AVD="${REELMAP_AVD:-$("$emulator" -list-avds | head -n 1)}"
     [ -n "$EMULATOR_AVD" ] || die "No Android virtual device — create one in Android Studio (Device Manager)."
     log "Starting the Android emulator ($EMULATOR_AVD)…"
     nohup "$emulator" -avd "$EMULATOR_AVD" >/dev/null 2>&1 &
     for _ in $(seq 1 60); do
-      serial="$("$adb" devices | awk '/^emulator-.*device$/ { print $1; exit }')"
+      serial="$(running_emulator "$adb")"
       [ -n "$serial" ] && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
       sleep 2
     done
@@ -162,16 +171,8 @@ ensure_emulator() {
 }
 
 launch_android_emulator() {
-  local url="http://10.0.2.2:8080"
-  log "The Android emulator reaches the API at $url"
-  [ -n "${GOOGLE_MAPS_ANDROID_KEY:-}" ] || echo "  (heads up: GOOGLE_MAPS_ANDROID_KEY is unset — the map screen will be blank on Android)"
-  use_node; cd "$MOBILE_DIR"
-  if [ "${1:-}" = start ]; then
-    EXPO_PUBLIC_API_URL="$url" npx expo start --dev-client --clear
-  else
-    ensure_emulator
-    EXPO_PUBLIC_API_URL="$url" npx expo run:android --device "$EMULATOR_AVD"
-  fi
+  log "The Android emulator reaches the API at http://10.0.2.2:8080"
+  run_android "http://10.0.2.2:8080" "${1:-}" "${EMULATOR_AVD:-}"
 }
 
 case "$MODE" in
@@ -181,7 +182,8 @@ case "$MODE" in
   start)         boot_backend; launch_ios start ;;
   android)       boot_backend; launch_android ;;
   android-start) boot_backend; launch_android start ;;
-  android-emulator)       boot_backend; launch_android_emulator ;;
+  # The emulator first: a missing SDK should fail before the backend boots.
+  android-emulator)       ensure_emulator; boot_backend; launch_android_emulator ;;
   android-emulator-start) boot_backend; launch_android_emulator start ;;
   *) die "Unknown mode '$MODE'. Use: run | start | android | android-start | android-emulator | android-emulator-start | backend | stop" ;;
 esac

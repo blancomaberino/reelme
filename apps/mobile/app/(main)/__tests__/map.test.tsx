@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Alert, BackHandler } from 'react-native';
+import { Alert } from 'react-native';
 
 import type { MapData } from '@/api/hooks/useMapPlaces';
 import type { MapFilters } from '@/api/keys';
@@ -11,6 +11,7 @@ import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { useViewportStore } from '@/stores/viewport';
+import { fakeBackButton } from '@/test/back-button';
 
 import MapScreen from '../map';
 
@@ -401,26 +402,14 @@ it('offers save (not remove-from-list) on the personal map with no active list',
 
 // Android's back button. The sheet is not a Modal, so nothing closes it for us.
 it('closes the pin preview on back before it leaves the map', () => {
-  let onBack: (() => boolean | null | undefined) | null = null;
-  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
-    onBack = handler as () => boolean | null | undefined;
-    return { remove: () => void (onBack = null) };
-  });
-  const pressBack = () => {
-    let claimed: boolean | null | undefined = false;
-    act(() => {
-      claimed = onBack?.() ?? false;
-    });
-    return claimed;
-  };
+  const back = fakeBackButton();
   render(<MapScreen />);
-  expect(pressBack()).toBe(false); // nothing open: the OS keeps the press
+  expect(back.press()).toBe(false); // nothing open: the OS keeps the press
 
   fireEvent.press(screen.getByLabelText('Place 1'));
-  expect(pressBack()).toBe(true);
+  expect(back.press()).toBe(true);
   expect(useMapStore.getState().selected).toBeNull();
-  expect(pressBack()).toBe(false);
-  spy.mockRestore();
+  expect(back.press()).toBe(false);
 });
 
 it('asks a guest to sign in to save a pin', () => {

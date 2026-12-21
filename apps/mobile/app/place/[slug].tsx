@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePlace } from '@/api/hooks/usePlace';
 import type { PlaceDetail } from '@/api/places';
 import { Chip } from '@/components/place/chip';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { DiscountList } from '@/components/place/discount-list';
 import { Button } from '@/components/button';
 import { OfferCard } from '@/components/offer/offer-card';
@@ -60,7 +61,9 @@ export default function PlaceDetailScreen() {
         // take away a page the reader already has.
         <ErrorState reason={loadFailure(error, isPaused)} styles={styles} c={c} onRetry={() => void refetch()} />
       ) : (
-        <PlaceBody place={place} authed={authed} styles={styles} c={c} fetchedAt={dataUpdatedAt} />
+        <KeyboardAvoider>
+          <PlaceBody place={place} authed={authed} styles={styles} c={c} fetchedAt={dataUpdatedAt} />
+        </KeyboardAvoider>
       )}
       {place ? <SaveToListSheet placeId={place.id} visible={saveOpen} onClose={() => setSaveOpen(false)} /> : null}
     </SafeAreaView>
