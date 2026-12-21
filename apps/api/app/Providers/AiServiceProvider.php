@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Services\AI\AnthropicClientFactory;
+use App\Services\AI\ClaudeClient;
 use App\Services\AI\Contracts\AnalysisEngine;
 use App\Services\AI\CuratedModels;
 use App\Services\AI\LocalEngine;
@@ -19,11 +21,15 @@ class AiServiceProvider extends ServiceProvider
         $this->app->singleton(LocalEngine::class);
         $this->app->singleton(CuratedModels::class);
         $this->app->singleton(SpendTracker::class);
+        $this->app->singleton(AnthropicClientFactory::class);
 
-        // The remote engine seam: OpenRouterClient (T-020) behind the same
-        // AnalysisEngine contract — swapping this binding needs no ModelRouter
-        // change.
-        $this->app->singleton(AnalysisEngine::class, OpenRouterClient::class);
+        // The remote engine seam: Claude by default, OpenRouter (T-020) when
+        // `ai.remote_driver` says so — both behind the same AnalysisEngine
+        // contract, so the switch needs no ModelRouter change. Resolved lazily:
+        // the driver is read when the engine is first needed, not at boot.
+        $this->app->singleton(AnalysisEngine::class, fn ($app) => $app->make(
+            $app->make(CuratedModels::class)->driver() === 'openrouter' ? OpenRouterClient::class : ClaudeClient::class,
+        ));
 
         $this->app->singleton(ModelRouter::class, fn ($app) => new ModelRouter(
             local: $app->make(LocalEngine::class),

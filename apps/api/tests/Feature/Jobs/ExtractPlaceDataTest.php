@@ -23,6 +23,8 @@ use Tests\Support\FakeRemoteEngine;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config()->set('ai.local_first', true); // pins the local-first order these cases exercise
+    config()->set('ai.remote_driver', 'openrouter');
     config()->set('ai.ollama.url', 'http://ollama.test:11434');
     config()->set('ai.min_confidence', 0.5);
     Storage::fake('local_media');
@@ -110,7 +112,7 @@ it('routes a clean high-confidence local extraction onward to ResolvePlace', fun
     $run = $share->analysisRun;
     expect($run->engine)->toBe(AnalysisEngineEnum::Local)
         ->and($run->status)->toBe(AnalysisStatus::Succeeded)
-        ->and($run->prompt_version)->toBe('extraction.v12')
+        ->and($run->prompt_version)->toBe('extraction.v13')
         ->and((float) $run->overall_confidence)->toBe(0.91)
         ->and($run->result_json['places'][0]['name'])->toBe('Lanzhou Beef Noodle House');
 });
@@ -165,7 +167,7 @@ it('falls back to OpenRouter after the local engine fails all repair attempts', 
         ->and($rows[0]->engine)->toBe(AnalysisEngineEnum::Local)
         ->and($rows[0]->status)->toBe(AnalysisStatus::Failed)
         ->and($rows[0]->error)->toStartWith('fallback:invalid_json')
-        ->and($rows[0]->prompt_version)->toBe('extraction.v12')
+        ->and($rows[0]->prompt_version)->toBe('extraction.v13')
         ->and($rows[1]->engine)->toBe(AnalysisEngineEnum::OpenRouter)
         ->and($rows[1]->status)->toBe(AnalysisStatus::Succeeded);
     expect($share->fresh()->status)->toBe(ShareStatus::Analyzing);

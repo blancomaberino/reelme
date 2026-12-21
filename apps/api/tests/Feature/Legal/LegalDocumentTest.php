@@ -323,17 +323,19 @@ it('states the same export retention and link lifetime the exporter uses', funct
     $es->assertSee("{$oembed} días", false);
 });
 
-it('discloses that analysis can leave our infrastructure for OpenRouter', function () {
+it('discloses that analysis leaves our infrastructure for Anthropic (Claude)', function () {
     // The single most consequential disclosure in the policy: frames and a
     // transcript of someone's shared video going to a third party. If a future
     // edit tidies this away the policy becomes untrue, not merely vaguer.
     $this->get('/privacy/en')->assertOk()
-        ->assertSee('OpenRouter', false)
-        ->assertSee('leave our servers', false);
+        ->assertSee('Anthropic', false)
+        ->assertSee('leave our servers', false)
+        ->assertDontSee('OpenRouter', false);
 
     $this->get('/privacy/es')->assertOk()
-        ->assertSee('OpenRouter', false)
-        ->assertSee('salen de nuestros servidores', false);
+        ->assertSee('Anthropic', false)
+        ->assertSee('salen de nuestros servidores', false)
+        ->assertDontSee('OpenRouter', false);
 });
 
 it('answers the tracking question both store questionnaires ask', function () {
@@ -362,10 +364,10 @@ it('keeps the legal-basis table a real table, in a reachable scroll region', fun
 
 it('renders the effective date in a human and a machine readable form', function () {
     $this->get('/privacy/es')->assertOk()
-        ->assertSee('<time datetime="2026-08-13">13 de agosto de 2026</time>', false);
+        ->assertSee('<time datetime="2026-12-21">21 de diciembre de 2026</time>', false);
 
     $this->get('/privacy/en')->assertOk()
-        ->assertSee('<time datetime="2026-08-13">13 August 2026</time>', false);
+        ->assertSee('<time datetime="2026-12-21">21 December 2026</time>', false);
 });
 
 it('cross-links the two documents within the same locale', function () {

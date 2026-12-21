@@ -143,7 +143,7 @@ class AnalysisCosts
         return $this->remember('summary:'.$this->bucket($since), function () use ($since): array {
             $row = DB::table('analysis_runs')
                 ->selectRaw('COUNT(*) AS runs, SUM(cost_usd) AS cost')
-                ->selectRaw('SUM(CASE WHEN engine = ? THEN 1 ELSE 0 END) AS remote', [AnalysisEngine::OpenRouter->value])
+                ->selectRaw('SUM(CASE WHEN engine <> ? THEN 1 ELSE 0 END) AS remote', [AnalysisEngine::Local->value])
                 ->whereNotNull('finished_at')
                 ->where('finished_at', '>=', $since)
                 ->first();

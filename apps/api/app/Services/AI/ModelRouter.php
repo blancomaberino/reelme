@@ -18,8 +18,9 @@ use Closure;
 use Illuminate\Support\Str;
 
 /**
- * The single entry point for extraction LLM calls (04 §3). Local-first with
- * automatic remote fallback; every attempt — success or failure — is persisted
+ * The single entry point for extraction LLM calls (04 §3). Remote-first (Claude)
+ * with automatic local fallback by default; `ai.local_first` restores the
+ * original local-first order. Every attempt — success or failure — is persisted
  * as an `analysis_runs` row so all spend and outcomes are queryable without a
  * separate ledger. Stateless and queue-safe: the enclosing job owns retries.
  *
@@ -29,12 +30,6 @@ use Illuminate\Support\Str;
  */
 class ModelRouter
 {
-    // Conservative token estimates for the pre-flight cost cap. The real cost is
-    // taken from the provider's usage object after the call.
-    private const IMAGE_TOKENS = 800;
-
-    private const COMPLETION_TOKENS = 1500;
-
     public function __construct(
         private readonly LocalEngine $local,
         private readonly AnalysisEngine $remote,
@@ -65,6 +60,13 @@ class ModelRouter
             ?? $share->user->preferred_analysis_model
             ?? 'auto';
 
+        // A pin to a model of a remote driver that is no longer active (an
+        // OpenRouter id stored before the switch to Claude) is not a local tag:
+        // route it as `auto` instead of sending Ollama a model it can't load.
+        if ($preference !== 'auto' && $this->curated->isRetired($preference)) {
+            $preference = 'auto';
+        }
+
         // A pinned *curated* model routes to the remote engine (04 §3 step 1);
         // a pinned local (Ollama) tag just forces the local model — it still
         // goes through the local-first path.
@@ -88,15 +90,41 @@ class ModelRouter
             throw new AllEnginesFailed("Pinned model '{$remotePin}' failed.");
         }
 
-        // auto or a pinned local model: local-first with the resolved local model.
-        $run = $this->attemptLocalOrRecordSkip($share, $request, $validate, $localModel);
-        if ($run !== null && $run->status === AnalysisStatus::Succeeded) {
-            return $run;
+        // A pinned local model, or `auto` under local_first: local, then remote.
+        if ($preference !== 'auto' || (bool) config('ai.local_first', false)) {
+            $run = $this->attemptLocalOrRecordSkip($share, $request, $validate, $localModel);
+            if ($run !== null && $run->status === AnalysisStatus::Succeeded) {
+                return $run;
+            }
+
+            $run = $this->attemptRemote($share, $request, $validate, null);
+            if ($run->status === AnalysisStatus::Succeeded) {
+                return $run;
+            }
+
+            throw new AllEnginesFailed("All engines failed for share {$share->id}.");
         }
 
-        // Remote fallback.
-        $run = $this->attemptRemote($share, $request, $validate, null);
-        if ($run->status === AnalysisStatus::Succeeded) {
+        // `auto`: the hosted engine (Claude) first, the local engine as fallback.
+        // A remote that is not configured (no API key) is skipped without a
+        // doomed call and without a run row (no engine ran, nothing was spent);
+        // one over the per-run cost cap falls through to local as well.
+        if ($this->remote->isHealthy()) {
+            try {
+                // Under remote-first a low-confidence answer is still the best
+                // one on offer: the fallback is the weaker local model, and the
+                // job's own publish gate parks an unsure result for review.
+                $run = $this->attemptRemote($share, $request, $validate, null, escalateLowConfidence: false);
+                if ($run->status === AnalysisStatus::Succeeded) {
+                    return $run;
+                }
+            } catch (CostCapExceeded) {
+                // the blocked run is recorded; the free engine may still serve
+            }
+        }
+
+        $run = $this->attemptLocalOrRecordSkip($share, $request, $validate, $localModel);
+        if ($run !== null && $run->status === AnalysisStatus::Succeeded) {
             return $run;
         }
 
@@ -143,11 +171,11 @@ class ModelRouter
      *
      * @param  Closure(string, callable): ValidationOutcome  $validate
      */
-    private function attemptRemote(Share $share, GenerationRequest $request, Closure $validate, ?string $model): AnalysisRun
+    private function attemptRemote(Share $share, GenerationRequest $request, Closure $validate, ?string $model, bool $escalateLowConfidence = true): AnalysisRun
     {
-        $model = $this->applyCostCap($share, $request, $model ?? (string) config('ai.openrouter.default_model'));
+        $model = $this->applyCostCap($share, $request, $model ?? $this->curated->defaultModel());
 
-        $run = $this->attempt($share, $this->remote, $request, $validate, $model);
+        $run = $this->attempt($share, $this->remote, $request, $validate, $model, $escalateLowConfidence);
 
         $cost = (float) $run->cost_usd;
         if ($cost > 0) {
@@ -178,7 +206,7 @@ class ModelRouter
             return (string) $cheapest['id'];
         }
 
-        $run = $this->startRun($share, AnalysisEngineEnum::OpenRouter, $model, $request->promptVersion);
+        $run = $this->startRun($share, $this->remote->name(), $model, $request->promptVersion);
         $this->fail($run, 'cost_cap_exceeded', 'estimated cost exceeds per-run cap');
 
         throw new CostCapExceeded("Run cost exceeds cap even on the cheapest model (share {$share->id}).");
@@ -196,11 +224,18 @@ class ModelRouter
             }
         }
 
-        $promptTokens = (int) ceil($textChars / 4) + $images * self::IMAGE_TOKENS;
+        $promptTokens = (int) ceil($textChars / 4) + $images * (int) config('ai.estimated_image_tokens', 1800);
 
-        return $this->curated->estimateCost($model, $promptTokens, self::COMPLETION_TOKENS);
+        return $this->curated->estimateCost($model, $promptTokens, (int) config('ai.estimated_completion_tokens', 6000));
     }
 
+    /**
+     * Checked before the first call and again before each repair re-send, but
+     * spend is booked only after a call returns: shares of one user analysed
+     * concurrently can each pass the check. BOUND: the overshoot is at most one
+     * run (max_cost_per_run) per concurrent analyze worker — the analyze
+     * supervisor's maxProcesses — on top of the daily budget.
+     */
     private function overDailyBudget(Share $share): bool
     {
         $budget = (float) config('ai.daily_user_budget', 0.50);
@@ -222,6 +257,7 @@ class ModelRouter
         GenerationRequest $request,
         Closure $validate,
         ?string $model,
+        bool $escalateLowConfidence = true,
     ): AnalysisRun {
         $run = $this->startRun($share, $engine->name(), $model ?? '(auto)', $request->promptVersion);
 
@@ -230,25 +266,35 @@ class ModelRouter
         } catch (EngineUnavailable $e) {
             return $this->fail($run, 'ollama_unreachable', $e->getMessage());
         } catch (GenerationFailed $e) {
+            // A hosted call can be billed and still fail (refusal, max_tokens):
+            // keep its spend on the run so attemptRemote books it.
+            $run->cost_usd = (string) $e->costUsd;
+            $run->input_tokens = $e->inputTokens;
+            $run->output_tokens = $e->outputTokens;
+
             return $this->fail($run, 'ollama_error', $e->getMessage());
         }
 
         // Repair re-sends (driven by the caller's validator) re-invoke this same
-        // engine; their spend is billed too, so accumulate it onto this run.
+        // engine; their spend is billed too, so accumulate it onto this run —
+        // failed re-sends included. A paid re-send must also fit what is left of
+        // the per-run cap and the user's daily budget, or it is not made.
         $repairCost = 0.0;
         $repairInput = 0;
         $repairOutput = 0;
-        $resend = function (array $extraParts, float $temperature) use ($engine, $request, $model, &$repairCost, &$repairInput, &$repairOutput): string {
-            $repaired = $engine->generate(
-                new GenerationRequest(
-                    $request->systemPrompt,
-                    [...$request->userParts, ...$extraParts],
-                    $request->jsonSchema,
-                    $temperature,
-                    $request->promptVersion,
-                ),
-                $model,
-            );
+        $resend = function (array $extraParts, float $temperature) use ($share, $engine, $request, $model, $result, &$repairCost, &$repairInput, &$repairOutput): string {
+            $next = $request->withAppendedParts($extraParts, $temperature);
+            $this->assertRepairAffordable($share, $engine, $next, $model, $result->costUsd + $repairCost);
+
+            try {
+                $repaired = $engine->generate($next, $model);
+            } catch (GenerationFailed $e) {
+                $repairCost += $e->costUsd;
+                $repairInput += $e->inputTokens ?? 0;
+                $repairOutput += $e->outputTokens ?? 0;
+
+                throw $e;
+            }
             $repairCost += $repaired->costUsd;
             $repairInput += $repaired->inputTokens ?? 0;
             $repairOutput += $repaired->outputTokens ?? 0;
@@ -272,7 +318,7 @@ class ModelRouter
         $run->overall_confidence = $outcome->confidence !== null ? (string) $outcome->confidence : null;
 
         $min = (float) config('ai.min_confidence', 0.5);
-        if ($outcome->confidence !== null && $outcome->confidence < $min) {
+        if ($escalateLowConfidence && $outcome->confidence !== null && $outcome->confidence < $min) {
             // Valid output but the model is unsure — escalate. The result_json is
             // schema-valid so it is kept on the failed run for debugging.
             return $this->fail($run, 'low_confidence', null, keepResult: true);
@@ -318,6 +364,32 @@ class ModelRouter
         $run = $this->startRun($share, $this->local->name(), $localModel, $promptVersion);
 
         $this->fail($run, 'ollama_unreachable', 'health check failed');
+    }
+
+    /**
+     * Refuse a paid repair re-send that would take the run past the per-run cap
+     * or the user past the daily budget. `$spentOnRun` is what this run has
+     * already been billed; the re-send is estimated like a first call.
+     *
+     * @throws GenerationFailed the re-send is not affordable (the caller's
+     *                          repair loop then ends with the invalid result)
+     */
+    private function assertRepairAffordable(Share $share, AnalysisEngine $engine, GenerationRequest $next, ?string $model, float $spentOnRun): void
+    {
+        if ($engine->name() === AnalysisEngineEnum::Local || $model === null) {
+            return; // the local engine is free
+        }
+
+        $estimate = $this->estimateCost($model, $next);
+
+        if ($spentOnRun + $estimate > (float) config('ai.max_cost_per_run', 0.10)) {
+            throw new GenerationFailed('repair skipped: it would exceed the per-run cost cap');
+        }
+
+        $budget = (float) config('ai.daily_user_budget', 0.50);
+        if ($this->spend->todaySpendUsd($share->user_id) + $spentOnRun + $estimate > $budget) {
+            throw new GenerationFailed('repair skipped: it would exceed the daily budget');
+        }
     }
 
     /**

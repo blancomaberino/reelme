@@ -7,9 +7,9 @@ use App\Services\AI\Exceptions\EngineUnavailable;
 /**
  * Builds the merged model catalog the mobile picker renders (04 §3): `auto`
  * first, then live vision-capable Ollama models (free), then the curated
- * OpenRouter allowlist with pricing. Also validates a preference id against that
- * live+curated set. Ollama being down degrades gracefully to an empty local
- * section — never an error.
+ * allowlist of the active remote driver (Claude by default) with pricing.
+ * Also validates a preference id against that live+curated set. Ollama being
+ * down degrades gracefully to an empty local section — never an error.
  */
 class ModelCatalog
 {
@@ -24,10 +24,23 @@ class ModelCatalog
     public function all(): array
     {
         return [
-            ['id' => 'auto', 'display_name' => 'Auto (recommended)', 'engine' => 'auto', 'cost_class' => 'free', 'default' => true],
+            ['id' => 'auto', 'display_name' => 'Auto (recommended)', 'engine' => 'auto', 'cost_class' => $this->autoCostClass(), 'default' => true],
             ...$this->localEntries(),
             ...$this->remoteEntries(),
         ];
+    }
+
+    /**
+     * What `auto` costs is what it runs first: the free local engine under
+     * local_first, otherwise the remote driver's default model (premium Opus).
+     */
+    private function autoCostClass(): string
+    {
+        if ((bool) config('ai.local_first', false)) {
+            return 'free';
+        }
+
+        return (string) ($this->curated->find($this->curated->defaultModel())['cost_class'] ?? 'free');
     }
 
     /**
@@ -76,7 +89,7 @@ class ModelCatalog
             $entries[] = [
                 'id' => $model['id'],
                 'display_name' => $model['display_name'] ?? $model['id'],
-                'engine' => 'openrouter',
+                'engine' => $this->curated->driver(),
                 'cost_class' => $model['cost_class'] ?? 'standard',
                 'price_prompt_per_mtok' => $model['price_prompt_per_mtok'] ?? null,
                 'price_completion_per_mtok' => $model['price_completion_per_mtok'] ?? null,

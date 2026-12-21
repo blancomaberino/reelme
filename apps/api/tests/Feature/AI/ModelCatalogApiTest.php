@@ -32,7 +32,7 @@ it('returns auto first, live local vision models, then curated remote models', f
     $ids = array_column($models, 'id');
     expect($ids)->toContain('qwen2.5-vl:7b')     // vision local surfaced
         ->and($ids)->not->toContain('qwen2.5:14b') // text-only local filtered
-        ->and($ids)->toContain('google/gemini-2.0-flash-001'); // curated remote
+        ->and($ids)->toContain('claude-opus-5-5'); // curated remote (Claude)
 
     $local = collect($models)->firstWhere('id', 'qwen2.5-vl:7b');
     expect($local['engine'])->toBe('local')->and($local['cost_class'])->toBe('free');
@@ -46,7 +46,7 @@ it('degrades gracefully to no local section when Ollama is down', function () {
     $engines = array_column($models, 'engine');
 
     expect($engines)->not->toContain('local')      // no local entries
-        ->and($engines)->toContain('openrouter');  // remote still listed
+        ->and($engines)->toContain('anthropic');  // remote still listed
 });
 
 it('persists a valid preferred model via PUT /me/analysis-preference', function () {
@@ -54,16 +54,16 @@ it('persists a valid preferred model via PUT /me/analysis-preference', function 
     $user = User::factory()->create(['preferred_analysis_model' => null]);
     Sanctum::actingAs($user);
 
-    $this->putJson('/api/v1/me/analysis-preference', ['model' => 'anthropic/claude-sonnet-4'])
+    $this->putJson('/api/v1/me/analysis-preference', ['model' => 'claude-sonnet-5-5'])
         ->assertOk()
-        ->assertJsonPath('data.user.preferred_analysis_model', 'anthropic/claude-sonnet-4');
+        ->assertJsonPath('data.user.preferred_analysis_model', 'claude-sonnet-5-5');
 
-    expect($user->fresh()->preferred_analysis_model)->toBe('anthropic/claude-sonnet-4');
+    expect($user->fresh()->preferred_analysis_model)->toBe('claude-sonnet-5-5');
 });
 
 it('resets the preference to null when auto is chosen', function () {
     Http::fake(['*/api/tags' => Http::response(['models' => []])]);
-    $user = User::factory()->create(['preferred_analysis_model' => 'anthropic/claude-sonnet-4']);
+    $user = User::factory()->create(['preferred_analysis_model' => 'claude-sonnet-5-5']);
     Sanctum::actingAs($user);
 
     $this->putJson('/api/v1/me/analysis-preference', ['model' => 'auto'])->assertOk();
@@ -81,3 +81,26 @@ it('rejects an unknown model id with 422', function () {
         ->assertJsonPath('error.code', 'validation_failed')
         ->assertJsonPath('error.details.model.0', fn ($msg) => is_string($msg));
 });
+
+it('prices auto as what it runs first: premium Claude by default, free under local_first', function () {
+    Http::fake(['*/api/tags' => Http::response(['models' => []])]);
+    Sanctum::actingAs(User::factory()->create());
+
+    config()->set('ai.local_first', false);
+    expect($this->getJson('/api/v1/analysis/models')->json('data.models.0.cost_class'))->toBe('premium');
+
+    config()->set('ai.local_first', true);
+    expect($this->getJson('/api/v1/analysis/models')->json('data.models.0.cost_class'))->toBe('free');
+});
+
+it('serves a pin to a retired OpenRouter model as auto (null), so the picker shows auto selected', function () {
+    Sanctum::actingAs(User::factory()->create(['preferred_analysis_model' => 'google/gemini-2.0-flash-001']));
+
+    expect($this->getJson('/api/v1/me')->assertOk()->json('data.user.preferred_analysis_model'))->toBeNull();
+});
+
+it('keeps serving a pin to an active Claude model or a local tag (excluded cases)', function (string $pin) {
+    Sanctum::actingAs(User::factory()->create(['preferred_analysis_model' => $pin]));
+
+    expect($this->getJson('/api/v1/me')->assertOk()->json('data.user.preferred_analysis_model'))->toBe($pin);
+})->with(['claude-sonnet-5-5', 'qwen2.5-vl:7b']);

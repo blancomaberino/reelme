@@ -11,9 +11,22 @@ use App\Services\Media\Data\ProcessedMedia;
  * 16 kHz mono WAV, scene-detected keyframes (uniform-sampling fallback, hard cap
  * 12), and a poster thumbnail. Operates entirely on local temp paths — the job
  * owns download/upload.
+ *
+ * The keyframes are what the model reads the venue from, so the sample always
+ * covers the clip's two ends: the opening frame (a reel's title card or
+ * storefront shot, which scene detection never selects — frame 0 has no scene
+ * change before it) and, when there are more scene changes than slots, frames
+ * spread across the whole clip instead of only its first seconds (the closing
+ * frames often carry the address or an end card).
  */
 class MediaProcessor
 {
+    /** A scene frame later than this leaves the opening uncovered. */
+    private const OPENING_GAP_MS = 1000;
+
+    /** How far in (at most) the opening / closing frames are taken. */
+    private const EDGE_OFFSET_MS = 500;
+
     public function __construct(private readonly FfmpegRunner $ffmpeg) {}
 
     public function process(string $inPath, string $outDir, MediaProbe $probe): ProcessedMedia
@@ -70,17 +83,106 @@ class MediaProcessor
         }
 
         $ptsTimes = $this->parseShowinfoPts($stderr);
-        $files = array_slice($files, 0, $max); // enforce the 12-cap in PHP
 
-        $frames = [];
+        /** @var list<array{0: string, 1: int}> $candidates [path, ms] */
+        $candidates = [];
         foreach ($files as $i => $file) {
             $ms = isset($ptsTimes[$i])
                 ? (int) round($ptsTimes[$i] * 1000)
                 : (int) round($durationMs * ($i + 1) / (count($files) + 1));
+            $candidates[] = [$file, $ms];
+        }
+
+        // Only on a real timestamp: a synthesised one (showinfo missing) says
+        // nothing about where the first cut is.
+        if ($candidates !== [] && isset($ptsTimes[0]) && $candidates[0][1] > self::OPENING_GAP_MS) {
+            $openingMs = self::openingMs($durationMs);
+            $openingPath = "{$sceneDir}/opening.jpg";
+            $this->grabFrame($inPath, $openingMs, $edge, $openingPath);
+            array_unshift($candidates, [$openingPath, $openingMs]);
+        }
+
+        // Enforce the cap in PHP, spread over the whole clip (first + last kept).
+        $frames = [];
+        foreach (self::spreadIndices(count($candidates), $max) as $i => $pick) {
+            [$file, $ms] = $candidates[$pick];
             $frames[] = $this->placeFrame($file, $outDir, $i, $ms);
         }
 
+        $this->cleanDir($sceneDir);
+
         return $frames;
+    }
+
+    /**
+     * Indexes of `$max` items spread evenly over `$count` (first and last always
+     * included), or all of them when they fit. Chronological in, chronological
+     * out — the order is the frame_refs contract.
+     *
+     * @return list<int>
+     */
+    public static function spreadIndices(int $count, int $max): array
+    {
+        if ($count <= 0 || $max <= 0) {
+            return [];
+        }
+
+        if ($count <= $max) {
+            return range(0, $count - 1);
+        }
+
+        if ($max === 1) {
+            return [0];
+        }
+
+        $picks = [];
+        for ($i = 0; $i < $max; $i++) {
+            $picks[] = (int) round($i * ($count - 1) / ($max - 1));
+        }
+
+        return array_values(array_unique($picks));
+    }
+
+    /**
+     * Timestamps (ms) of `$n` frames sampled evenly from just after the start
+     * to just before the end of the clip — both ends included, since a reel's
+     * opening and closing frames are where a venue name or address is shown.
+     *
+     * @return list<int>
+     */
+    public static function uniformTimes(int $durationMs, int $n): array
+    {
+        if ($n <= 0) {
+            return [];
+        }
+
+        $start = self::openingMs($durationMs);
+        $end = max($start, $durationMs - min(self::EDGE_OFFSET_MS, intdiv(max(0, $durationMs), 10)));
+
+        if ($n === 1) {
+            return [$start];
+        }
+
+        $times = [];
+        for ($i = 0; $i < $n; $i++) {
+            $times[] = (int) round($start + ($end - $start) * $i / ($n - 1));
+        }
+
+        return array_values(array_unique($times));
+    }
+
+    /** The opening frame's timestamp: just past any fade-in, inside short clips. */
+    private static function openingMs(int $durationMs): int
+    {
+        return min(self::EDGE_OFFSET_MS, intdiv(max(0, $durationMs), 10));
+    }
+
+    private function grabFrame(string $inPath, int $ms, int $edge, string $outPath): void
+    {
+        $this->ffmpeg->run([
+            '-ss', sprintf('%.3f', $ms / 1000), '-i', $inPath,
+            '-frames:v', '1', '-vf', "scale='min({$edge},iw)':-2", '-q:v', '3', $outPath,
+        ]);
     }
 
     /**
@@ -94,13 +196,9 @@ class MediaProcessor
         $n = max(1, $n);
 
         $frames = [];
-        for ($i = 0; $i < $n; $i++) {
-            $ms = (int) round($durationMs * ($i + 1) / ($n + 1));
+        foreach (self::uniformTimes($durationMs, $n) as $i => $ms) {
             $path = "{$outDir}/frame_{$i}_{$ms}.jpg";
-            $this->ffmpeg->run([
-                '-ss', sprintf('%.3f', $ms / 1000), '-i', $inPath,
-                '-frames:v', '1', '-vf', "scale='min({$edge},iw)':-2", '-q:v', '3', $path,
-            ]);
+            $this->grabFrame($inPath, $ms, $edge, $path);
             $frames[] = new ExtractedFrame($i, $ms, $path);
         }
 

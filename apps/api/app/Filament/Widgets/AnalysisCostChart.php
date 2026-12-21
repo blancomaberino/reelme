@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Enums\AnalysisEngine;
 use App\Services\Observability\AnalysisCosts;
 use Filament\Widgets\ChartWidget;
 
@@ -39,14 +40,19 @@ class AnalysisCostChart extends ChartWidget
 
         return [
             'labels' => $data['labels'],
-            'datasets' => collect($data['series'])->map(fn (array $points, string $engine) => [
-                'label' => $engine,
-                'data' => $points,
-                'borderColor' => $engine === 'openrouter' ? '#B2391F' : '#377245',
-                'backgroundColor' => $engine === 'openrouter' ? '#F9E3DB' : '#E2EFE3',
-                'fill' => true,
-                'tension' => 0.3,
-            ])->values()->all(),
+            'datasets' => collect($data['series'])->map(function (array $points, string $engine) {
+                $known = AnalysisEngine::tryFrom($engine);
+                $colors = $known?->colors() ?? ['border' => '#6B6B6B', 'background' => '#EDEDED'];
+
+                return [
+                    'label' => $known?->label() ?? $engine,
+                    'data' => $points,
+                    'borderColor' => $colors['border'],
+                    'backgroundColor' => $colors['background'],
+                    'fill' => true,
+                    'tension' => 0.3,
+                ];
+            })->values()->all(),
         ];
     }
 

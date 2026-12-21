@@ -25,7 +25,11 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
+// These pin the ADR-005 local-first order on the OpenRouter driver; the
+// Claude-first default is covered by ModelRouterClaudeFirstTest.
 beforeEach(function () {
+    config()->set('ai.local_first', true);
+    config()->set('ai.remote_driver', 'openrouter');
     config()->set('ai.ollama.url', 'http://ollama.test:11434');
     config()->set('ai.min_confidence', 0.5);
     Cache::flush();

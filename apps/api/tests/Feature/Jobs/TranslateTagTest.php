@@ -33,7 +33,6 @@ it('fills a missing locale using the local (Ollama) engine — no remote key nee
 });
 
 it('falls back to the hosted engine only when local is down and a key is set', function () {
-    config(['ai.openrouter.api_key' => 'test-key']);
     $tag = Tag::factory()->create(['kind' => 'cuisine', 'name' => 'noodles', 'slug' => 'noodles', 'name_i18n' => null]);
 
     app()->instance(LocalEngine::class, new FakeRemoteEngine(rawText: null)); // local unhealthy
@@ -43,11 +42,27 @@ it('falls back to the hosted engine only when local is down and a key is set', f
     (new TranslateTag($tag->id, ['es']))->handle();
 
     expect($tag->fresh()->name_i18n)->toBe(['es' => 'Fideos'])
-        ->and($remote->calledWithModels)->toBe(['google/gemini-2.0-flash-001']); // pinned cheap model
+        ->and($remote->calledWithModels)->toBe(['claude-haiku-5-5']); // the cheapest curated Claude model
+});
+
+it('asks the hosted engine for a short, low-effort answer inside the job timeout', function () {
+    $tag = Tag::factory()->create(['kind' => 'cuisine', 'name' => 'noodles', 'slug' => 'noodles', 'name_i18n' => null]);
+    app()->instance(LocalEngine::class, new FakeRemoteEngine(rawText: null)); // local unhealthy
+    $remote = new FakeRemoteEngine(rawText: 'Fideos');
+    app()->instance(AnalysisEngine::class, $remote);
+    $job = new TranslateTag($tag->id, ['es']);
+
+    $job->handle();
+
+    $request = $remote->requests[0];
+    expect($request->effort)->toBe('low')
+        ->and($request->maxTokens)->toBeLessThanOrEqual(512)
+        ->and($request->timeoutSeconds)->not->toBeNull()
+        ->and($request->timeoutSeconds)->toBeLessThan((float) $job->timeout);
 });
 
 it('does nothing when no engine is reachable or configured', function () {
-    config(['ai.openrouter.api_key' => null]);
+    config(['ai.anthropic.api_key' => null]); // the bound Claude engine is unconfigured
     $tag = Tag::factory()->create(['kind' => 'cuisine', 'name' => 'noodles', 'slug' => 'noodles', 'name_i18n' => null]);
 
     runTranslate($tag, null); // local unhealthy + no key → no-op, no throw

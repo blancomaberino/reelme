@@ -3,21 +3,62 @@
 namespace App\Services\AI;
 
 /**
- * Read access to the curated OpenRouter allowlist in config/ai.php. Centralizes
- * lookups (by id, cheapest, pricing, json-schema support) so the client, the
- * router's cost cap, and the models endpoint agree on one source of truth.
+ * Read access to the curated allowlist of the active remote driver
+ * (`ai.remote_driver`: anthropic or openrouter) in config/ai.php. Centralizes
+ * lookups (by id, cheapest, pricing, json-schema support, default model) so the
+ * client, the router's cost cap, and the models endpoint agree on one source of
+ * truth.
  */
 class CuratedModels
 {
+    public const DRIVERS = ['anthropic', 'openrouter'];
+
+    /** The active remote driver; an unknown value falls back to anthropic. */
+    public function driver(): string
+    {
+        $driver = (string) config('ai.remote_driver', 'anthropic');
+
+        return in_array($driver, self::DRIVERS, true) ? $driver : 'anthropic';
+    }
+
     /**
      * @return list<array<string, mixed>>
      */
     public function all(): array
     {
         /** @var array<int, array<string, mixed>> $models */
-        $models = (array) config('ai.openrouter.curated_models', []);
+        $models = (array) config("ai.{$this->driver()}.curated_models", []);
 
         return array_values($models);
+    }
+
+    /** The model a remote run uses when nothing pins one. */
+    public function defaultModel(): string
+    {
+        return (string) config("ai.{$this->driver()}.default_model");
+    }
+
+    /**
+     * Whether `$id` is a curated model of a driver that is NOT active — a pin a
+     * user stored before the switch (e.g. an OpenRouter id once Claude is the
+     * remote engine). The router treats such a pin as `auto` rather than as a
+     * local Ollama tag it can never serve.
+     */
+    public function isRetired(string $id): bool
+    {
+        if ($this->has($id)) {
+            return false;
+        }
+
+        foreach (self::DRIVERS as $driver) {
+            foreach ((array) config("ai.{$driver}.curated_models", []) as $model) {
+                if (is_array($model) && ($model['id'] ?? null) === $id) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

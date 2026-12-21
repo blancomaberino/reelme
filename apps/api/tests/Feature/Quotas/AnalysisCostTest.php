@@ -237,3 +237,47 @@ it('still caches when the window start moves, which is every single call', funct
     // Without the minute bucket the assertion below reads 5.1.
     expect($costs->summary(now()->subDay())['spend_usd'])->toBe(0.1);
 });
+
+it('reports the local engine as the fallback under Claude-first', function () {
+    config()->set('ai.local_first', false);
+    $this->actingAs(User::factory()->admin()->create());
+    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::Local, 0.0);
+
+    // 1 of 4 runs fell to local: the stat reads the local share, not the
+    // paid share (75%) that is simply the plan under Claude-first.
+    Livewire::test(AnalysisCostOverview::class)
+        ->assertSee('Local fallback')
+        ->assertSee('25.0%')
+        ->assertDontSee('75.0%')
+        ->assertDontSee('Remote fallback');
+});
+
+it('keeps the remote-fallback reading under local_first (excluded case)', function () {
+    config()->set('ai.local_first', true);
+    $this->actingAs(User::factory()->admin()->create());
+    costRun(AnalysisEngine::OpenRouter, 0.05);
+    costRun(AnalysisEngine::Local, 0.0);
+    costRun(AnalysisEngine::Local, 0.0);
+    costRun(AnalysisEngine::Local, 0.0);
+
+    Livewire::test(AnalysisCostOverview::class)
+        ->assertSee('Remote fallback')
+        ->assertSee('25.0%')
+        ->assertDontSee('Local fallback');
+});
+
+it('labels and colours each engine on the daily chart, Claude apart from historic OpenRouter', function () {
+    $this->actingAs(User::factory()->admin()->create());
+    costRun(AnalysisEngine::Anthropic, 0.12, model: 'claude-opus-5-5');
+    costRun(AnalysisEngine::OpenRouter, 0.05);
+    costRun(AnalysisEngine::Local, 0.0);
+
+    $datasets = collect((fn () => $this->getData())->call(new AnalysisCostChart)['datasets'])->keyBy('label');
+
+    expect($datasets->keys()->sort()->values()->all())->toBe(['Claude', 'Local (Ollama)', 'OpenRouter'])
+        ->and($datasets['Claude']['borderColor'])->not->toBe($datasets['OpenRouter']['borderColor'])
+        ->and($datasets['Local (Ollama)']['borderColor'])->toBe(AnalysisEngine::Local->colors()['border']);
+});

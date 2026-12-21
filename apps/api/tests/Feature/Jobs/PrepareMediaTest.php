@@ -103,6 +103,83 @@ it('extracts a 16 kHz mono WAV, keyframes, and a thumbnail as media_assets', fun
     expect($assets['thumbnail'])->toHaveCount(1);
 });
 
+it('samples the clip from its opening frame to its closing seconds', function () {
+    // sample.mp4 is 5 s with no scene cuts → the uniform path. The opening
+    // (title card) and closing (address / end card) frames must both be in it.
+    $share = shareWithOriginal('sample.mp4');
+
+    runPrepare($share->id);
+
+    $times = $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)
+        ->orderBy('frame_at_ms')->pluck('frame_at_ms')->all();
+
+    expect($times[0])->toBeLessThanOrEqual(500)
+        ->and(end($times))->toBeGreaterThanOrEqual(4_500);
+});
+
+/** A clip of solid-colour shots, `$shotSeconds` each — every change is a scene cut. */
+function cutClip(int $shots, float $shotSeconds, array $colors = ['red', 'green', 'blue', 'white', 'yellow', 'purple', 'orange', 'cyan', 'gray', 'pink']): string
+{
+    $args = ['ffmpeg', '-y', '-v', 'error'];
+    for ($i = 0; $i < $shots; $i++) {
+        $args = [...$args, '-f', 'lavfi', '-i', 'color=c='.$colors[$i % count($colors)].":s=320x240:d={$shotSeconds}:r=10"];
+    }
+    $out = tempnam(sys_get_temp_dir(), 'cuts_').'.mp4';
+    $args = [...$args, '-filter_complex', 'concat=n='.$shots.':v=1:a=0', '-pix_fmt', 'yuv420p', $out];
+    Process::run($args)->throw();
+
+    return $out;
+}
+
+it('adds the opening frame scene detection skips, ahead of the scene cuts', function () {
+    $clip = cutClip(5, 1.5); // cuts at 1.5 s, 3 s, 4.5 s, 6 s — none at the start
+    $share = shareWithOriginal();
+    Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
+    @unlink($clip);
+
+    runPrepare($share->id);
+
+    $times = $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)
+        ->orderBy('frame_at_ms')->pluck('frame_at_ms')->all();
+
+    expect($times[0])->toBeLessThanOrEqual(500)             // the opening frame
+        ->and(count($times))->toBeGreaterThanOrEqual(5)     // + the 4 scene cuts
+        ->and($times[1])->toBeGreaterThanOrEqual(1_400);    // first cut follows it
+});
+
+it('adds no extra opening frame when the first scene cut is already at the start (excluded case)', function () {
+    // white/black alternation: every change scores as a cut (5 cuts, from 0.9 s)
+    $clip = cutClip(6, 0.9, ['white', 'black']); // first cut at 0.9 s — inside the opening gap
+    $share = shareWithOriginal();
+    Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
+    @unlink($clip);
+
+    runPrepare($share->id);
+
+    $times = $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)
+        ->orderBy('frame_at_ms')->pluck('frame_at_ms')->all();
+
+    expect($times)->not->toBeEmpty()
+        ->and($times[0])->toBeGreaterThanOrEqual(850); // the first cut leads; no grabbed opening frame
+});
+
+it('spreads the frame cap over the whole clip instead of keeping only its start', function () {
+    config()->set('media.max_keyframes', 4);
+    $clip = cutClip(10, 1.0); // 9 cuts over 10 s
+    $share = shareWithOriginal();
+    Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
+    @unlink($clip);
+
+    runPrepare($share->id);
+
+    $times = $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)
+        ->orderBy('frame_at_ms')->pluck('frame_at_ms')->all();
+
+    expect($times)->toHaveCount(4)
+        ->and($times[0])->toBeLessThanOrEqual(500)       // opening kept
+        ->and(end($times))->toBeGreaterThanOrEqual(8_500); // the last cut kept
+});
+
 it('produces no audio asset for a silent video and does not fail', function () {
     $share = shareWithOriginal('sample_noaudio.mp4');
 

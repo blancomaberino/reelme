@@ -26,7 +26,13 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
+// Local-first on the OpenRouter driver, with the pre-Claude estimate inputs the
+// cap arithmetic below was written against.
 beforeEach(function () {
+    config()->set('ai.local_first', true);
+    config()->set('ai.remote_driver', 'openrouter');
+    config()->set('ai.estimated_image_tokens', 800);
+    config()->set('ai.estimated_completion_tokens', 1500);
     config()->set('ai.ollama.url', 'http://ollama.test:11434');
     config()->set('ai.min_confidence', 0.5);
     config()->set('ai.max_cost_per_run', 0.10);

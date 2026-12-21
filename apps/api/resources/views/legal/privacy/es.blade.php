@@ -164,16 +164,16 @@
   <p>
     Cuando compartís una publicación con Reelmap, esto es exactamente lo que pasa: descargamos el contenido
     público de esa publicación, extraemos algunos fotogramas y el audio, transcribimos el audio a texto y
-    le pasamos esos fotogramas y esa transcripción a un modelo de inteligencia artificial que identifica de
+    le pasamos esos fotogramas, esa transcripción y el texto de la publicación a un modelo de inteligencia artificial que identifica de
     qué lugar se está hablando. Con ese resultado buscamos el local en Google Places para obtener su
     dirección y coordenadas.
   </p>
   <div class="note">
     <p>
-      El modelo que hace ese trabajo corre <strong>en nuestra propia infraestructura</strong> siempre que
-      esté disponible. Si no lo está, o si elegiste un modelo específico en Ajustes, el análisis se hace a
-      través de <strong>OpenRouter</strong>, un proveedor externo: en ese caso los fotogramas y la
-      transcripción salen de nuestros servidores hacia ese proveedor. Podés ver y elegir el modelo en
+      El modelo que hace ese trabajo es <strong>Claude</strong>, de <strong>Anthropic</strong>, un proveedor
+      externo: los fotogramas, la transcripción y el texto de la publicación salen de nuestros servidores
+      hacia Anthropic para que los analice. Si Anthropic no está disponible, el análisis puede correr en un
+      modelo de nuestra propia infraestructura. Podés ver y elegir el modelo en
       <em>Ajustes → Modelo de análisis</em>.
     </p>
   </div>
@@ -215,7 +215,7 @@
   <ul>
     <li><strong>Google Places</strong> — para resolver la dirección y las coordenadas de un local.</li>
     <li><strong>Instagram, YouTube, TikTok y X</strong> — para leer los datos públicos de la publicación que compartiste.</li>
-    <li><strong>OpenRouter</strong> — cuando el análisis no corre en nuestra infraestructura (ver la sección anterior).</li>
+    <li><strong>Anthropic</strong> (Claude) — analiza los fotogramas, la transcripción y el texto de un video compartido (ver la sección anterior).</li>
     <li><strong>Stripe</strong> — verificación de identidad y pagos a creadores.</li>
     <li><strong>Expo, Apple y Google</strong> — para entregar las notificaciones push a tu dispositivo.</li>
     <li><strong>Sentry</strong> — reportes de error, sin datos personales.</li>

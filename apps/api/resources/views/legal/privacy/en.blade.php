@@ -167,17 +167,16 @@
   <h2 id="ai">How what you share gets analysed</h2>
   <p>
     When you share a post with Reelmap, here is exactly what happens: we download that post's public content,
-    extract a handful of video frames and the audio, transcribe the audio to text, and hand those frames and
-    that transcript to an AI model that works out which venue is being talked about. We then look that venue
+    extract a handful of video frames and the audio, transcribe the audio to text, and hand those frames,
+    that transcript and the post's caption to an AI model that works out which venue is being talked about. We then look that venue
     up in Google Places to get its address and coordinates.
   </p>
   <div class="note">
     <p>
-      The model doing that work runs <strong>on our own infrastructure</strong> whenever it is available. When
-      it is not — or when you have picked a specific model in Settings — the analysis runs through
-      <strong>OpenRouter</strong>, a third-party provider, and in that case the frames and the transcript
-      leave our servers for that provider. You can see and choose the model under
-      <em>Settings → Analysis model</em>.
+      The model doing that work is <strong>Claude</strong>, provided by <strong>Anthropic</strong>, a
+      third-party provider: the frames, the transcript and the post's caption leave our servers for Anthropic
+      to analyse. When Anthropic is not available, the analysis can run on a model on our own infrastructure
+      instead. You can see and choose the model under <em>Settings → Analysis model</em>.
     </p>
   </div>
   <p>
@@ -216,7 +215,7 @@
   <ul>
     <li><strong>Google Places</strong> — to resolve a venue's address and coordinates.</li>
     <li><strong>Instagram, YouTube, TikTok and X</strong> — to read the public data of the post you shared.</li>
-    <li><strong>OpenRouter</strong> — when analysis does not run on our own infrastructure (see above).</li>
+    <li><strong>Anthropic</strong> (Claude) — analyses the frames, transcript and caption of a shared video (see above).</li>
     <li><strong>Stripe</strong> — identity verification and creator payouts.</li>
     <li><strong>Expo, Apple and Google</strong> — to deliver push notifications to your device.</li>
     <li><strong>Sentry</strong> — error reports, with no personal data.</li>

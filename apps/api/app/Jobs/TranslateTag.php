@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\TagKind;
 use App\Models\Tag;
 use App\Services\AI\Contracts\AnalysisEngine;
+use App\Services\AI\CuratedModels;
 use App\Services\AI\Data\GenerationPart;
 use App\Services\AI\Data\GenerationRequest;
 use App\Services\AI\Exceptions\EngineUnavailable;
@@ -44,6 +45,11 @@ class TranslateTag implements ShouldQueue
     public array $backoff = [60];
 
     public int $timeout = 45;
+
+    /** Per-call HTTP timeout for the hosted engine; must stay below $timeout. */
+    public const CALL_TIMEOUT_SECONDS = 30.0;
+
+    private const MAX_TOKENS = 512;
 
     /** BCP-47 → English language name for the prompt. */
     private const LANGUAGE = ['es' => 'Spanish'];
@@ -85,7 +91,7 @@ class TranslateTag implements ShouldQueue
     /**
      * Local-first engine selection (ADR-005): the free Ollama engine when it's
      * healthy (null model → it picks its own text model), else the hosted engine
-     * when configured, else nothing.
+     * (Claude or OpenRouter, per `ai.remote_driver`) when configured, else nothing.
      *
      * @return array{0: AnalysisEngine|null, 1: string|null}
      */
@@ -95,8 +101,13 @@ class TranslateTag implements ShouldQueue
         if ($local->isHealthy()) {
             return [$local, null];
         }
-        if (filled(config('ai.openrouter.api_key'))) {
-            return [app(AnalysisEngine::class), config('ai.openrouter.default_model')];
+        $remote = app(AnalysisEngine::class);
+        if ($remote->isHealthy()) {
+            // A one-word translation needs no extraction-grade model: the
+            // cheapest curated model of the active driver does it.
+            $cheapest = app(CuratedModels::class)->cheapest();
+
+            return [$remote, $cheapest !== null ? (string) $cheapest['id'] : null];
         }
 
         return [null, null];
@@ -111,6 +122,12 @@ class TranslateTag implements ShouldQueue
                 .'Reply with ONLY the translation as a short noun phrase — no quotes, no punctuation, no explanation.',
             userParts: [GenerationPart::text($name)],
             temperature: 0.0,
+            // A one-word answer: no extraction-grade thinking budget, and a call
+            // timeout well inside this job's own $timeout (the local engine
+            // ignores all three).
+            maxTokens: self::MAX_TOKENS,
+            effort: 'low',
+            timeoutSeconds: self::CALL_TIMEOUT_SECONDS,
         );
 
         try {

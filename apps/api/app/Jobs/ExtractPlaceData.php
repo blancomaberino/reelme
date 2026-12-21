@@ -39,7 +39,26 @@ class ExtractPlaceData extends PipelineStubJob
     /** Default overall-confidence floor to auto-continue; tunable via config. */
     private const DEFAULT_MIN_PUBLISH_CONFIDENCE = 0.75;
 
-    public int $timeout = 600;
+    /**
+     * Worst case: (1 + MAX_REPAIRS) hosted calls at ai.anthropic.timeout (180s)
+     * plus the local fallback at ai.ollama.timeout (180s) = 720s. Kept under the
+     * analyze supervisor's timeout and the redis queue's retry_after (960s).
+     */
+    public int $timeout = 900;
+
+    /**
+     * The longest one execution can spend on model calls: every hosted call
+     * (first + repairs, each with its in-SDK retries) at its HTTP timeout, then
+     * the local fallback at its own. Must stay below $timeout, or the worker is
+     * killed mid-call with the spend unbooked and the run row left `running`.
+     */
+    public static function worstCaseModelSeconds(): int
+    {
+        $hostedCalls = (1 + self::MAX_REPAIRS) * (1 + (int) config('ai.anthropic.max_retries', 0));
+
+        return $hostedCalls * (int) config('ai.anthropic.timeout', 180)
+            + (int) config('ai.ollama.timeout', 180);
+    }
 
     /** @var array<int, int> */
     public array $backoff = [30, 180, 600];

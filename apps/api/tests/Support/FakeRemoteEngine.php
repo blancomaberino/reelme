@@ -7,6 +7,7 @@ use App\Services\AI\Contracts\AnalysisEngine;
 use App\Services\AI\Data\GenerationRequest;
 use App\Services\AI\Data\GenerationResult;
 use App\Services\AI\Exceptions\EngineUnavailable;
+use App\Services\AI\Exceptions\GenerationFailed;
 
 /**
  * A controllable stand-in for the (T-020) remote engine so ModelRouter tests can
@@ -17,14 +18,27 @@ class FakeRemoteEngine implements AnalysisEngine
     /** @var list<string> models it was asked to generate with */
     public array $calledWithModels = [];
 
+    /** @var list<GenerationRequest> every request it was handed */
+    public array $requests = [];
+
+    /**
+     * Per-call failures, by 0-based call index: a GenerationFailed thrown on
+     * that call (a billed refusal/cut-off carries its cost). Missing → success.
+     *
+     * @var array<int, GenerationFailed>
+     */
+    public array $failOnCall = [];
+
     public function __construct(
         private readonly ?string $rawText = '{"remote":true}',
         private readonly string $model = 'remote/model',
+        private readonly AnalysisEngineEnum $engine = AnalysisEngineEnum::OpenRouter,
+        private readonly float $costUsd = 0.004,
     ) {}
 
     public function name(): AnalysisEngineEnum
     {
-        return AnalysisEngineEnum::OpenRouter;
+        return $this->engine;
     }
 
     public function isHealthy(): bool
@@ -34,7 +48,13 @@ class FakeRemoteEngine implements AnalysisEngine
 
     public function generate(GenerationRequest $request, ?string $model = null): GenerationResult
     {
+        $call = count($this->calledWithModels);
+        $this->requests[] = $request;
         $this->calledWithModels[] = $model ?? '(default)';
+
+        if (isset($this->failOnCall[$call])) {
+            throw $this->failOnCall[$call];
+        }
 
         if ($this->rawText === null) {
             throw new EngineUnavailable('fake remote is down');
@@ -45,7 +65,7 @@ class FakeRemoteEngine implements AnalysisEngine
             model: $model ?? $this->model,
             inputTokens: 100,
             outputTokens: 40,
-            costUsd: 0.004,
+            costUsd: $this->costUsd,
             durationMs: 50,
         );
     }

@@ -35,8 +35,34 @@ class AnalysisCostOverview extends StatsOverviewWidget
      */
     protected ?string $pollingInterval = null;
 
-    /** 04 §8: sustained remote fallback above this is a problem, not a blip. */
+    /** 04 §8: sustained fallback above this is a problem, not a blip. */
     private const FALLBACK_WARNING = 0.30;
+
+    /**
+     * The fallback is whichever engine is NOT first in the routing order. Local-
+     * first: the share sent to the paid engine (04 §8). Claude-first (default):
+     * the share served by the local engine — the number that rises when Claude
+     * is down, unconfigured or over its caps.
+     */
+    private function fallbackStat(?float $remoteShare): Stat
+    {
+        $localFirst = (bool) config('ai.local_first', false);
+        $share = $remoteShare === null ? null : ($localFirst ? $remoteShare : 1 - $remoteShare);
+
+        // "No runs" is not "0% fallback" — one of those means the pipeline has
+        // stopped, and a confident 0% would hide it.
+        return Stat::make($localFirst ? 'Remote fallback' : 'Local fallback', $share === null ? '—' : number_format($share * 100, 1).'%')
+            ->description(match (true) {
+                $share === null => 'No analysis runs in this window',
+                $localFirst => 'Share of runs that went to the paid engine',
+                default => 'Share of runs Claude did not serve (local engine)',
+            })
+            ->color(match (true) {
+                $share === null => 'gray',
+                $share >= self::FALLBACK_WARNING => 'danger',
+                default => 'success',
+            });
+    }
 
     /**
      * @return array<Stat>
@@ -46,8 +72,6 @@ class AnalysisCostOverview extends StatsOverviewWidget
         $summary = app(AnalysisCosts::class)->summary(Dashboard::windowStart($this->pageFilters));
         $window = strtolower(Dashboard::windowLabel($this->pageFilters));
 
-        $fallback = $summary['fallback_rate'];
-
         return [
             Stat::make('Spend', '$'.number_format($summary['spend_usd'], 2))
                 // `windowLabel()` already reads "last 24 hours" — prefixing it
@@ -56,20 +80,7 @@ class AnalysisCostOverview extends StatsOverviewWidget
                 ->description("{$summary['runs']} runs · {$window}")
                 ->color($summary['spend_usd'] > 0 ? 'primary' : 'gray'),
 
-            Stat::make(
-                'Remote fallback',
-                // "No runs" is not "0% fallback" — one of those means the
-                // pipeline has stopped, and a confident 0% would hide it.
-                $fallback === null ? '—' : number_format($fallback * 100, 1).'%',
-            )
-                ->description($fallback === null
-                    ? 'No analysis runs in this window'
-                    : 'Share of runs that went to the paid engine')
-                ->color(match (true) {
-                    $fallback === null => 'gray',
-                    $fallback >= self::FALLBACK_WARNING => 'danger',
-                    default => 'success',
-                }),
+            $this->fallbackStat($summary['fallback_rate']),
 
             Stat::make(
                 'Avg per run',

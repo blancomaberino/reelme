@@ -14,6 +14,7 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 beforeEach(function () {
+    config()->set('ai.remote_driver', 'openrouter'); // its curated list drives json-schema support
     config()->set('ai.openrouter.url', 'https://openrouter.test/api/v1');
     config()->set('ai.openrouter.api_key', 'sk-test');
     config()->set('ai.openrouter.default_model', 'google/gemini-2.0-flash-001');

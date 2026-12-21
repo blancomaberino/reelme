@@ -55,6 +55,8 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Storage::fake('local_media');
     Storage::fake('local_media_originals');
+    config()->set('ai.local_first', true); // pins the local-first order these cases exercise
+    config()->set('ai.remote_driver', 'openrouter');
     config()->set('ai.ollama.url', 'http://ollama.test:11434');
     config()->set('ai.openrouter.url', 'https://openrouter.test/api/v1');
     config()->set('ai.openrouter.api_key', 'sk-test');
