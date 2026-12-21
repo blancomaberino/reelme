@@ -6,6 +6,7 @@ import { api } from '@/api/client';
 import { queryClient } from '@/api/query-client';
 import { clearToken, getToken, setToken } from '@/api/token';
 import { useSessionStore } from '@/stores/session';
+import { useSettingsStore } from '@/stores/settings';
 
 import { mockAsyncStorage } from '../../jest.setup';
 
@@ -125,14 +126,29 @@ it('still ends the session when the API rejects the token', async () => {
   expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
 });
 
-it('leaves nothing of the account for the next one when the API fails and the session is dropped', async () => {
+it('keeps the session, and the cards, when the API is down', async () => {
   await setToken('tok_1');
   seedPersistedMe();
-  mock.onGet('/me').reply(500);
+  useSettingsStore.setState({ myCards: ['Visa'] });
+  mock.onGet('/me').reply(503);
+
+  render(<RootLayout />);
+
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('authed'));
+  expect(await getToken()).toBe('tok_1');
+  expect(useSettingsStore.getState().myCards).toEqual(['Visa']);
+  useSettingsStore.setState({ myCards: [] });
+});
+
+it('leaves nothing of the account for the next one when the API refuses it', async () => {
+  await setToken('tok_1');
+  seedPersistedMe();
+  mock.onGet('/me').reply(403);
 
   render(<RootLayout />);
 
   await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
   await waitFor(() => expect(mockAsyncStorage.store.has(CACHE_KEY)).toBe(false));
+  expect(await getToken()).toBeNull();
   expect(queryClient.getQueryData(['me'])).toBeUndefined();
 });

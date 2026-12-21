@@ -77,7 +77,7 @@ it('asks again for places with any of my cards, and only then sends them', async
     { wrapper, initialProps: { f: {} } },
   );
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
-  expect(mock.history.get[0].params).not.toHaveProperty('cards[]');
+  expect(mock.history.get[0].params).not.toHaveProperty(['cards[]']);
 
   rerender({ f: { cards: ['Santander', 'Itaú'] } });
   await waitFor(() => expect(mock.history.get).toHaveLength(2));

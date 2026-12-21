@@ -81,6 +81,9 @@ export default function TonightScreen() {
   const [dish, setDish] = useState('');
   const [withMyCards, setWithMyCards] = useState(false);
   const myCards = useSettingsStore((s) => s.myCards);
+  // Taking the last card off turns this off, rather than leaving it to come back
+  // with the next one. The map does the same.
+  if (withMyCards && myCards.length === 0) setWithMyCards(false);
   const byCard = withMyCards && myCards.length > 0;
   // Debounced so typing "milanesa" is one request at the end, not eight.
   const debouncedDish = useDebounced(dish, 300);

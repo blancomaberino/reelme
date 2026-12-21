@@ -57,7 +57,9 @@ export function initCrashReporting(): void {
       // reads yet.
       tracesSampleRate: 0,
       // The SDK notes every request with its whole URL, and ours say where somebody
-      // is and which banks they use.
+      // is and which banks they use. The iOS SDK keeps its own notes, with the query
+      // apart and out of reach of `beforeBreadcrumb`, so those are off.
+      enableNetworkBreadcrumbs: false,
       beforeBreadcrumb: (crumb: { data?: Record<string, unknown> }) =>
         typeof crumb.data?.url === 'string'
           ? { ...crumb, data: { ...crumb.data, url: crumb.data.url.split('?')[0] } }

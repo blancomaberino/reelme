@@ -1,6 +1,7 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useIsRestoring } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { isAxiosError } from 'axios';
 import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
@@ -190,8 +191,9 @@ function AuthBootstrap() {
         queryClient.setQueryData(queryKeys.me, me);
         if (active) setUser(me);
       } catch (error) {
-        // A cold start with no network must NOT sign the user out (T-103): the
-        // token is still valid, we simply couldn't ask. Keep it and restore the
+        // A cold start with no network, or with the API down, must NOT sign the user
+        // out (T-103): the token is still valid, we simply couldn't ask. Signing out
+        // also forgets the cards, which are nowhere else. Keep it and restore the
         // session from the persisted ['me'] entry so the app opens on the
         // user's own map.
         //
@@ -200,7 +202,8 @@ function AuthBootstrap() {
         // purpose: the fields it carries are cosmetic, and the one case that
         // matters — a token revoked while we were offline — self-heals, because
         // the next real request 401s and the interceptor above ends the session.
-        if (error instanceof NetworkError) {
+        const status = isAxiosError(error) ? (error.response?.status ?? 0) : 0;
+        if (error instanceof NetworkError || status === 429 || status >= 500) {
           const cached = queryClient.getQueryData<Me>(queryKeys.me);
           if (active && cached) {
             setUser(cached);
