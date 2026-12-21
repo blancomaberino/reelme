@@ -34,6 +34,9 @@ disagree, this file wins.
    Montevideo `-34.9011,-56.1645`; screenshot where Cmd+R lands.
 9. **End every task with the completion report** (§6). Never describe a
    click-path you have not walked.
+10. **Both platforms.** Every mobile change is built, tested and verified on iOS
+    AND Android; a `Platform.OS` branch needs a test for each side. A platform you
+    could not run is reported as not verified, never implied.
 
 ## 2. Workflow per task
 
@@ -49,7 +52,8 @@ disagree, this file wins.
 | PR | `gh pr create` with summary, `T-###`, test evidence | CI green; bot findings fed back to the skill checklist |
 
 Mobile tasks add: `native-rebuild-checker` before "done"; `prebuild --clean`
-after any `app.config.ts` or native dependency change.
+after any `app.config.ts` or native dependency change; the acceptance path walked
+on both platforms (`dev.sh run` and `dev.sh android-emulator`).
 
 ## 3. Design brief (before the first line of code)
 
@@ -67,6 +71,7 @@ state, not a deliverable); `task.py start` prints the template.
 - **Authz** — who may call this, and where is that checked?
 - **Tests** — the failure cases and the excluded-row case, named now.
 - **Native** — new module or plugin? Then a rebuild is part of the task.
+- **Platforms** — what differs on iOS and on Android (keyboard, back, insets, permissions, fonts, maps), and how is each one verified?
 - **Out of scope** — what you will *not* do, so the review does not expand it.
 
 **Plan review before code** (2 agents, one message, `Software Architect` +
@@ -165,7 +170,8 @@ have written anyway (T-158, `lessons.md`).
 > **What it is:** one sentence, user- or operator-facing effect.
 > **How to test:** the exact path on the surface that exercises it —
 > Filament (`http://localhost:8080/admin` → resource → action → expected),
-> simulator (screen → tap → expected; note worker/device/seed needs), or
+> mobile (screen → tap → expected, once for the **iOS** simulator and once for the
+> **Android** emulator; note worker/device/seed needs), or
 > `curl http://localhost:8080/api/v1/…` / artisan → expected result.
 > No manual surface? Say so and give the command that proves it works.
 
