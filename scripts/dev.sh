@@ -6,6 +6,8 @@
 #   ./scripts/dev.sh start          Boot backend + Metro only for iOS (fast; after a first build)
 #   ./scripts/dev.sh android        Boot backend + build & launch on a connected Android device
 #   ./scripts/dev.sh android-start  Boot backend + Metro only for Android (fast; after a first build)
+#   ./scripts/dev.sh android-emulator        Same, on an Android emulator (boots one if none is running)
+#   ./scripts/dev.sh android-emulator-start  Boot backend + Metro only for the emulator
 #   ./scripts/dev.sh backend        Boot backend services + a FRESH queue worker (re-run after code changes to reload it)
 #   ./scripts/dev.sh stop           Stop the backend stack
 #
@@ -14,8 +16,9 @@
 # The mobile app is a custom dev client, so a build runs natively (~2-3 min the first
 # time); use the `*-start` modes afterwards for fast JS refresh.
 #
-# iOS points at localhost. Android runs on a PHYSICAL device, which can't reach
-# localhost, so it's pointed at this Mac's LAN IP (phone + Mac must share Wi-Fi).
+# iOS points at localhost. A PHYSICAL Android device can't reach localhost, so
+# `android` points it at this Mac's LAN IP (phone + Mac must share Wi-Fi). An
+# emulator reaches this Mac at 10.0.2.2, whatever network the Mac is on.
 # The Android map also needs GOOGLE_MAPS_ANDROID_KEY set (see app.config.ts).
 
 set -euo pipefail
@@ -132,6 +135,45 @@ launch_android() {
   fi
 }
 
+# Boot an emulator unless one is already up, and wait until Android answers.
+# Sets EMULATOR_AVD to the name `expo run:android --device` expects, so a phone
+# that is also plugged in is never picked by accident.
+ensure_emulator() {
+  export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+  local adb="$ANDROID_HOME/platform-tools/adb" emulator="$ANDROID_HOME/emulator/emulator" serial
+  [ -x "$adb" ] && [ -x "$emulator" ] \
+    || die "Android SDK not found in $ANDROID_HOME — install platform-tools and emulator with Android Studio, or set ANDROID_HOME."
+  export PATH="$ANDROID_HOME/platform-tools:$PATH"
+
+  serial="$("$adb" devices | awk '/^emulator-.*device$/ { print $1; exit }')"
+  if [ -z "$serial" ]; then
+    EMULATOR_AVD="${REELMAP_AVD:-$("$emulator" -list-avds | head -n 1)}"
+    [ -n "$EMULATOR_AVD" ] || die "No Android virtual device — create one in Android Studio (Device Manager)."
+    log "Starting the Android emulator ($EMULATOR_AVD)…"
+    nohup "$emulator" -avd "$EMULATOR_AVD" >/dev/null 2>&1 &
+    for _ in $(seq 1 60); do
+      serial="$("$adb" devices | awk '/^emulator-.*device$/ { print $1; exit }')"
+      [ -n "$serial" ] && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+      sleep 2
+    done
+    [ -n "$serial" ] || die "The emulator never came up."
+  fi
+  EMULATOR_AVD="$("$adb" -s "$serial" emu avd name | head -n 1 | tr -d '\r')"
+}
+
+launch_android_emulator() {
+  local url="http://10.0.2.2:8080"
+  log "The Android emulator reaches the API at $url"
+  [ -n "${GOOGLE_MAPS_ANDROID_KEY:-}" ] || echo "  (heads up: GOOGLE_MAPS_ANDROID_KEY is unset — the map screen will be blank on Android)"
+  use_node; cd "$MOBILE_DIR"
+  if [ "${1:-}" = start ]; then
+    EXPO_PUBLIC_API_URL="$url" npx expo start --dev-client --clear
+  else
+    ensure_emulator
+    EXPO_PUBLIC_API_URL="$url" npx expo run:android --device "$EMULATOR_AVD"
+  fi
+}
+
 case "$MODE" in
   stop)          stop_backend ;;
   backend)       boot_backend ;;
@@ -139,5 +181,7 @@ case "$MODE" in
   start)         boot_backend; launch_ios start ;;
   android)       boot_backend; launch_android ;;
   android-start) boot_backend; launch_android start ;;
-  *) die "Unknown mode '$MODE'. Use: run | start | android | android-start | backend | stop" ;;
+  android-emulator)       boot_backend; launch_android_emulator ;;
+  android-emulator-start) boot_backend; launch_android_emulator start ;;
+  *) die "Unknown mode '$MODE'. Use: run | start | android | android-start | android-emulator | android-emulator-start | backend | stop" ;;
 esac

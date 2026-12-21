@@ -47,6 +47,7 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       mobile: ${{ steps.filter.outputs.mobile }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      android: ${{ steps.filter.outputs.android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,6 +79,14 @@ jobs:
             contracts:
               - 'packages/contracts/**'
               - 'package.json'
+              - 'package-lock.json'
+              - '.github/workflows/ci.yml'
+            # Only what can change the NATIVE Android project. A Gradle build
+            # costs minutes, and a .tsx edit cannot break it.
+            android:
+              - 'apps/mobile/app.config.ts'
+              - 'apps/mobile/package.json'
+              - 'apps/mobile/assets/**'
               - 'package-lock.json'
               - '.github/workflows/ci.yml'
             mobile:
@@ -264,3 +273,40 @@ jobs:
 
       - name: Tests (Jest)
         run: npm test -w apps/mobile -- --ci
+
+  # The iOS app is built by whoever runs it on a Mac; nobody was building the
+  # Android one, so a plugin or dependency that breaks Gradle went unnoticed.
+  android-build:
+    name: Android build
+    needs: changes
+    if: ${{ needs.changes.outputs.android == 'true' || github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # see the note above
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the native project
+        run: npx expo prebuild --platform android --no-install
+        working-directory: apps/mobile
+
+      # One ABI: this proves it compiles and links, it is not a release.
+      - name: Assemble debug
+        run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
+        working-directory: apps/mobile/android
