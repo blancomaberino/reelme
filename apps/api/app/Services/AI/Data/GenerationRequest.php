@@ -13,9 +13,9 @@ final readonly class GenerationRequest
      * @param  list<GenerationPart>  $userParts
      * @param  array<string, mixed>|null  $jsonSchema
      * @param  string|null  $promptVersion  system-prompt version, recorded on each analysis_runs row
-     * @param  int|null  $maxTokens  per-call output ceiling; null = the engine's configured default
-     * @param  string|null  $effort  per-call reasoning effort (hosted engine); null = configured default
-     * @param  float|null  $timeoutSeconds  per-call HTTP timeout (hosted engine); null = configured default
+     * @param  int|null  $maxTokens  per-call output ceiling (Claude only); null = the engine's configured default
+     * @param  string|null  $effort  per-call reasoning effort (Claude only); null = configured default
+     * @param  float|null  $timeoutSeconds  per-call HTTP timeout (hosted engines); null = configured default
      */
     public function __construct(
         public string $systemPrompt,

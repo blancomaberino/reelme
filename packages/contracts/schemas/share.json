@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://contracts.reelmap.app/schemas/share.json",
   "title": "ShareDetail",
-  "description": "GET /api/v1/shares/{id} (T-016, 03 §3.2) — the ingest pipeline's state for one shared post: status + derived history, the source post, the latest analysis run (extraction per the canonical extraction contract), the failure/review reason, and the places it published or parked.",
+  "description": "GET /api/v1/shares/{id} (T-016, 03 §3.2) — the ingest pipeline's state for one shared post: status + derived history, the source post, the chosen (else newest) analysis run (extraction per the canonical extraction contract), the failure/review reason, and the places it published or parked.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -45,7 +45,7 @@
       }
     },
     "analysis": {
-      "description": "The latest analysis run. Null until one starts.",
+      "description": "The run the pipeline chose (shares.analysis_run_id); until one is chosen, the newest run. Null until one starts.",
       "type": ["object", "null"],
       "additionalProperties": false,
       "required": ["run_id", "model", "status", "confidence", "extraction"],

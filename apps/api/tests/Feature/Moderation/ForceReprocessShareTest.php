@@ -1,11 +1,13 @@
 <?php
 
+use App\Enums\AnalysisStatus;
 use App\Enums\PlaceStatus;
 use App\Enums\ShareStatus;
 use App\Jobs\ExtractPlaceData;
 use App\Jobs\Pipeline;
 use App\Jobs\PublishShare;
 use App\Jobs\ResolvePlace;
+use App\Models\AnalysisRun;
 use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\PlaceListItem;
@@ -15,6 +17,7 @@ use App\Models\User;
 use App\Services\Moderation\ForceReprocessShare;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
@@ -96,4 +99,20 @@ it('re-resolves and re-publishes without duplicating sources or corrupting count
 
     $revived = Place::sole();
     expect($revived->shares_count)->toBe($revived->sources()->whereNotNull('published_at')->count());
+});
+
+it('stops serving the purged extraction: the chosen run is cleared with its pins', function () {
+    Bus::fake();
+    $share = publishedShare(Place::factory()->create(['status' => PlaceStatus::Pending, 'shares_count' => 1]));
+    $purged = AnalysisRun::factory()->for($share)->create(['status' => AnalysisStatus::Succeeded, 'result_json' => ['places' => []]]);
+    $share->analysis_run_id = $purged->id;
+    $share->save();
+
+    app(ForceReprocessShare::class)->run($share);
+    $failed = AnalysisRun::factory()->for($share)->create(['status' => AnalysisStatus::Failed, 'result_json' => null]);
+
+    Sanctum::actingAs($share->user);
+    $this->getJson("/api/v1/shares/{$share->id}")->assertOk()
+        ->assertJsonPath('data.analysis.run_id', (string) $failed->id)
+        ->assertJsonPath('data.analysis.extraction', null);
 });

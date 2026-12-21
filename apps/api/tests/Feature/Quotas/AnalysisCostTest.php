@@ -278,3 +278,15 @@ it('labels and colours each engine on the daily chart, Claude apart from histori
         ->and($datasets['Claude']['borderColor'])->not->toBe($datasets['OpenRouter']['borderColor'])
         ->and($datasets['Local (Ollama)']['borderColor'])->toBe(AnalysisEngine::Local->colors()['border']);
 });
+
+it('ranks runs that never got a price last, not first', function () {
+    // Postgres sorts NULL first on DESC: a skipped local step has no cost at all.
+    $quiet = User::factory()->create(['username' => 'quiet']);
+    costRun(AnalysisEngine::Local, 0.0, null, $quiet, null, 'gemma3:12b')->forceFill(['cost_usd' => null])->save();
+    costRun(AnalysisEngine::Anthropic, 0.01, null, User::factory()->create(['username' => 'paying']), null, 'claude-haiku-5-5');
+
+    $costs = app(AnalysisCosts::class);
+
+    expect(array_column($costs->byModel(now()->subDay()), 'model'))->toBe(['claude-haiku-5-5', 'gemma3:12b'])
+        ->and(array_column($costs->topSpenders(now()->subDay()), 'username'))->toBe(['paying', 'quiet']);
+});

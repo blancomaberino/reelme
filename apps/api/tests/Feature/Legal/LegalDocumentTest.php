@@ -330,12 +330,16 @@ it('discloses that analysis leaves our infrastructure for Anthropic (Claude)', f
     $this->get('/privacy/en')->assertOk()
         ->assertSee('Anthropic', false)
         ->assertSee('leave our servers', false)
-        ->assertDontSee('OpenRouter', false);
+        ->assertSee('@handle of the', false) // a third party's identity goes too
+        ->assertSee('moves to the external provider', false) // picking our own model is no guarantee
+        ->assertSee('OpenRouter', false);
 
     $this->get('/privacy/es')->assertOk()
         ->assertSee('Anthropic', false)
         ->assertSee('salen de nuestros servidores', false)
-        ->assertDontSee('OpenRouter', false);
+        ->assertSee('@usuario de la', false)
+        ->assertSee('el análisis pasa al proveedor externo', false)
+        ->assertSee('OpenRouter', false);
 });
 
 it('answers the tracking question both store questionnaires ask', function () {

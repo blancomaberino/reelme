@@ -5,7 +5,7 @@
 export type ShareStatus = 'pending' | 'fetching' | 'analyzing' | 'review' | 'published' | 'failed' | 'rejected';
 
 /**
- * GET /api/v1/shares/{id} (T-016, 03 §3.2) — the ingest pipeline's state for one shared post: status + derived history, the source post, the latest analysis run (extraction per the canonical extraction contract), the failure/review reason, and the places it published or parked.
+ * GET /api/v1/shares/{id} (T-016, 03 §3.2) — the ingest pipeline's state for one shared post: status + derived history, the source post, the chosen (else newest) analysis run (extraction per the canonical extraction contract), the failure/review reason, and the places it published or parked.
  */
 export interface ShareDetail {
   id: string;
@@ -32,7 +32,7 @@ export interface ShareDetail {
     fetch_status: string;
   };
   /**
-   * The latest analysis run. Null until one starts.
+   * The run the pipeline chose (shares.analysis_run_id); until one is chosen, the newest run. Null until one starts.
    */
   analysis: {
     run_id: string;

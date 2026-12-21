@@ -63,7 +63,7 @@ class OpenRouterClient implements AnalysisEngine
                     'HTTP-Referer' => (string) config('ai.openrouter.referer'),
                     'X-Title' => (string) config('ai.openrouter.title'),
                 ])
-                ->timeout((int) config('ai.openrouter.timeout', 180))
+                ->timeout((int) ($request->timeoutSeconds ?? config('ai.openrouter.timeout', 180)))
                 ->connectTimeout(5)
                 ->post('/chat/completions', $payload);
         } catch (ConnectionException $e) {

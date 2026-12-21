@@ -39,7 +39,8 @@ it('returns auto first, live local vision models, then curated remote models', f
     expect($local['engine'])->toBe('local')->and($local['cost_class'])->toBe('free');
 });
 
-it('serves every catalog entry in the contract shape the mobile picker is typed from', function () {
+it('serves every catalog entry in the contract shape the mobile picker is typed from', function (string $driver) {
+    config()->set('ai.remote_driver', $driver);
     Http::fake(['*/api/tags' => Http::response(['models' => [
         ['name' => 'qwen2.5-vl:7b', 'details' => ['family' => 'qwen2']],
     ]])]);
@@ -48,11 +49,11 @@ it('serves every catalog entry in the contract shape the mobile picker is typed 
     $models = $this->getJson('/api/v1/analysis/models')->assertOk()->json('data.models');
 
     // One entry of each kind — auto, local, hosted — or the loop proves less than it says.
-    expect(array_unique(array_column($models, 'engine')))->toContain('auto', 'local', 'anthropic');
+    expect(array_unique(array_column($models, 'engine')))->toContain('auto', 'local', $driver);
     foreach ($models as $model) {
         expect(ApiSchema::errors(ApiSchema::validate($model, 'analysis-model')))->toBe([]);
     }
-});
+})->with(['anthropic', 'openrouter']);
 
 it('degrades gracefully to no local section when Ollama is down', function () {
     Http::fake(fn () => throw new ConnectionException('down'));

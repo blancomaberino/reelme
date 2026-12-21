@@ -18,6 +18,7 @@ use App\Services\AI\SpendTracker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\FakeRemoteEngine;
@@ -505,3 +506,34 @@ it('never salvages the pre-reprocess run when a forced re-analyze dead-ends (T-0
     expect($share->status)->toBe(ShareStatus::Failed)
         ->and($share->failure_reason)->toBe('invalid_model_output');
 });
+
+it('waits before retrying an extraction no engine could answer', function () {
+    $remote = bindClaudeChain([], local: null);
+    $remote->failOnCall = array_fill(0, 3, new GenerationFailed('Anthropic returned HTTP 529 (overloaded_error).'));
+    $share = analyzableShare();
+    $this->freezeTime();
+    ExtractPlaceData::dispatch($share->id)->onConnection('database');
+
+    $this->artisan('queue:work', ['connection' => 'database', '--queue' => 'analyze', '--once' => true]);
+
+    $job = DB::table('jobs')->sole();
+    expect($job->attempts)->toBe(1)
+        ->and($job->available_at - now()->getTimestamp())->toBe(30);
+});
+
+it('books and closes a paid answer the database could not store', function (string $raw) {
+    $remote = bindClaudeChain(array_fill_keys(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], $raw), local: null, cost: 0.01);
+    $share = analyzableShare();
+
+    (new ExtractPlaceData($share->id))->handle();
+
+    $hosted = AnalysisRun::where('engine', 'anthropic')->get();
+    expect($share->fresh()->failure_reason)->toBe('invalid_model_output')
+        ->and($hosted->pluck('status')->unique()->all())->toBe([AnalysisStatus::Failed])
+        ->and((float) $hosted->sum('cost_usd'))->toEqualWithDelta(0.01 * count($remote->calledWithModels), 1e-9)
+        ->and((new SpendTracker)->todaySpendUsd($share->user_id))->toEqualWithDelta(0.01 * count($remote->calledWithModels), 1e-9);
+})->with([
+    'a number past the float range' => [fn () => str_replace('0.91', '1e999', extraction())],
+    'an escaped NUL in a string' => [fn () => str_replace('Lanzhou', 'Lan\u0000zhou', extraction())],
+    'a raw NUL in unparseable text' => ["not json \0 at all"],
+]);

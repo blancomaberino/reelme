@@ -150,7 +150,7 @@ return [
         'url' => env('OPENROUTER_URL', 'https://openrouter.ai/api/v1'),
         'default_model' => env('OPENROUTER_DEFAULT_MODEL', 'google/gemini-2.0-flash-001'),
         // `auto` routing (see anthropic.chain): the default model, then Ollama.
-        'chain' => env('OPENROUTER_DEFAULT_MODEL', 'google/gemini-2.0-flash-001').',local',
+        'chain' => 'default,local',
         'timeout' => (int) env('OPENROUTER_TIMEOUT', 180),
         // OpenRouter attribution headers (their convention for app ranking).
         'referer' => env('OPENROUTER_REFERER', env('APP_URL', 'https://reelmap.app')),

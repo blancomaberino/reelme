@@ -308,6 +308,7 @@ it('books a failed repair re-send onto the run', function () {
 it('skips a repair re-send that would push the run past the per-run cap', function () {
     config()->set('ai.anthropic.chain', 'claude-opus-5-5,local'); // one hosted step, so the calls below are its own
     config()->set('ai.max_cost_per_run', 0.35);
+    config()->set('ai.daily_user_budget', 5.0); // only the per-run cap can refuse the re-send
     $remote = claudeRemote(cost: 0.34); // spent 0.34; any re-send estimate tips it over
     Http::fake(fn () => throw new ConnectionException('down'));
 
@@ -381,10 +382,15 @@ it('still sends a pinned Claude model straight to Claude', function () use ($val
 
 it('lets Opus run a 12-frame share under the default cap', function () {
     Http::fake(fn () => throw new ConnectionException('down'));
-    // The shipped defaults, not the values this file pins.
-    $defaults = require config_path('ai.php');
-    config()->set('ai.max_cost_per_run', $defaults['max_cost_per_run']);
-    config()->set('ai.daily_user_budget', $defaults['daily_user_budget']);
+    // The committed defaults: requiring the file would read phpunit.xml's env instead.
+    $source = (string) file_get_contents(config_path('ai.php'));
+    $shipped = function (string $key) use ($source): float {
+        expect(preg_match("/env\('{$key}', ([\d.]+)\)/", $source, $m))->toBe(1);
+
+        return (float) $m[1];
+    };
+    config()->set('ai.max_cost_per_run', $shipped('AI_MAX_COST_PER_RUN'));
+    config()->set('ai.daily_user_budget', $shipped('AI_DAILY_USER_BUDGET'));
     $remote = claudeRemote();
     $remote->rawByModel = [OPUS => '{"c":0.9}'];
 
@@ -455,4 +461,70 @@ it('does not start the local fallback when it could not finish inside the time b
 
     expect(AnalysisRun::where('engine', 'local')->sole()->error)->toStartWith('fallback:time_budget');
     Http::assertNotSent(fn ($request) => str_contains($request->url(), '/api/chat'));
+});
+
+it('reports a provider outage as such, not as an exhausted budget, so the job retries it', function () {
+    Http::fake(fn () => throw new ConnectionException('down'));
+    $remote = claudeRemote();
+    $remote->failOnCall = array_fill(0, 2, new GenerationFailed('Anthropic returned HTTP 529 (overloaded_error).'));
+    $share = Share::factory()->create();
+    (new SpendTracker)->record($share->user_id, 0.40); // Haiku and Sonnet fit, Opus does not
+
+    expect(fn () => claudeFirstRouter($remote)->route($share, claudeFirstRequest(), byConfidence()))
+        ->toThrow(AllEnginesFailed::class);
+    expect($remote->calledWithModels)->toBe([HAIKU, SONNET]);
+});
+
+it('books a paid call and closes its run even when validating the answer blows up', function () {
+    config()->set('ai.anthropic.chain', 'claude-opus-5-5');
+    $share = Share::factory()->create();
+
+    expect(fn () => claudeFirstRouter(claudeRemote(cost: 0.2))->route($share, claudeFirstRequest(), fn () => throw new JsonException('Inf and NaN cannot be JSON encoded')))
+        ->toThrow(AllEnginesFailed::class);
+
+    $run = AnalysisRun::sole();
+    expect((new SpendTracker)->todaySpendUsd($share->user_id))->toBe(0.2)
+        ->and($run->status)->toBe(AnalysisStatus::Failed)
+        ->and((float) $run->cost_usd)->toBe(0.2);
+});
+
+it('has the first call booked by the time a repair is decided', function () {
+    config()->set('ai.anthropic.chain', 'claude-opus-5-5');
+    $share = Share::factory()->create();
+    $seen = null;
+
+    claudeFirstRouter(claudeRemote(cost: 0.2))->route($share, claudeFirstRequest(), function () use ($share, &$seen) {
+        $seen = (new SpendTracker)->todaySpendUsd($share->user_id);
+
+        return ValidationOutcome::valid(['place' => ['name' => 'X']], 0.9);
+    });
+
+    expect($seen)->toBe(0.2)
+        ->and((new SpendTracker)->todaySpendUsd($share->user_id))->toBe(0.2); // once, not twice
+});
+
+it('does not start the hosted fallback of local_first when the remaining budget cannot cover it', function () {
+    config()->set('ai.local_first', true);
+    config()->set('ai.anthropic.default_model', OPUS);
+    ollamaUp(); // invalid locally
+    $remote = claudeRemote();
+    $share = Share::factory()->create();
+    (new SpendTracker)->record($share->user_id, 0.45);
+
+    expect(fn () => claudeFirstRouter($remote)->route($share, claudeFirstRequest(), byConfidence()))
+        ->toThrow(QuotaExhausted::class);
+    expect($remote->calledWithModels)->toBe([]);
+});
+
+it('walks the OpenRouter rollback chain and accepts an unsure local answer as the last step', function () {
+    config()->set('ai.remote_driver', 'openrouter');
+    config()->set('ai.openrouter.default_model', 'google/gemini-2.0-flash-001');
+    ollamaUp('{"c":0.3}');
+    $remote = new FakeRemoteEngine; // invalid answer
+
+    $run = claudeFirstRouter($remote)->route(Share::factory()->create(), claudeFirstRequest(), byConfidence());
+
+    expect($remote->calledWithModels)->toBe(['google/gemini-2.0-flash-001'])
+        ->and($run->engine)->toBe(AnalysisEngineEnum::Local)
+        ->and($run->status)->toBe(AnalysisStatus::Succeeded);
 });

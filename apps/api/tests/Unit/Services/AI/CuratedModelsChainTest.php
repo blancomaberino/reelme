@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\AI\CuratedModels;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -49,4 +50,25 @@ it('keeps the OpenRouter rollback hosted-first, with Ollama behind it', function
     config()->set('ai.remote_driver', 'openrouter');
 
     expect((new CuratedModels)->chain())->toBe([(string) config('ai.openrouter.default_model'), 'local']);
+});
+
+it('warns about a step it drops, and about nothing in a clean chain', function () {
+    Log::spy();
+    config()->set('ai.anthropic.chain', 'claude-haiku-5-5,local');
+    (new CuratedModels)->chain();
+    Log::shouldNotHaveReceived('warning');
+
+    config()->set('ai.anthropic.chain', 'claude-haiku-5.5,claude-sonnet-5-5'); // a typo in the cheap step
+    (new CuratedModels)->chain();
+    Log::shouldHaveReceived('warning')->once()
+        ->with('ai.chain: unknown step ignored', ['step' => 'claude-haiku-5.5', 'driver' => 'anthropic']);
+});
+
+it('keeps a hosted step under the OpenRouter rollback when the configured default is not curated', function () {
+    config()->set('ai.remote_driver', 'openrouter');
+    config()->set('ai.openrouter.default_model', 'vendor/not-curated');
+
+    $models = new CuratedModels;
+
+    expect($models->chain())->toBe([$models->cheapest()['id'], 'local']);
 });

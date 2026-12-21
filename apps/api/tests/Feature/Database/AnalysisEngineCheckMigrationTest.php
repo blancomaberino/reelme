@@ -33,4 +33,8 @@ it('widens an existing two-value engine CHECK so a Claude run can be booked', fu
     // Still a CHECK, not a free-text column.
     expect(fn () => DB::transaction(fn () => DB::table('analysis_runs')->where('id', AnalysisRun::max('id'))->update(['engine' => 'gpt'])))
         ->toThrow(QueryException::class);
+
+    // Rolling back over booked Claude runs refuses, and leaves the wide CHECK in place.
+    expect(fn () => DB::transaction(fn () => $migration->down()))->toThrow(QueryException::class);
+    expect($book()->engine)->toBe(AnalysisEngine::Anthropic);
 });

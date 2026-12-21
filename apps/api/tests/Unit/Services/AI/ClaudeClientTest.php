@@ -343,3 +343,13 @@ it('never calls the API without a key', function () {
         ->toThrow(EngineUnavailable::class, 'not configured');
     expect($history)->toBe([]);
 });
+
+it('builds the real SDK client with our timeout and no in-SDK retries', function () {
+    config()->set('ai.anthropic.timeout', 180);
+    config()->set('ai.anthropic.max_retries', 0);
+    $factory = new AnthropicClientFactory;
+
+    expect($factory->make()->mergedOptions(null)->timeout)->toBe(180.0)
+        ->and($factory->make(20.0)->mergedOptions(null)->timeout)->toBe(20.0)
+        ->and($factory->make()->mergedOptions(null)->maxRetries)->toBe(0);
+});

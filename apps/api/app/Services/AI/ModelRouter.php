@@ -16,6 +16,7 @@ use App\Services\AI\Exceptions\GenerationFailed;
 use App\Services\AI\Exceptions\QuotaExhausted;
 use Closure;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The single entry point for extraction LLM calls (04 §3). `auto` walks the
@@ -110,6 +111,10 @@ class ModelRouter
                 return $run;
             }
 
+            if (! $this->fitsDailyBudget($share, $this->curated->defaultModel(), $request)) {
+                throw new QuotaExhausted("Daily budget can't cover the hosted fallback for user {$share->user_id}.");
+            }
+
             $run = $this->attemptRemote($share, $request, $validate, null);
             if ($run->status === AnalysisStatus::Succeeded) {
                 return $run;
@@ -128,7 +133,7 @@ class ModelRouter
         // when it would exceed the per-run cap.
         $steps = $this->curated->chain();
         $last = array_key_last($steps);
-        $hostedCalled = $overCap = $overBudget = false;
+        $hostedCalled = $hostedDown = $overCap = $overBudget = false;
         foreach ($steps as $i => $step) {
             $escalate = $i !== $last;
 
@@ -144,6 +149,7 @@ class ModelRouter
                 try {
                     $run = $this->attemptRemote($share, $request, $validate, $step, $escalate, downgrade: false);
                     $hostedCalled = true;
+                    $hostedDown = $hostedDown || ($run->status === AnalysisStatus::Failed && (float) $run->cost_usd <= 0);
                 } catch (CostCapExceeded) {
                     $overCap = true;
 
@@ -158,8 +164,10 @@ class ModelRouter
 
         // Say why when a limit, not the models, ended the chain: the job parks
         // these instead of retrying a decision that can't change in its backoff.
+        // Not when a cheaper step failed unbilled (provider down): that one still
+        // fits the budget and can answer on a retry.
         throw match (true) {
-            $overBudget => new QuotaExhausted("Daily budget exhausted for user {$share->user_id} before the chain ended."),
+            $overBudget && ! $hostedDown => new QuotaExhausted("Daily budget exhausted for user {$share->user_id} before the chain ended."),
             $overCap && ! $hostedCalled => new CostCapExceeded("No hosted model fits the per-run cap (share {$share->id})."),
             default => new AllEnginesFailed("All engines failed for share {$share->id}."),
         };
@@ -200,8 +208,7 @@ class ModelRouter
     }
 
     /**
-     * Attempt the remote engine with the cost cap applied, recording spend for
-     * any billed run — a remote call that fails validation was still charged.
+     * Attempt the remote engine with the cost cap applied.
      *
      * @param  Closure(string, callable): ValidationOutcome  $validate
      */
@@ -209,14 +216,7 @@ class ModelRouter
     {
         $model = $this->applyCostCap($share, $request, $model ?? $this->curated->defaultModel(), $downgrade);
 
-        $run = $this->attempt($share, $this->remote, $request, $validate, $model, $escalateLowConfidence);
-
-        $cost = (float) $run->cost_usd;
-        if ($cost > 0) {
-            $this->spend->record($share->user_id, $cost);
-        }
-
-        return $run;
+        return $this->attempt($share, $this->remote, $request, $validate, $model, $escalateLowConfidence);
     }
 
     /**
@@ -283,12 +283,12 @@ class ModelRouter
 
     /**
      * Whether today's spend plus this call's estimate stays inside the user's
-     * daily budget. `$spentOnRun` is spend of the open run not booked yet. An
+     * daily budget (every returned call is already booked, see book()). An
      * uncurated model is not priceable and is left to the per-run cap to refuse.
      */
-    private function fitsDailyBudget(Share $share, string $model, GenerationRequest $request, float $spentOnRun = 0.0): bool
+    private function fitsDailyBudget(Share $share, string $model, GenerationRequest $request): bool
     {
-        return $this->spend->todaySpendUsd($share->user_id) + $spentOnRun + $this->estimateCost($model, $request)
+        return $this->spend->todaySpendUsd($share->user_id) + $this->estimateCost($model, $request)
             <= (float) config('ai.daily_user_budget', 0.50);
     }
 
@@ -319,51 +319,46 @@ class ModelRouter
         } catch (EngineUnavailable $e) {
             return $this->fail($run, 'ollama_unreachable', $e->getMessage());
         } catch (GenerationFailed $e) {
-            // A hosted call can be billed and still fail (refusal, max_tokens):
-            // keep its spend on the run so attemptRemote books it.
-            $run->cost_usd = (string) $e->costUsd;
-            $run->input_tokens = $e->inputTokens;
-            $run->output_tokens = $e->outputTokens;
+            // A hosted call can be billed and still fail (refusal, max_tokens).
+            $this->book($share, $run, $e->costUsd, $e->inputTokens, $e->outputTokens);
 
             return $this->fail($run, 'ollama_error', $e->getMessage());
         }
 
+        $run->model = $result->model;
+        $this->book($share, $run, $result->costUsd, $result->inputTokens, $result->outputTokens);
+
         // Repair re-sends (driven by the caller's validator) re-invoke this same
-        // engine; their spend is billed too, so accumulate it onto this run —
-        // failed re-sends included. A paid re-send must also fit what is left of
+        // engine; their spend is booked too — failed re-sends included. A paid re-send must also fit what is left of
         // the per-run cap and the user's daily budget, or it is not made.
-        $repairCost = 0.0;
-        $repairInput = 0;
-        $repairOutput = 0;
-        $resend = function (array $extraParts, float $temperature) use ($share, $engine, $request, $model, $result, &$repairCost, &$repairInput, &$repairOutput): string {
+        $resend = function (array $extraParts, float $temperature) use ($share, $engine, $request, $model, $run): string {
             $next = $request->withAppendedParts($extraParts, $temperature);
             if (! $this->callFits($engine)) {
                 throw new GenerationFailed('repair skipped: no time left in this job for another call');
             }
-            $this->assertRepairAffordable($share, $engine, $next, $model, $result->costUsd + $repairCost);
+            $this->assertRepairAffordable($share, $engine, $next, $model, (float) $run->cost_usd);
 
             try {
                 $repaired = $engine->generate($next, $model);
             } catch (GenerationFailed $e) {
-                $repairCost += $e->costUsd;
-                $repairInput += $e->inputTokens ?? 0;
-                $repairOutput += $e->outputTokens ?? 0;
+                $this->book($share, $run, $e->costUsd, $e->inputTokens, $e->outputTokens);
 
                 throw $e;
             }
-            $repairCost += $repaired->costUsd;
-            $repairInput += $repaired->inputTokens ?? 0;
-            $repairOutput += $repaired->outputTokens ?? 0;
+            $this->book($share, $run, $repaired->costUsd, $repaired->inputTokens, $repaired->outputTokens);
 
             return $repaired->rawText;
         };
 
-        $outcome = $validate($result->rawText, $resend);
-
-        $run->model = $result->model;
-        $run->input_tokens = $this->sumTokens($result->inputTokens, $repairInput);
-        $run->output_tokens = $this->sumTokens($result->outputTokens, $repairOutput);
-        $run->cost_usd = (string) ($result->costUsd + $repairCost);
+        try {
+            $outcome = $validate($result->rawText, $resend);
+        } catch (Throwable $e) {
+            // Model output is attacker-steerable (a caption) and already paid for:
+            // whatever it breaks in the validator closes this run as invalid
+            // instead of escaping, which would leave it `running` and re-run the job.
+            report($e);
+            $outcome = ValidationOutcome::invalid();
+        }
 
         if (! $outcome->valid) {
             // Persist raw invalid output nowhere except truncated in `error`.
@@ -462,22 +457,29 @@ class ModelRouter
             throw new GenerationFailed('repair skipped: it would exceed the per-run cost cap');
         }
 
-        if (! $this->fitsDailyBudget($share, $model, $next, $spentOnRun)) {
+        if (! $this->fitsDailyBudget($share, $model, $next)) {
             throw new GenerationFailed('repair skipped: it would exceed the daily budget');
         }
     }
 
     /**
-     * Sum base + repair token counts, preserving null when nothing is known
-     * (so an engine that doesn't report usage stays null rather than 0).
+     * Book one returned call, on the run and against the user's daily budget, at
+     * once: nothing that happens to its output afterwards can lose the spend.
      */
-    private function sumTokens(?int $base, int $repair): ?int
+    private function book(Share $share, AnalysisRun $run, float $costUsd, ?int $inputTokens, ?int $outputTokens): void
     {
-        if ($base === null && $repair === 0) {
-            return null;
-        }
+        $this->spend->record($share->user_id, $costUsd); // ignores a free call
 
-        return ($base ?? 0) + $repair;
+        $run->cost_usd = (string) ((float) $run->cost_usd + $costUsd);
+        $run->input_tokens = $this->sumTokens($run->input_tokens, $inputTokens);
+        $run->output_tokens = $this->sumTokens($run->output_tokens, $outputTokens);
+        $run->save();
+    }
+
+    /** Null only when neither side is known: an engine that reports no usage stays null, not 0. */
+    private function sumTokens(?int $a, ?int $b): ?int
+    {
+        return $a === null && $b === null ? null : ($a ?? 0) + ($b ?? 0);
     }
 
     /** Open a `running` run row for one engine attempt. */

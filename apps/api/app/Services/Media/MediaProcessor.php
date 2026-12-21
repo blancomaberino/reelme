@@ -32,7 +32,7 @@ class MediaProcessor
     public function process(string $inPath, string $outDir, MediaProbe $probe): ProcessedMedia
     {
         $audio = $probe->hasAudio ? $this->extractAudio($inPath, "{$outDir}/audio.wav") : null;
-        $frames = $this->extractKeyframes($inPath, $outDir, $probe->durationMs);
+        $frames = $this->extractKeyframes($inPath, $outDir, $probe->videoDurationMs ?? $probe->durationMs);
         $thumbnail = $this->makeThumbnail($frames, "{$outDir}/thumb.jpg");
 
         return new ProcessedMedia($audio, $frames, $thumbnail);
@@ -69,7 +69,7 @@ class MediaProcessor
 
         $stderr = $this->ffmpeg->run([
             '-i', $inPath,
-            '-vf', "select='gt(scene,{$threshold})',showinfo,scale='min({$edge},iw)':-2",
+            '-vf', "select='gt(scene,{$threshold})',showinfo,".self::fitWithin($edge),
             '-vsync', 'vfr', '-q:v', '3', "{$sceneDir}/frame_%03d.jpg",
         ]);
 
@@ -98,8 +98,9 @@ class MediaProcessor
         if ($candidates !== [] && isset($ptsTimes[0]) && $candidates[0][1] > self::OPENING_GAP_MS) {
             $openingMs = self::openingMs($durationMs);
             $openingPath = "{$sceneDir}/opening.jpg";
-            $this->grabFrame($inPath, $openingMs, $edge, $openingPath);
-            array_unshift($candidates, [$openingPath, $openingMs]);
+            if ($this->grabFrame($inPath, $openingMs, $edge, $openingPath)) {
+                array_unshift($candidates, [$openingPath, $openingMs]);
+            }
         }
 
         // Enforce the cap in PHP, spread over the whole clip (first + last kept).
@@ -177,12 +178,29 @@ class MediaProcessor
         return min(self::EDGE_OFFSET_MS, intdiv(max(0, $durationMs), 10));
     }
 
-    private function grabFrame(string $inPath, int $ms, int $edge, string $outPath): void
+    /**
+     * Grab one frame, or report false when the clip has none there: a stream can
+     * end before its container says (audio tail, low frame rate), and one missing
+     * sample must not fail the share. No frame at all still fails, in makeThumbnail.
+     */
+    private function grabFrame(string $inPath, int $ms, int $edge, string $outPath): bool
     {
-        $this->ffmpeg->run([
-            '-ss', sprintf('%.3f', $ms / 1000), '-i', $inPath,
-            '-frames:v', '1', '-vf', "scale='min({$edge},iw)':-2", '-q:v', '3', $outPath,
-        ]);
+        try {
+            $this->ffmpeg->run([
+                '-ss', sprintf('%.3f', $ms / 1000), '-i', $inPath,
+                '-frames:v', '1', '-vf', self::fitWithin($edge), '-q:v', '3', $outPath,
+            ]);
+        } catch (MediaProcessingException) {
+            return false;
+        }
+
+        return is_file($outPath) && filesize($outPath) > 0;
+    }
+
+    /** Scale filter: longest edge at most `$edge` (reels are vertical), never enlarged. */
+    private static function fitWithin(int $edge): string
+    {
+        return "scale='min({$edge},iw)':'min({$edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
     }
 
     /**
@@ -196,10 +214,12 @@ class MediaProcessor
         $n = max(1, $n);
 
         $frames = [];
-        foreach (self::uniformTimes($durationMs, $n) as $i => $ms) {
+        foreach (self::uniformTimes($durationMs, $n) as $ms) {
+            $i = count($frames); // stays gapless when a sample is skipped
             $path = "{$outDir}/frame_{$i}_{$ms}.jpg";
-            $this->grabFrame($inPath, $ms, $edge, $path);
-            $frames[] = new ExtractedFrame($i, $ms, $path);
+            if ($this->grabFrame($inPath, $ms, $edge, $path)) {
+                $frames[] = new ExtractedFrame($i, $ms, $path);
+            }
         }
 
         return $frames;

@@ -83,8 +83,8 @@ return [
     // Keyframe extraction (PrepareMedia): scene-change threshold, hard frame cap,
     // the <min_scene_frames fallback to uniform sampling, and output sizing.
     'scene_threshold' => (float) env('MEDIA_SCENE_THRESHOLD', 0.3),
-    // Claude accepts images up to 2000px only while a request holds 20 or
-    // fewer: keep this at or below 20 with keyframe_longest_edge above 2000.
+    // At most 12: ExtractionPromptBuilder::MAX_FRAMES sends the first 12, so a
+    // higher value would drop the clip's closing frames.
     'max_keyframes' => (int) env('MEDIA_MAX_KEYFRAMES', 12),
     'min_scene_frames' => (int) env('MEDIA_MIN_SCENE_FRAMES', 4),
     // 1568 px keeps menu prices and storefront signs legible to the model

@@ -127,7 +127,7 @@
       </tr>
       <tr>
         <td>Analysing the posts you share and locating the places in them</td>
-        <td>Shared links, the post's video and audio</td>
+        <td>Shared links, the post's video, audio and caption, and the account that posted it</td>
         <td>Performance of a contract</td>
       </tr>
       <tr>
@@ -168,15 +168,18 @@
   <p>
     When you share a post with Reelmap, here is exactly what happens: we download that post's public content,
     extract a handful of video frames and the audio, transcribe the audio to text, and hand those frames,
-    that transcript and the post's caption to an AI model that works out which venue is being talked about. We then look that venue
+    that transcript, the post's caption and the name and @handle of the account that posted it to an AI model that works out which venue is being talked about. We then look that venue
     up in Google Places to get its address and coordinates.
   </p>
   <div class="note">
     <p>
       The model doing that work is <strong>Claude</strong>, provided by <strong>Anthropic</strong>, a
-      third-party provider: the frames, the transcript and the post's caption leave our servers for Anthropic
-      to analyse. When Anthropic is not available, the analysis can run on a model on our own infrastructure
-      instead. You can see and choose the model under <em>Settings → Analysis model</em>.
+      third-party provider: the frames, the transcript, the post's caption and the name and @handle of the
+      account that posted it leave our servers for Anthropic to analyse. If we have to switch to our backup
+      provider, <strong>OpenRouter</strong>, the same data goes there instead. The analysis can also run on a
+      model on our own infrastructure, for example when the provider is unavailable or its answer is not
+      confident enough. If you choose that model yourself and it cannot give a reliable answer, the analysis
+      moves to the external provider. You can see and choose the model under <em>Settings → Analysis model</em>.
     </p>
   </div>
   <p>
@@ -215,7 +218,9 @@
   <ul>
     <li><strong>Google Places</strong> — to resolve a venue's address and coordinates.</li>
     <li><strong>Instagram, YouTube, TikTok and X</strong> — to read the public data of the post you shared.</li>
-    <li><strong>Anthropic</strong> (Claude) — analyses the frames, transcript and caption of a shared video (see above).</li>
+    <li><strong>Anthropic</strong> (Claude) — analyses the frames, transcript and caption of a shared video and the
+      name and @handle of the account that posted it (see <a href="#ai">How what you share gets analysed</a>).</li>
+    <li><strong>OpenRouter</strong> — our backup provider for that same analysis, with the same data.</li>
     <li><strong>Stripe</strong> — identity verification and creator payouts.</li>
     <li><strong>Expo, Apple and Google</strong> — to deliver push notifications to your device.</li>
     <li><strong>Sentry</strong> — error reports, with no personal data.</li>

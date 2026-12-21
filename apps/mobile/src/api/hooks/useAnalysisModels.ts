@@ -47,5 +47,9 @@ export function useSetAnalysisModel() {
       useSessionStore.getState().setUser(user);
       qc.setQueryData(queryKeys.me, user);
     },
+    // A refused pick means the list on screen is out of date: re-read it.
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.analysisModels() });
+    },
   });
 }

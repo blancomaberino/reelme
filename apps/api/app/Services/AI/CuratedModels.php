@@ -3,6 +3,7 @@
 namespace App\Services\AI;
 
 use App\Support\CsvList;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Read access to the curated allowlist of the active remote driver
@@ -17,6 +18,9 @@ class CuratedModels
 
     /** The chain step that means the local (Ollama) engine. */
     public const LOCAL = 'local';
+
+    /** The chain step that means the driver's default model. */
+    private const DEFAULT_STEP = 'default';
 
     private const CACHE_WRITE_MULTIPLIER = 1.25;
 
@@ -50,7 +54,9 @@ class CuratedModels
      * literal `local` (the Ollama engine), tried in turn until one is accepted.
      * Claude's default is cheapest first — Haiku, Sonnet, local, then Opus as
      * the last resort. `ai.local_first` (or an empty / all-invalid chain)
-     * falls back to ADR-005's order: local, then the default model.
+     * falls back to ADR-005's order: local, then the default model. An unknown
+     * step is dropped with a warning: a typo in the first one would otherwise
+     * start every share on a dearer model without a sign.
      *
      * @return list<string>
      */
@@ -60,18 +66,31 @@ class CuratedModels
             return [self::LOCAL, $this->defaultModel()];
         }
 
-        $steps = array_values(array_filter(
+        $configured = array_map(
+            fn (string $step): string => $step === self::DEFAULT_STEP ? $this->defaultModel() : $step,
             CsvList::parse(config("ai.{$this->driver()}.chain")) ?? [],
-            fn (string $step): bool => $step === self::LOCAL || $this->has($step),
+        );
+        $steps = array_values(array_filter(
+            $configured,
+            function (string $step): bool {
+                $known = $step === self::LOCAL || $this->has($step);
+                if (! $known) {
+                    Log::warning('ai.chain: unknown step ignored', ['step' => $step, 'driver' => $this->driver()]);
+                }
+
+                return $known;
+            },
         ));
 
         return $steps !== [] ? $steps : [self::LOCAL, $this->defaultModel()];
     }
 
-    /** The model a remote run uses when nothing pins one. */
+    /** The model a remote run uses when nothing pins one: an uncurated one is unpriced, so the cheapest stands in. */
     public function defaultModel(): string
     {
-        return (string) config("ai.{$this->driver()}.default_model");
+        $configured = (string) config("ai.{$this->driver()}.default_model");
+
+        return $this->has($configured) ? $configured : (string) ($this->cheapest()['id'] ?? $configured);
     }
 
     /**

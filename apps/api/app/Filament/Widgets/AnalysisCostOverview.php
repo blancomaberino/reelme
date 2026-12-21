@@ -16,7 +16,8 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
  * on average. The fallback rate is the one to watch — 04 §8 treats a sustained
  * rate above 30% as a warning, because it means the first (cheapest) step is
  * failing or unsure and the cost curve has quietly changed shape while
- * everything still looks like it is working.
+ * everything still looks like it is working. Pinned models and runs from before
+ * a change of chain count too (AnalysisCosts::summary()).
  */
 class AnalysisCostOverview extends StatsOverviewWidget
 {

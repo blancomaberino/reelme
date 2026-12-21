@@ -1,11 +1,13 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
+import { Alert } from 'react-native';
 
 import SettingsScreen from '../index';
 import { api } from '@/api/client';
 import type { AnalysisModel } from '@/api/influencers';
+import { queryKeys } from '@/api/keys';
 import type { Me } from '@/api/types';
 import { useSessionStore } from '@/stores/session';
 import { makeMe } from '@/test/me-fixture';
@@ -67,6 +69,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  onlineManager.setOnline(true);
+  jest.restoreAllMocks();
   mock.restore();
   qc.clear();
 });
@@ -76,10 +80,10 @@ it('names every model, says where it runs and what it costs', async () => {
 
   // The whole label at once: a row that lost any part of it reads as broken.
   expect((await row('auto')).props.accessibilityLabel).toBe(
-    'Automatic, Starts with the cheapest and moves up only if needed, Low cost',
+    'Automatic, Starts with a low-cost model and moves up only if needed, Low cost',
   );
   expect((await row('qwen2.5-vl:7b')).props.accessibilityLabel).toBe(
-    'qwen2.5-vl:7b, Runs on Reelmap’s own server, Free',
+    'qwen2.5-vl:7b, Reelmap’s own server; uses a hosted model if it can’t answer, Free',
   );
   expect((await row('claude-sonnet-5-5')).props.accessibilityLabel).toBe('Claude Sonnet 5.5, Anthropic, Medium cost');
   expect((await row('claude-opus-5-5')).props.accessibilityLabel).toBe('Claude Opus 5.5, Anthropic, High cost');
@@ -129,6 +133,49 @@ it('keeps a stored model that left the catalog on screen, unselectable', async (
 
   fireEvent.press(missing);
   expect(mock.history.put).toHaveLength(0);
+});
+
+it('keeps the loaded list when a later refresh fails', async () => {
+  render(<SettingsScreen />, { wrapper: Providers });
+  await row('auto');
+  mock.onGet('/analysis/models').reply(500);
+
+  await act(() => qc.refetchQueries({ queryKey: queryKeys.analysisModels() }));
+
+  expect(qc.getQueryState(queryKeys.analysisModels())?.status).toBe('error');
+  expect(screen.getByTestId('settings-model-auto')).toBeTruthy();
+  expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
+});
+
+it('says so when it is offline with nothing loaded yet', async () => {
+  onlineManager.setOnline(false);
+
+  render(<SettingsScreen />, { wrapper: Providers });
+
+  expect(await screen.findByText('No connection. Check your network and try again.')).toBeTruthy();
+});
+
+it('loads the list again on retry', async () => {
+  mock.onGet('/analysis/models').reply(500);
+  render(<SettingsScreen />, { wrapper: Providers });
+  const retry = await screen.findByText('Try again');
+
+  mock.onGet('/analysis/models').reply(200, { data: { models: MODELS } });
+  fireEvent.press(retry);
+
+  expect(await row('auto')).toBeTruthy();
+});
+
+it('tells the user when a pick is refused, and re-reads the list', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mock.onPut('/me/analysis-preference').reply(422);
+
+  render(<SettingsScreen />, { wrapper: Providers });
+  fireEvent.press(await row('qwen2.5-vl:7b'));
+
+  await waitFor(() => expect(alert).toHaveBeenCalledWith('Something went wrong. Please try again.'));
+  await waitFor(() => expect(mock.history.get.filter((r) => r.url === '/analysis/models')).toHaveLength(2));
+  expect((await row('auto')).props.accessibilityState).toMatchObject({ selected: true, checked: true });
 });
 
 it('says the catalog failed to load, and does not call the stored model unavailable', async () => {

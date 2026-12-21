@@ -47,6 +47,7 @@ class ForceReprocessShare
             }
 
             $share->published_place_source_id = null;
+            $share->analysis_run_id = null; // the purged answer is no longer the chosen one
             $share->save();
 
             // Bypass the terminal-state guard: reset to the resume stage's entry

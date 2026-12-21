@@ -571,10 +571,10 @@ export const en = {
   'influencer.claim.backToProfile': 'Back to profile',
 
   'settings.model': 'Analysis model',
-  'settings.modelHint': 'Which AI reads your shared posts.',
+  'settings.modelHint': 'Which AI reads your shared posts. Higher-cost models use up your daily analysis limit sooner.',
   'settings.modelAuto': 'Automatic',
-  'settings.modelAutoHint': 'Starts with the cheapest and moves up only if needed',
-  'settings.modelLocal': 'Runs on Reelmap’s own server',
+  'settings.modelAutoHint': 'Starts with a low-cost model and moves up only if needed',
+  'settings.modelLocal': 'Reelmap’s own server; uses a hosted model if it can’t answer',
   'settings.modelCost.free': 'Free',
   'settings.modelCost.cheap': 'Low cost',
   'settings.modelCost.standard': 'Medium cost',

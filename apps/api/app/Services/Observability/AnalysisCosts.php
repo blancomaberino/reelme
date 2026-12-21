@@ -93,7 +93,7 @@ class AnalysisCosts
             ->whereNotNull('finished_at')
             ->where('finished_at', '>=', $since)
             ->groupBy('model', 'engine')
-            ->orderByDesc('cost')
+            ->orderByRaw('cost DESC NULLS LAST')
             ->get()
             ->map(fn ($row) => [
                 'model' => (string) $row->model,
@@ -119,7 +119,7 @@ class AnalysisCosts
             ->whereNotNull('analysis_runs.finished_at')
             ->where('analysis_runs.finished_at', '>=', $since)
             ->groupBy('shares.user_id', 'users.username')
-            ->orderByDesc('cost')
+            ->orderByRaw('cost DESC NULLS LAST')
             ->limit($limit)
             ->get()
             ->map(fn ($row) => [
@@ -138,7 +138,9 @@ class AnalysisCosts
      * routing order (`first_step`: Haiku by default, local under local_first).
      * 04 §8 treats a sustained rate above 30% as a warning: the first step is
      * failing or unsure, and the cost curve has quietly changed shape while
-     * everything still looks like it is working.
+     * everything still looks like it is working. It also counts pinned-model runs
+     * and every run from before a change of chain, so it reads high until the
+     * window has rolled past one.
      *
      * @return array{spend_usd: float, runs: int, first_step: string, fallback_rate: float|null, avg_cost_usd: float|null}
      */

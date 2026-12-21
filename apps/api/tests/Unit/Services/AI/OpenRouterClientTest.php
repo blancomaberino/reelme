@@ -120,3 +120,19 @@ it('throws EngineUnavailable when no API key is configured', function () {
 
     openRouter()->generate(orRequest(), 'google/gemini-2.0-flash-001');
 })->throws(EngineUnavailable::class);
+
+it('honours a per-call timeout, and falls back to the configured one', function () {
+    config()->set('ai.openrouter.timeout', 180);
+    $timeouts = [];
+    Http::fake(function ($request, array $options) use (&$timeouts) {
+        $timeouts[] = $options['timeout'];
+
+        return Http::response(['choices' => [['message' => ['content' => 'ok']]]]);
+    });
+    $ask = fn (?float $seconds) => (new OpenRouterClient(new CuratedModels))->generate(new GenerationRequest('s', [GenerationPart::text('u')], timeoutSeconds: $seconds));
+
+    $ask(30.0);
+    $ask(null);
+
+    expect($timeouts)->toBe([30, 180]);
+});

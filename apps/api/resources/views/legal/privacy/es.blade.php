@@ -126,7 +126,7 @@
       </tr>
       <tr>
         <td>Analizar las publicaciones que compartís y ubicar los lugares</td>
-        <td>Enlaces compartidos, video y audio de la publicación</td>
+        <td>Enlaces compartidos, video, audio y texto de la publicación, y la cuenta que la publicó</td>
         <td>Ejecución del contrato</td>
       </tr>
       <tr>
@@ -164,16 +164,19 @@
   <p>
     Cuando compartís una publicación con Reelmap, esto es exactamente lo que pasa: descargamos el contenido
     público de esa publicación, extraemos algunos fotogramas y el audio, transcribimos el audio a texto y
-    le pasamos esos fotogramas, esa transcripción y el texto de la publicación a un modelo de inteligencia artificial que identifica de
-    qué lugar se está hablando. Con ese resultado buscamos el local en Google Places para obtener su
+    le pasamos esos fotogramas, esa transcripción, el texto de la publicación y el nombre y @usuario de la
+    cuenta que la publicó a un modelo de inteligencia artificial que identifica de qué lugar se está hablando. Con ese resultado buscamos el local en Google Places para obtener su
     dirección y coordenadas.
   </p>
   <div class="note">
     <p>
       El modelo que hace ese trabajo es <strong>Claude</strong>, de <strong>Anthropic</strong>, un proveedor
-      externo: los fotogramas, la transcripción y el texto de la publicación salen de nuestros servidores
-      hacia Anthropic para que los analice. Si Anthropic no está disponible, el análisis puede correr en un
-      modelo de nuestra propia infraestructura. Podés ver y elegir el modelo en
+      externo: los fotogramas, la transcripción, el texto de la publicación y el nombre y @usuario de la
+      cuenta que la publicó salen de nuestros servidores hacia Anthropic para que los analice. Si tenemos que
+      pasar a nuestro proveedor de respaldo, <strong>OpenRouter</strong>, esos mismos datos van a ese
+      proveedor. El análisis también puede correr en un modelo de nuestra propia infraestructura, por ejemplo
+      cuando el proveedor no está disponible o su respuesta no es lo bastante segura. Si elegís vos ese modelo
+      y no logra una respuesta confiable, el análisis pasa al proveedor externo. Podés ver y elegir el modelo en
       <em>Ajustes → Modelo de análisis</em>.
     </p>
   </div>
@@ -215,7 +218,9 @@
   <ul>
     <li><strong>Google Places</strong> — para resolver la dirección y las coordenadas de un local.</li>
     <li><strong>Instagram, YouTube, TikTok y X</strong> — para leer los datos públicos de la publicación que compartiste.</li>
-    <li><strong>Anthropic</strong> (Claude) — analiza los fotogramas, la transcripción y el texto de un video compartido (ver la sección anterior).</li>
+    <li><strong>Anthropic</strong> (Claude) — analiza los fotogramas, la transcripción y el texto de un video
+      compartido, y el nombre y @usuario de la cuenta que lo publicó (ver <a href="#ia">Cómo se analiza lo que compartís</a>).</li>
+    <li><strong>OpenRouter</strong> — nuestro proveedor de respaldo para ese mismo análisis, con los mismos datos.</li>
     <li><strong>Stripe</strong> — verificación de identidad y pagos a creadores.</li>
     <li><strong>Expo, Apple y Google</strong> — para entregar las notificaciones push a tu dispositivo.</li>
     <li><strong>Sentry</strong> — reportes de error, sin datos personales.</li>

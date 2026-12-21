@@ -9,7 +9,7 @@ use Illuminate\Http\JsonResponse;
 
 /**
  * GET /api/v1/analysis/models — the merged model catalog the app's picker
- * renders: `auto` first, live Ollama vision models, curated OpenRouter models.
+ * renders: `auto` first, live Ollama vision models, the active hosted driver's curated models.
  */
 class ModelController extends Controller
 {

@@ -21,8 +21,8 @@ use Throwable;
 
 /**
  * The pipeline's brain (04 §5): assembles the multimodal prompt, drives the
- * ModelRouter (cheapest engine first, all spend booked as analysis_runs), enforces the extraction schema with a bounded repair loop, and
- * gates the share toward `review` or onward to ResolvePlace.
+ * ModelRouter (cheapest engine first, all spend booked as analysis_runs),
+ * enforces the extraction schema with a bounded repair loop, and gates the share toward `review` or onward to ResolvePlace.
  *
  * Status handling: this stage runs while the share is `fetching` and only
  * advances it on success — to `analyzing` (chain continues) or `review` (parked).
@@ -47,6 +47,9 @@ class ExtractPlaceData extends PipelineStubJob
      * run row left `running`.
      */
     public int $timeout = 900;
+
+    /** @var array<int, int> */
+    public array $backoff = [30, 180, 600];
 
     /**
      * @param  bool  $force  Admin reprocess (T-072): re-run the LLM even when a
@@ -372,8 +375,15 @@ class ExtractPlaceData extends PipelineStubJob
         }
 
         $decoded = json_decode($block, true);
+        if (! is_array($decoded)) {
+            return null;
+        }
 
-        return is_array($decoded) ? $decoded : null;
+        // Parseable is not storable: a number past the float range decodes to INF,
+        // which json_encode refuses, and jsonb rejects NUL. Same as unparseable.
+        $encoded = json_encode($decoded);
+
+        return $encoded === false || str_contains($encoded, '\u0000') ? null : $decoded;
     }
 
     private function firstBalancedObject(string $text): ?string

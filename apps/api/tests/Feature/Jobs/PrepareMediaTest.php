@@ -10,6 +10,7 @@ use App\Services\Media\Images\PostImageIngestor;
 use App\Services\Media\MediaProcessingException;
 use App\Services\Media\MediaProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -250,4 +251,42 @@ it('throws MediaProcessingException on corrupt input (mapped to ffmpeg_error)', 
     (new PrepareMedia($share->id))->failed(new MediaProcessingException('boom'));
     expect($share->fresh()->status)->toBe(ShareStatus::Failed)
         ->and($share->fresh()->failure_reason)->toBe('ffmpeg_error');
+});
+
+/** Runs ffmpeg to build a clip, stores it as a share's original, prepares it; returns the frame assets. */
+function framesOfClip(array $ffmpegArgs): Collection
+{
+    $clip = tempnam(sys_get_temp_dir(), 'clip_').'.mp4';
+    Process::run(['ffmpeg', '-y', '-v', 'error', ...$ffmpegArgs, '-pix_fmt', 'yuv420p', $clip])->throw();
+    $share = shareWithOriginal();
+    Storage::disk(ORIGINALS)->put("media/{$share->id}/original/orig.mp4", (string) file_get_contents($clip));
+    @unlink($clip);
+
+    runPrepare($share->id);
+
+    return $share->sourcePost->mediaAssets()->where('kind', MediaKind::Keyframe->value)->orderBy('frame_at_ms')->get();
+}
+
+it('samples to the end of the picture when the audio outlasts it', function () {
+    $times = framesOfClip(['-f', 'lavfi', '-i', 'testsrc2=s=320x240:d=5:r=10', '-f', 'lavfi', '-i', 'sine=d=8'])
+        ->pluck('frame_at_ms')->all();
+
+    expect($times)->toHaveCount(8)
+        ->and(end($times))->toBe(4_500);
+});
+
+it('skips a sample the clip has no frame for instead of failing the share', function () {
+    // 1 fps: the last frame starts at 9 s, so the closing sample (9.5 s) has none.
+    $times = framesOfClip(['-f', 'lavfi', '-i', 'testsrc2=s=320x240:d=10:r=1'])->pluck('frame_at_ms')->all();
+
+    expect($times)->toHaveCount(7)
+        ->and(end($times))->toBeLessThanOrEqual(9_000);
+});
+
+it('caps the longest edge of a vertical reel, which is its height', function () {
+    config()->set('media.keyframe_longest_edge', 640);
+
+    $frame = framesOfClip(['-f', 'lavfi', '-i', 'color=c=red:s=720x1280:d=2:r=10'])->first();
+
+    expect([$frame->width, $frame->height])->toBe([360, 640]);
 });
