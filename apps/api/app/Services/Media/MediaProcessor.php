@@ -16,10 +16,11 @@ class MediaProcessor
 {
     /**
      * JPEG encoder options for every still we write. The explicit full-range
-     * pixel format is required since FFmpeg 8: its mjpeg encoder refuses
-     * limited-range YUV, and when scene detection selects no frames it opens
-     * the encoder with the source's limited range and fails instead of writing
-     * nothing (which is what lets the uniform-sampling fallback run).
+     * pixel format is required by newer FFmpeg (7.1 and 8.0 fail without it, 6.1
+     * does not): the mjpeg encoder refuses limited-range YUV, and when scene
+     * detection selects no frames it opens the encoder with the source's limited
+     * range and fails instead of writing nothing (which is what lets the
+     * uniform-sampling fallback run).
      */
     private const JPEG_OUT = ['-pix_fmt', 'yuvj420p', '-q:v', '3'];
 

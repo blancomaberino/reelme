@@ -55,7 +55,7 @@ the servers.
 - [ ] **Redis** — queue, cache and sessions.
 - [ ] **Meilisearch** — search and people-search.
 - [ ] **Horizon daemon** + **scheduler cron**.
-- [ ] **`ffmpeg` and `yt-dlp` installed ON THE WORKER**, not just the web box.
+- [ ] **`ffmpeg` (>= 5.1) and `yt-dlp` installed ON THE WORKER**, not just the web box.
       The pipeline shells out to them from queued jobs.
 - [ ] **Ollama host**, reachable *from the worker*.
 - [ ] **Two private buckets** with the `originals/` lifecycle rule at the
