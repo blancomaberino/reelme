@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AnalysisRun;
 use App\Models\Follow;
 use App\Models\Influencer;
 use App\Models\MediaAsset;
@@ -11,7 +12,6 @@ use App\Models\Share;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 
@@ -37,14 +37,16 @@ function placeOnEverySurface(User $me): Place
         'opening_hours_periods_json' => [['open' => ['day' => 0, 'time' => '0000'], 'close' => null]],
     ]);
     $share = publishedShare($place, sharer: $me);
-    $share->sourcePost->influencer()->associate(Influencer::factory()->create())->save();
     $share->publishedPlaceSource->update(['is_primary' => true]);
+    $share->sourcePost->update(['caption' => 'Dinner at Narrowed Bar']);
     // Not a thumbnail: the card falls through to the oEmbed poster.
-    MediaAsset::factory()->create(['source_post_id' => $share->source_post_id, 'kind' => 'keyframe']);
+    MediaAsset::factory()->keyframe()->create(['source_post_id' => $share->source_post_id]);
     PlaceList::factory()->for($me)->public()->create()
         ->items()->create(['place_id' => $place->id, 'position' => 1]);
     Offer::factory()->active()->create(['place_id' => $place->id]);
     PlaceClaim::factory()->verified()->create(['place_id' => $place->id, 'user_id' => $me->id]);
+
+    $share->analysisRun()->associate(AnalysisRun::factory()->create(['share_id' => $share->id, 'result_json' => ['name' => 'Narrowed Bar']]))->save();
 
     return $place;
 }
@@ -52,7 +54,7 @@ function placeOnEverySurface(User $me): Place
 it('loads every column its response reads', function (string $url) {
     $me = User::factory()->create(['is_public' => true, 'username' => 'narrow']);
     placeOnEverySurface($me);
-    $url = strtr($url, ['{list}' => PlaceList::sole()->id, '{slug}' => PlaceList::sole()->public_slug, '{share}' => Share::sole()->id, '{influencer}' => Share::sole()->sourcePost->influencer_id]);
+    $url = strtr($url, ['{place}' => Place::sole()->id, '{list}' => PlaceList::sole()->id, '{slug}' => PlaceList::sole()->public_slug, '{share}' => Share::sole()->id, '{influencer}' => Share::sole()->sourcePost->influencer_id]);
     Sanctum::actingAs($me);
 
     // Aliases a query adds only on some surfaces (`distance`, `mine_saved`) are
@@ -71,6 +73,8 @@ it('loads every column its response reads', function (string $url) {
         ->and(array_unique($unloaded))->toBe([]);
 })->with([
     'map' => ['map/places?bbox=-56.20,-34.95,-56.10,-34.85&zoom=16&near=-34.9,-56.16'],
+    'place with its sources' => ['places/{place}?include=sources,offers'],
+    'sources of a place' => ['places/{place}/sources'],
     'browse' => ['places?near=-34.9,-56.16'],
     'my places' => ['me/places'],
     'my venues' => ['me/venues'],
@@ -145,12 +149,10 @@ it('keeps out of my places what another person shared or saved, and what I did n
 
 it('credits a followed account only for its own published shares', function () {
     [$me, $other] = User::factory()->count(2)->create();
-    $sharer = User::factory()->create();
     $followed = Influencer::factory()->create();
     // The person I follow and an influencer I do not follow have the same id.
-    $sameId = Influencer::factory()->create(['id' => $sharer->id + 1000]);
-    DB::table('users')->where('id', $sharer->id)->update(['id' => $sameId->id]);
-    $sharer = User::findOrFail($sameId->id);
+    $sharer = User::factory()->create(['id' => 900001]);
+    $sameId = Influencer::factory()->create(['id' => 900001]);
 
     $share = function (string $name, ?User $by = null, ?Influencer $credit = null, string $status = 'published') {
         $share = publishedShare(Place::factory()->active()->create(['name' => $name]), sharer: $by ?? User::factory()->create());

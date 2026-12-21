@@ -53,7 +53,7 @@ class SourcePost extends Model
     }
 
     /**
-     * A post as cards show it: everything but the transcript, which is most of it.
+     * The columns of a post the API shows. Leaves out the transcript, most of the row.
      *
      * @param  Builder<SourcePost>  $query
      */

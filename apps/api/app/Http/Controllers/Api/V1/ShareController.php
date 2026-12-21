@@ -32,26 +32,27 @@ use Illuminate\Validation\ValidationException;
 class ShareController extends Controller
 {
     /**
-     * Eager-loads for a share response. The nested `place` selects its lat/lng
-     * inline (same expression as MapViewport / PlaceSummaryResource) so
-     * ShareResource reads hydrated coordinates instead of firing a per-place
-     * `Place::coordinates()` point query — the GET /shares N+1 (T-086).
+     * Eager-loads for a share response. Each place comes with its point, or
+     * ShareResource would query for it once per place (T-086). Only the chosen run
+     * comes with its result, which is large and the only one shown.
      *
      * @return array<int|string, string|callable>
      */
     private static function relations(): array
     {
-        $placeOnly = fn ($q) => $q->select(['id', 'share_id', 'place_id']);
+        $sources = fn ($q) => $q->select(['id', 'share_id', 'place_id']);
+        $places = fn ($q) => $q->select(['places.id', 'places.name'])->selectPoint();
 
         return [
             'sourcePost' => fn ($q) => $q->forCard(),
             'sourcePost.influencer',
-            'analysisRuns',
+            'analysisRuns' => fn ($q) => $q->select(['id', 'share_id', 'model', 'status', 'overall_confidence']),
+            'analysisRun' => fn ($q) => $q->select(['id', 'result_json']),
             'stageMetrics',
-            'publishedPlaceSource' => $placeOnly,
-            'publishedPlaceSource.place' => fn ($q) => $q->selectSummary(),
-            'publishedPlaceSources' => $placeOnly,
-            'publishedPlaceSources.place' => fn ($q) => $q->selectSummary(),
+            'publishedPlaceSource' => $sources,
+            'publishedPlaceSource.place' => $places,
+            'publishedPlaceSources' => $sources,
+            'publishedPlaceSources.place' => $places,
         ];
     }
 

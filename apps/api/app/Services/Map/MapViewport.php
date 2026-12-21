@@ -259,7 +259,7 @@ class MapViewport
         return $query
             ->withPoster(['influencer'])
             ->with([
-                'tags' => fn ($q) => $q->orderByDesc('place_tag.confidence')->orderBy('slug'),
+                'tags' => fn ($q) => $q->select(['tags.id', 'tags.slug'])->orderByDesc('place_tag.confidence')->orderBy('slug'),
             ])
             // The offer badge (T-042, 03 §3.3) — shared with the my-places list
             // so the two can never disagree about what "has an offer" means.

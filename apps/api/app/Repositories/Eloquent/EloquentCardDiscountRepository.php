@@ -135,7 +135,7 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
     {
         return Place::query()
             ->select(['id', ...Place::DISCOUNT_MATCH_FIELDS])
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
+            ->selectPoint();
     }
 
     /** @return array{lat: float, lng: float} */

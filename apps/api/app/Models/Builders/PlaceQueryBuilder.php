@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,16 +56,21 @@ class PlaceQueryBuilder extends Builder
         return $this;
     }
 
+    /** The point as `lat` and `lng`, read in the same query instead of one more per place. */
+    public function selectPoint(): self
+    {
+        return $this->selectRaw('ST_Y(places.location::geometry) AS lat, ST_X(places.location::geometry) AS lng');
+    }
+
     /**
-     * The columns of a place in a list or on the map, with its point as `lat` and
-     * `lng`. Leaves out the reviews, gallery and other JSON only the detail shows,
+     * The columns of a place in a list or on the map, with its point. Leaves out the reviews, gallery and other JSON only the detail shows,
      * which are most of the row. A column missing here reads as null, so a field
      * added to a card is added here too.
      */
     public function selectSummary(): self
     {
         return $this->select(array_map(fn (string $column) => 'places.'.$column, self::SUMMARY_COLUMNS))
-            ->selectRaw('ST_Y(places.location::geometry) AS lat, ST_X(places.location::geometry) AS lng');
+            ->selectPoint();
     }
 
     /**
@@ -77,7 +83,7 @@ class PlaceQueryBuilder extends Builder
     public function withPoster(array $postRelations = []): self
     {
         return $this->with([
-            'primarySource' => fn ($q) => $q->select(['id', 'place_id', 'source_post_id', 'is_primary']),
+            'primarySource' => fn ($q) => $q->select(['id', 'place_id', 'source_post_id']),
             'primarySource.sourcePost' => fn ($q) => $q->forCard(),
             'primarySource.sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
             ...array_map(fn (string $relation) => 'primarySource.sourcePost.'.$relation, $postRelations),
@@ -468,18 +474,13 @@ class PlaceQueryBuilder extends Builder
     public function followedBy(User $user): self
     {
         // Two sets of ids rather than an OR over both, for the reason in mine().
-        // The status test is on EACH: attribution only through PUBLISHED shares — a
-        // resolved-but-failed share must not whisper "someone you follow was here".
-        // So is the followee type: a user and an influencer can have the same id.
+        // Each needs its own followee type: a user and an influencer can have the same id.
         $followed = fn (string $type) => DB::table('follows')->select('followee_id')
             ->where('follower_user_id', $user->id)->where('followee_type', $type);
-        $published = fn ($ids) => $ids->from('place_sources')->select('place_sources.place_id')
-            ->join('shares', 'shares.id', '=', 'place_sources.share_id')
-            ->where('shares.status', ShareStatus::Published->value);
 
-        $this->whereIn('places.id', fn ($ids) => $published($ids)
+        $this->whereIn('places.id', $this->publishedSources()
             ->whereIn('shares.user_id', $followed('user'))
-            ->union($published(DB::query())
+            ->union($this->publishedSources()
                 ->join('source_posts', 'source_posts.id', '=', 'place_sources.source_post_id')
                 ->whereIn('source_posts.influencer_id', $followed('influencer'))));
 
@@ -546,12 +547,9 @@ class PlaceQueryBuilder extends Builder
                 ->where('hidden_places.user_id', $user->id))
             // One set of ids, not two EXISTS joined by OR: that made Postgres probe
             // every visible place for the few that are mine.
-            ->whereIn('places.id', fn ($ids) => $ids
+            ->whereIn('places.id', $this->publishedSources()
                 // Shared by me through a published share.
-                ->select('place_sources.place_id')->from('place_sources')
-                ->join('shares', 'shares.id', '=', 'place_sources.share_id')
                 ->where('shares.user_id', $user->id)
-                ->where('shares.status', ShareStatus::Published->value)
                 // OR saved to one of my lists.
                 ->union(DB::table('place_list_items')
                     ->select('place_list_items.place_id')
@@ -559,5 +557,16 @@ class PlaceQueryBuilder extends Builder
                     ->where('place_lists.user_id', $user->id)));
 
         return $this;
+    }
+
+    /**
+     * Ids of the places behind PUBLISHED shares. A resolved-but-failed share must
+     * not put a place on a map, nor whisper "someone you follow was here".
+     */
+    private function publishedSources(): QueryBuilder
+    {
+        return DB::table('place_sources')->select('place_sources.place_id')
+            ->join('shares', 'shares.id', '=', 'place_sources.share_id')
+            ->where('shares.status', ShareStatus::Published->value);
     }
 }

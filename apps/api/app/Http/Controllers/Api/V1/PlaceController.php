@@ -180,7 +180,7 @@ class PlaceController extends Controller
             // aggregation reads it for every request (T-157).
             'sources' => fn ($q) => $q
                 ->with('dishes')
-                ->when($withSources, fn ($qq) => $qq->with(['sourcePost.influencer', 'sourcePost.mediaAssets', 'share.user']))
+                ->when($withSources, fn ($qq) => $qq->with(self::attribution()))
                 ->when($invisible !== [], fn ($qq) => $qq
                     ->whereHas('share', fn ($sq) => $sq->whereNotIn('shares.user_id', $invisible)))
                 ->orderByDesc('is_primary')->orderBy('id')->limit(self::SOURCE_CAP),
@@ -236,7 +236,7 @@ class PlaceController extends Controller
         $cursor = KeysetCursor::decode($request->validated('cursor'), 'sources', 1);
 
         $query = $place->sources()
-            ->with(['sourcePost.influencer', 'sourcePost.mediaAssets', 'share.user', 'dishes'])
+            ->with([...self::attribution(), 'dishes'])
             ->orderBy('id');
 
         // A blocked account's contribution drops out of the attribution list
@@ -257,6 +257,21 @@ class PlaceController extends Controller
         $page = KeysetPage::query($query, $limit, 'sources', fn (PlaceSource $last) => [$last->id]);
 
         return ApiResponse::page(PlaceSourceResource::collection($page->items), $page);
+    }
+
+    /**
+     * What {@see PlaceSourceResource} shows of the video and who shared it.
+     *
+     * @return array<int|string, string|callable>
+     */
+    private static function attribution(): array
+    {
+        return [
+            'sourcePost' => fn ($q) => $q->forCard(),
+            'sourcePost.influencer',
+            'sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
+            'share.user',
+        ];
     }
 
     private function visible(): PlaceQueryBuilder
