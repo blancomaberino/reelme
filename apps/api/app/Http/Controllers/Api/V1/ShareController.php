@@ -41,16 +41,17 @@ class ShareController extends Controller
      */
     private static function relations(): array
     {
-        $withCoords = fn ($query) => $query
-            ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
+        $placeOnly = fn ($q) => $q->select(['id', 'share_id', 'place_id']);
 
         return [
+            'sourcePost' => fn ($q) => $q->forCard(),
             'sourcePost.influencer',
             'analysisRuns',
             'stageMetrics',
-            'publishedPlaceSource.place' => $withCoords,
-            'publishedPlaceSources.place' => $withCoords,
+            'publishedPlaceSource' => $placeOnly,
+            'publishedPlaceSource.place' => fn ($q) => $q->selectSummary(),
+            'publishedPlaceSources' => $placeOnly,
+            'publishedPlaceSources.place' => fn ($q) => $q->selectSummary(),
         ];
     }
 

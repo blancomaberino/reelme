@@ -138,8 +138,7 @@ class SearchService
         return Place::query()
             ->publiclyVisible()
             ->whereIn('id', $ids)
-            ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng')
+            ->selectSummary()
             ->get()
             ->sortBy(fn (Place $p) => array_search($p->id, $ids, true))
             ->values();

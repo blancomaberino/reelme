@@ -158,6 +158,7 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
             ->publiclyVisible()
             ->join('place_sources', 'place_sources.place_id', '=', 'places.id')
             ->crossJoin(DB::raw('LATERAL jsonb_array_elements('.Place::DISCOUNTS_JSONB.') AS d'))
+            ->whereRaw(Place::HAS_DISCOUNTS)
             ->whereRaw(Place::DISCOUNT_HAS_TERMS)
             ->selectRaw(Place::DISCOUNT_CARD_SQL.' AS card, places.id AS place_id, 1 AS rank');
 

@@ -36,11 +36,11 @@ class PublishedShareFeed
             })
             ->with([
                 'user',
+                'sourcePost' => fn ($q) => $q->forCard(),
                 'sourcePost.influencer',
-                'sourcePost.mediaAssets',
-                'publishedPlaceSource.place' => fn ($q) => $q
-                    ->select('places.*')
-                    ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng'),
+                'sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
+                'publishedPlaceSource' => fn ($q) => $q->select(['id', 'place_id']),
+                'publishedPlaceSource.place' => fn ($q) => $q->selectSummary(),
             ])
             ->orderByDesc('published_at')
             ->orderByDesc('id');

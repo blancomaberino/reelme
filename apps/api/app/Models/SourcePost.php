@@ -6,6 +6,7 @@ use App\Enums\FetchStatus;
 use App\Enums\Platform;
 use App\Enums\PostPrivacy;
 use Database\Factories\SourcePostFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -49,6 +50,16 @@ class SourcePost extends Model
             'posted_at' => 'datetime',
             'fetched_at' => 'datetime',
         ];
+    }
+
+    /**
+     * A post as cards show it: everything but the transcript, which is most of it.
+     *
+     * @param  Builder<SourcePost>  $query
+     */
+    public function scopeForCard(Builder $query): void
+    {
+        $query->select(['id', 'platform', 'url', 'caption', 'influencer_id', 'oembed_json', 'fetch_status', 'posted_at']);
     }
 
     /** @return BelongsTo<Influencer, $this> */

@@ -16,7 +16,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The Place query vocabulary (T-106), moved off the model.
@@ -35,6 +35,13 @@ use Illuminate\Support\Facades\Schema;
  */
 class PlaceQueryBuilder extends Builder
 {
+    /** What a place card or pin shows, and the columns its cursor and sort read. */
+    private const SUMMARY_COLUMNS = [
+        'id', 'name', 'slug', 'status', 'cuisine_primary', 'price_range',
+        'city', 'country_code', 'image_url', 'thumbnail_url', 'shares_count', 'google_rating',
+        'google_rating_count', 'opening_hours_periods_json', 'timezone', 'created_at',
+    ];
+
     /**
      * Places visible on public read surfaces (map, browse index): pending +
      * active — a first auto-publish is on the map immediately (02 §3.8, the
@@ -49,18 +56,45 @@ class PlaceQueryBuilder extends Builder
     }
 
     /**
+     * The columns of a place in a list or on the map, with its point as `lat` and
+     * `lng`. Leaves out the reviews, gallery and other JSON only the detail shows,
+     * which are most of the row. A column missing here reads as null, so a field
+     * added to a card is added here too.
+     */
+    public function selectSummary(): self
+    {
+        return $this->select(array_map(fn (string $column) => 'places.'.$column, self::SUMMARY_COLUMNS))
+            ->selectRaw('ST_Y(places.location::geometry) AS lat, ST_X(places.location::geometry) AS lng');
+    }
+
+    /**
+     * Load what a card needs to fall back to the video's own picture, and any
+     * other relations of the post. Name those here, not in a second `with()`:
+     * Laravel would replace the narrowed loads with whole rows.
+     *
+     * @param  list<string>  $postRelations
+     */
+    public function withPoster(array $postRelations = []): self
+    {
+        return $this->with([
+            'primarySource' => fn ($q) => $q->select(['id', 'place_id', 'source_post_id', 'is_primary']),
+            'primarySource.sourcePost' => fn ($q) => $q->forCard(),
+            'primarySource.sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
+            ...array_map(fn (string $relation) => 'primarySource.sourcePost.'.$relation, $postRelations),
+        ]);
+    }
+
+    /**
      * Places carrying ALL of the given tag slugs (AND) — each selected tag
      * narrows the results, the way a multi-select filter is expected to (picking
      * more tags returns fewer, not more, places). One EXISTS per distinct slug,
-     * every one required. The place_tag pivot lands in T-031 — until it exists
-     * this is a validated no-op (schema-guarded), so both the map and the browse
-     * index accept tags[] today.
+     * every one required.
      *
      * @param  list<string>  $slugs
      */
     public function allTagSlugs(array $slugs): self
     {
-        if ($slugs === [] || ! Schema::hasTable('place_tag')) {
+        if ($slugs === []) {
             return $this;
         }
 
@@ -415,6 +449,7 @@ class PlaceQueryBuilder extends Builder
                 ->whereRaw("lower(card_discounts.card) {$in}", $cards)
             )->orWhereExists(fn ($sub) => $sub->from('place_sources')
                 ->whereColumn('place_sources.place_id', 'places.id')
+                ->whereRaw(Place::HAS_DISCOUNTS)
                 ->whereRaw(
                     'EXISTS (SELECT 1 FROM jsonb_array_elements('.Place::DISCOUNTS_JSONB.
                     ') AS d WHERE lower('.Place::DISCOUNT_CARD_SQL.") {$in} AND ".Place::DISCOUNT_HAS_TERMS.')',
@@ -432,18 +467,21 @@ class PlaceQueryBuilder extends Builder
      */
     public function followedBy(User $user): self
     {
-        $this->whereExists(fn ($sub) => $sub->from('place_sources')
+        // Two sets of ids rather than an OR over both, for the reason in mine().
+        // The status test is on EACH: attribution only through PUBLISHED shares — a
+        // resolved-but-failed share must not whisper "someone you follow was here".
+        // So is the followee type: a user and an influencer can have the same id.
+        $followed = fn (string $type) => DB::table('follows')->select('followee_id')
+            ->where('follower_user_id', $user->id)->where('followee_type', $type);
+        $published = fn ($ids) => $ids->from('place_sources')->select('place_sources.place_id')
             ->join('shares', 'shares.id', '=', 'place_sources.share_id')
-            ->join('source_posts', 'source_posts.id', '=', 'place_sources.source_post_id')
-            ->whereColumn('place_sources.place_id', 'places.id')
-            // Attribution only through PUBLISHED shares — a resolved-but-
-            // failed share must not whisper "someone you follow was here".
-            ->where('shares.status', ShareStatus::Published->value)
-            ->where(fn ($w) => $w
-                ->whereIn('shares.user_id', fn ($f) => $f->select('followee_id')->from('follows')
-                    ->where('follower_user_id', $user->id)->where('followee_type', 'user'))
-                ->orWhereIn('source_posts.influencer_id', fn ($f) => $f->select('followee_id')->from('follows')
-                    ->where('follower_user_id', $user->id)->where('followee_type', 'influencer'))));
+            ->where('shares.status', ShareStatus::Published->value);
+
+        $this->whereIn('places.id', fn ($ids) => $published($ids)
+            ->whereIn('shares.user_id', $followed('user'))
+            ->union($published(DB::query())
+                ->join('source_posts', 'source_posts.id', '=', 'place_sources.source_post_id')
+                ->whereIn('source_posts.influencer_id', $followed('influencer'))));
 
         return $this;
     }
@@ -506,17 +544,18 @@ class PlaceQueryBuilder extends Builder
             ->whereNotExists(fn ($h) => $h->from('hidden_places')
                 ->whereColumn('hidden_places.place_id', 'places.id')
                 ->where('hidden_places.user_id', $user->id))
-            ->where(fn (Builder $w) => $w
+            // One set of ids, not two EXISTS joined by OR: that made Postgres probe
+            // every visible place for the few that are mine.
+            ->whereIn('places.id', fn ($ids) => $ids
                 // Shared by me through a published share.
-                ->whereExists(fn ($sub) => $sub->from('place_sources')
-                    ->join('shares', 'shares.id', '=', 'place_sources.share_id')
-                    ->whereColumn('place_sources.place_id', 'places.id')
-                    ->where('shares.user_id', $user->id)
-                    ->where('shares.status', ShareStatus::Published->value))
+                ->select('place_sources.place_id')->from('place_sources')
+                ->join('shares', 'shares.id', '=', 'place_sources.share_id')
+                ->where('shares.user_id', $user->id)
+                ->where('shares.status', ShareStatus::Published->value)
                 // OR saved to one of my lists.
-                ->orWhereExists(fn ($sub) => $sub->from('place_list_items')
+                ->union(DB::table('place_list_items')
+                    ->select('place_list_items.place_id')
                     ->join('place_lists', 'place_lists.id', '=', 'place_list_items.place_list_id')
-                    ->whereColumn('place_list_items.place_id', 'places.id')
                     ->where('place_lists.user_id', $user->id)));
 
         return $this;

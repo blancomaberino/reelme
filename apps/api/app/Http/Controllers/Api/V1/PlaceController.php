@@ -69,8 +69,7 @@ class PlaceController extends Controller
         }
 
         $query = $this->visible()
-            ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
+            ->selectSummary();
 
         if ($near !== null) {
             $query->withDistanceFrom($near)->withinRadiusOf($near, $request->radiusM());
