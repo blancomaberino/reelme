@@ -49,7 +49,7 @@ export default function BlockedAccountsScreen() {
     );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={t('block.listTitle')}

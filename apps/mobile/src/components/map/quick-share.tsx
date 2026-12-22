@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   StyleSheet,
@@ -18,6 +17,7 @@ import { useCreateShare } from '@/api/hooks/useCreateShare';
 import { useShareStatus } from '@/api/hooks/useShareStatus';
 import { queryKeys } from '@/api/keys';
 import { isTerminal, type SharePlace } from '@/api/shares';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ShareReviewActions } from '@/components/share/review-actions';
 import { useT } from '@/i18n';
 import { stageKey, stoppedBodyKey, stoppedTitleKey } from '@/lib/share-copy';
@@ -85,7 +85,7 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoider>
         <Pressable style={styles.backdrop} onPress={onClose} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
@@ -140,14 +140,13 @@ export function QuickShareModal({ visible, onClose, onPublished }: Props) {
             </>
           )}
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

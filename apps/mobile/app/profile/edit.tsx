@@ -9,6 +9,7 @@ import { useUpdateMe } from '@/api/hooks/useUpdateMe';
 import { Button } from '@/components/button';
 import { CountryPicker } from '@/components/country-picker';
 import { PickerField, TextField } from '@/components/text-field';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
 import { dateProblem, displayToIso, isoToDisplay, maskDate } from '@/lib/date-input';
@@ -71,88 +72,90 @@ export default function EditProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('editProfile.title')} />
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <TextField label={t('editProfile.name')} value={name} onChangeText={setName} autoCapitalize="words" />
-        <TextField
-          label={t('editProfile.bio')}
-          value={bio}
-          onChangeText={setBio}
-          placeholder={t('editProfile.bioPlaceholder')}
-          autoCapitalize="sentences"
-          multiline
-        />
-        <TextField
-          label={t('editProfile.birthdate')}
-          value={birthdate}
-          onChangeText={(text) => {
-            setBirthdate(maskDate(text));
-            setDateRefused(false);
-          }}
-          placeholder={t('editProfile.birthdatePlaceholder')}
-          keyboardType="number-pad"
-          error={dateRefused ? t(dateProblem(birthdate) ?? 'common.dateIncomplete') : undefined}
-        />
-        {user?.age != null ? <Text style={styles.hint}>{t('editProfile.age', { age: user.age })}</Text> : null}
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <TextField label={t('editProfile.name')} value={name} onChangeText={setName} autoCapitalize="words" />
+          <TextField
+            label={t('editProfile.bio')}
+            value={bio}
+            onChangeText={setBio}
+            placeholder={t('editProfile.bioPlaceholder')}
+            autoCapitalize="sentences"
+            multiline
+          />
+          <TextField
+            label={t('editProfile.birthdate')}
+            value={birthdate}
+            onChangeText={(text) => {
+              setBirthdate(maskDate(text));
+              setDateRefused(false);
+            }}
+            placeholder={t('editProfile.birthdatePlaceholder')}
+            keyboardType="number-pad"
+            error={dateRefused ? t(dateProblem(birthdate) ?? 'common.dateIncomplete') : undefined}
+          />
+          {user?.age != null ? <Text style={styles.hint}>{t('editProfile.age', { age: user.age })}</Text> : null}
 
-        <PickerField
-          label={t('editProfile.country')}
-          value={country?.name}
-          placeholder={t('editProfile.countryPlaceholder')}
-          onPress={() => setPickingCountry(true)}
-          testID="country-field"
-        />
-        <Text style={styles.hint}>{t('editProfile.countryHint')}</Text>
+          <PickerField
+            label={t('editProfile.country')}
+            value={country?.name}
+            placeholder={t('editProfile.countryPlaceholder')}
+            onPress={() => setPickingCountry(true)}
+            testID="country-field"
+          />
+          <Text style={styles.hint}>{t('editProfile.countryHint')}</Text>
 
-        <TagEditor
-          label={t('editProfile.topics')}
-          placeholder={t('editProfile.topicsPlaceholder')}
-          items={topics}
-          onChange={setTopics}
-          addLabel={t('editProfile.add')}
-          c={c}
-          styles={styles}
-        />
-        <TagEditor
-          label={t('editProfile.foods')}
-          placeholder={t('editProfile.foodsPlaceholder')}
-          items={foods}
-          onChange={setFoods}
-          addLabel={t('editProfile.add')}
-          c={c}
-          styles={styles}
-        />
+          <TagEditor
+            label={t('editProfile.topics')}
+            placeholder={t('editProfile.topicsPlaceholder')}
+            items={topics}
+            onChange={setTopics}
+            addLabel={t('editProfile.add')}
+            c={c}
+            styles={styles}
+          />
+          <TagEditor
+            label={t('editProfile.foods')}
+            placeholder={t('editProfile.foodsPlaceholder')}
+            items={foods}
+            onChange={setFoods}
+            addLabel={t('editProfile.add')}
+            c={c}
+            styles={styles}
+          />
 
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>{t('editProfile.privacy')}</Text>
-          <View style={styles.privacyGroup}>
-            <PrivacyOption
-              title={t('editProfile.public')}
-              hint={t('editProfile.publicHint')}
-              icon="earth"
-              selected={isPublic}
-              onPress={() => setIsPublic(true)}
-              c={c}
-              styles={styles}
-            />
-            <PrivacyOption
-              title={t('editProfile.private')}
-              hint={t('editProfile.privateHint')}
-              icon="lock-closed"
-              selected={!isPublic}
-              onPress={() => setIsPublic(false)}
-              c={c}
-              styles={styles}
-            />
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>{t('editProfile.privacy')}</Text>
+            <View style={styles.privacyGroup}>
+              <PrivacyOption
+                title={t('editProfile.public')}
+                hint={t('editProfile.publicHint')}
+                icon="earth"
+                selected={isPublic}
+                onPress={() => setIsPublic(true)}
+                c={c}
+                styles={styles}
+              />
+              <PrivacyOption
+                title={t('editProfile.private')}
+                hint={t('editProfile.privateHint')}
+                icon="lock-closed"
+                selected={!isPublic}
+                onPress={() => setIsPublic(false)}
+                c={c}
+                styles={styles}
+              />
+            </View>
           </View>
-        </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Button title={t('editProfile.save')} onPress={save} loading={update.isPending} />
-      </ScrollView>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Button title={t('editProfile.save')} onPress={save} loading={update.isPending} />
+        </ScrollView>
+      </KeyboardAvoider>
 
       {/* A sibling of the scrollable, not a child of it: the Modal host is still
           a flex child and would add the container's `gap` as dead scroll. */}

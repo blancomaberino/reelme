@@ -93,6 +93,7 @@ export default function SearchScreen() {
           data={rows}
           keyExtractor={(row) => row.key}
           getItemType={(row) => row.type}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           renderItem={({ item }) => <RowView row={item} styles={styles} c={c} />}

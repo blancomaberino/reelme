@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useInviteFriends } from '@/api/hooks/useInviteFriends';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
 import { type Palette, useColors } from '@/theme/colors';
@@ -47,69 +48,71 @@ export default function InviteScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('invite.title')} />
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.hint}>{t('invite.hint')}</Text>
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <Text style={styles.hint}>{t('invite.hint')}</Text>
 
-        <View style={styles.inputRow}>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            onSubmitEditing={addEmail}
-            placeholder={t('invite.placeholder')}
-            placeholderTextColor={c.muted}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            returnKeyType="done"
-            style={styles.input}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('invite.add')}
-            onPress={addEmail}
-            disabled={email.trim() === ''}
-            style={({ pressed }) => [styles.addButton, email.trim() === '' && styles.addDisabled, pressed && styles.pressed]}
-          >
-            <Ionicons name="add" size={20} color={c.onPrimary} />
-          </Pressable>
-        </View>
-
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-
-        {emails.length > 0 ? (
-          <View style={styles.chips}>
-            {emails.map((e) => (
-              <View key={e} style={styles.chip}>
-                <Text style={styles.chipLabel} numberOfLines={1}>
-                  {e}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('invite.remove', { email: e })}
-                  onPress={() => removeEmail(e)}
-                  hitSlop={8}
-                  style={styles.remove}
-                >
-                  <Ionicons name="close" size={14} color={c.secondary} />
-                </Pressable>
-              </View>
-            ))}
+          <View style={styles.inputRow}>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              onSubmitEditing={addEmail}
+              placeholder={t('invite.placeholder')}
+              placeholderTextColor={c.muted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              returnKeyType="done"
+              style={styles.input}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('invite.add')}
+              onPress={addEmail}
+              disabled={email.trim() === ''}
+              style={({ pressed }) => [styles.addButton, email.trim() === '' && styles.addDisabled, pressed && styles.pressed]}
+            >
+              <Ionicons name="add" size={20} color={c.onPrimary} />
+            </Pressable>
           </View>
-        ) : null}
-      </ScrollView>
 
-      <View style={styles.footer}>
-        <Button
-          title={t('invite.send')}
-          onPress={send}
-          loading={invite.isPending}
-          disabled={emails.length === 0}
-        />
-      </View>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+
+          {emails.length > 0 ? (
+            <View style={styles.chips}>
+              {emails.map((e) => (
+                <View key={e} style={styles.chip}>
+                  <Text style={styles.chipLabel} numberOfLines={1}>
+                    {e}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('invite.remove', { email: e })}
+                    onPress={() => removeEmail(e)}
+                    hitSlop={8}
+                    style={styles.remove}
+                  >
+                    <Ionicons name="close" size={14} color={c.secondary} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Button
+            title={t('invite.send')}
+            onPress={send}
+            loading={invite.isPending}
+            disabled={emails.length === 0}
+          />
+        </View>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }

@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-# One in-flight run per ref; a new push cancels the previous run.
+# One in-flight run per PR; a new push cancels the previous run. On `main` every
+# commit keeps its own: `android-build` runs only for the push that changed its
+# inputs, so cancelling that one would leave the change never built.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -38,7 +40,8 @@ permissions:
 
 jobs:
   # Detect which areas a PR touches so unrelated jobs skip. On `main` pushes
-  # every job runs regardless (see each job's `if`) — the M0 exit criterion.
+  # every job but `android-build` runs regardless (see each job's `if`) — the M0
+  # exit criterion.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -47,6 +50,7 @@ jobs:
       api: ${{ steps.filter.outputs.api }}
       mobile: ${{ steps.filter.outputs.mobile }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      android: ${{ steps.filter.outputs.android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,6 +82,14 @@ jobs:
             contracts:
               - 'packages/contracts/**'
               - 'package.json'
+              - 'package-lock.json'
+              - '.github/workflows/ci.yml'
+            # Only what can change the NATIVE Android project. A Gradle build
+            # costs minutes, and a .tsx edit cannot break it.
+            android:
+              - 'apps/mobile/app.config.ts'
+              - 'apps/mobile/package.json'
+              - 'apps/mobile/assets/**'
               - 'package-lock.json'
               - '.github/workflows/ci.yml'
             mobile:
@@ -264,3 +276,55 @@ jobs:
 
       - name: Tests (Jest)
         run: npm test -w apps/mobile -- --ci
+
+  # The iOS app is built by whoever runs it on a Mac; nobody was building the
+  # Android one, so a plugin or dependency that breaks Gradle went unnoticed.
+  # No secrets, so what they switch on (Firebase, Sentry) is not compiled here,
+  # and neither is a release build.
+  android-build:
+    name: Android build
+    needs: changes
+    # The one job that does NOT run on every push to main: Gradle costs more than
+    # the rest of this file together, and only these inputs can change its result.
+    if: ${{ needs.changes.outputs.android == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # see the note above
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Keyed by hand: setup-java's own Gradle cache hashes Gradle files, and
+      # there are none until prebuild has run.
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Generate the native project
+        run: npx expo prebuild --platform android --no-install
+        working-directory: apps/mobile
+
+      # One ABI: this proves it compiles and links, it is not a release.
+      - name: Assemble debug
+        run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
+        working-directory: apps/mobile/android

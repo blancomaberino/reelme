@@ -47,3 +47,11 @@ graphify-out/
 
 # Maestro E2E screenshot output (apps/mobile/.maestro flows write here).
 build/maestro/
+
+# Firebase and Google service credentials, anywhere: this repo is public.
+# Google's default name for a downloaded key is <project>-<hash>.json, which no
+# pattern catches: download those outside the repo.
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*-firebase-adminsdk-*.json

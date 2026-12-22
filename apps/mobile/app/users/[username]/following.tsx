@@ -36,7 +36,7 @@ export default function FollowingScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('profileUser.following')} />
       <FollowList rows={rows} isLoading={isLoading} isError={isError} emptyText={t('profileUser.noFollowing')} />

@@ -183,7 +183,7 @@ export default function NotificationsScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={t('notifications.title')}
@@ -446,9 +446,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
     loading: { paddingVertical: space.xl },
-    // xxl, matching the offers list: `edges` covers only the top, so the last
-    // row needs room to clear the home indicator instead of ending under it.
-    list: { paddingHorizontal: space.md, paddingBottom: space.xxl },
+    list: { paddingHorizontal: space.md, paddingBottom: space.lg },
     markAll: { ...type.bodySm, color: c.primary, fontWeight: '700' },
     sectionHeader: {
       ...type.caption,

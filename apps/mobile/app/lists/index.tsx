@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCreateList, useLists } from '@/api/hooks/useLists';
 import { useT } from '@/i18n';
 import { fonts, type Palette, useColors } from '@/theme/colors';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 
 /** The viewer's place lists (T-062), reachable from Profile. */
@@ -32,7 +33,7 @@ export default function ListsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={t('lists.title')}
@@ -43,58 +44,60 @@ export default function ListsScreen() {
         }
       />
 
-      {creating ? (
-        <View style={styles.createRow}>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-            placeholder={t('lists.namePlaceholder')}
-            placeholderTextColor={c.placeholder}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={submit}
-          />
-          <Pressable accessibilityRole="button" accessibilityLabel={t('lists.create')} onPress={submit} style={styles.createBtn}>
-            <Text style={styles.createBtnText}>{t('lists.create')}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {isLoading ? (
-        <ActivityIndicator color={c.primary} style={styles.loading} />
-      ) : (lists ?? []).length === 0 ? (
-        <View style={styles.empty}>
-          <Ionicons name="bookmark-outline" size={40} color={c.muted} />
-          <Text style={styles.emptyText}>{t('lists.empty')}</Text>
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={styles.list}>
-          {(lists ?? []).map((l) => (
-            <Pressable
-              key={l.id}
-              accessibilityRole="button"
-              accessibilityLabel={l.name}
-              onPress={() => router.push({ pathname: '/lists/[id]', params: { id: l.id, name: l.name } })}
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-            >
-              <View style={styles.rowIcon}>
-                <Ionicons name="albums-outline" size={22} color={c.primary} />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowName} numberOfLines={1}>
-                  {l.name}
-                </Text>
-                <Text style={styles.rowSub}>
-                  {t('lists.itemsCount', { count: l.items_count })}
-                  {l.is_public ? ` · ${t('lists.public')}` : ''}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={c.muted} />
+      <KeyboardAvoider>
+        {creating ? (
+          <View style={styles.createRow}>
+            <TextInput
+              style={styles.input}
+              value={name}
+              onChangeText={setName}
+              placeholder={t('lists.namePlaceholder')}
+              placeholderTextColor={c.placeholder}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={submit}
+            />
+            <Pressable accessibilityRole="button" accessibilityLabel={t('lists.create')} onPress={submit} style={styles.createBtn}>
+              <Text style={styles.createBtnText}>{t('lists.create')}</Text>
             </Pressable>
-          ))}
-        </ScrollView>
-      )}
+          </View>
+        ) : null}
+
+        {isLoading ? (
+          <ActivityIndicator color={c.primary} style={styles.loading} />
+        ) : (lists ?? []).length === 0 ? (
+          <View style={styles.empty}>
+            <Ionicons name="bookmark-outline" size={40} color={c.muted} />
+            <Text style={styles.emptyText}>{t('lists.empty')}</Text>
+          </View>
+        ) : (
+          <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+            {(lists ?? []).map((l) => (
+              <Pressable
+                key={l.id}
+                accessibilityRole="button"
+                accessibilityLabel={l.name}
+                onPress={() => router.push({ pathname: '/lists/[id]', params: { id: l.id, name: l.name } })}
+                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              >
+                <View style={styles.rowIcon}>
+                  <Ionicons name="albums-outline" size={22} color={c.primary} />
+                </View>
+                <View style={styles.rowBody}>
+                  <Text style={styles.rowName} numberOfLines={1}>
+                    {l.name}
+                  </Text>
+                  <Text style={styles.rowSub}>
+                    {t('lists.itemsCount', { count: l.items_count })}
+                    {l.is_public ? ` · ${t('lists.public')}` : ''}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={c.muted} />
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }

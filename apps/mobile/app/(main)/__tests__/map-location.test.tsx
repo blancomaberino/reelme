@@ -149,6 +149,7 @@ describe('opening viewport', () => {
       latitudeDelta: 0.02,
       longitudeDelta: 0.02,
     });
+    expect(watchPos.mock.calls.at(-1)?.[0].mayShowUserSettingsDialog).toBe(false);
   });
 
   it('falls back to the default region when location is refused, and says why once', async () => {
@@ -350,6 +351,8 @@ describe('locate control', () => {
       { ...FIX, latitudeDelta: 0.02, longitudeDelta: 0.02 },
       350,
     );
+    // A tap may have Android offer to turn location on; opening the map may not.
+    expect(watchPos.mock.calls.at(-1)?.[0].mayShowUserSettingsDialog).toBe(true);
   });
 
   it('ignores a double-tap rather than firing two GPS requests', async () => {

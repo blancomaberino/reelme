@@ -259,6 +259,67 @@ describe('getUserRegion', () => {
     jest.useRealTimers();
   });
 
+  // Stands in for the native module, whose default is to open the dialog.
+  const watchWithDialog = () => {
+    const dialog = jest.fn();
+    lastKnown.mockResolvedValueOnce(null);
+    watchPos.mockImplementationOnce(async (options) => {
+      if (options.mayShowUserSettingsDialog ?? true) dialog();
+      return { remove: jest.fn() };
+    });
+    return dialog;
+  };
+
+  it('does not open the Android location dialog for a read nobody asked for', async () => {
+    const dialog = watchWithDialog();
+
+    await getUserRegion(10);
+
+    expect(watchPos).toHaveBeenCalled();
+    expect(dialog).not.toHaveBeenCalled();
+  });
+
+  it('lets Android offer to turn location on when the user asked for a position', async () => {
+    const dialog = watchWithDialog();
+
+    await getUserRegion(10, undefined, true);
+
+    expect(dialog).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count the time spent reading that dialog against the fix', async () => {
+    jest.useFakeTimers();
+    lastKnown.mockResolvedValueOnce(null);
+    let answer: () => void = () => {};
+    let emit: (l: unknown) => void = () => {};
+    watchPos.mockImplementationOnce((_o, cb) => {
+      emit = cb as typeof emit;
+      return new Promise((res) => { answer = () => res({ remove: jest.fn() } as never); });
+    });
+
+    const pending = getUserRegion(1_000, undefined, true);
+    await jest.advanceTimersByTimeAsync(8_000);
+    answer();
+    await jest.advanceTimersByTimeAsync(900);
+    emit({ coords: { latitude: 5, longitude: 6 } });
+
+    expect(await pending).toMatchObject({ latitude: 5, longitude: 6 });
+    jest.useRealTimers();
+  });
+
+  it('still gives up when no fix follows the answer', async () => {
+    jest.useFakeTimers();
+    lastKnown.mockResolvedValueOnce(null);
+    watchPos.mockResolvedValueOnce({ remove: jest.fn() } as never);
+
+    const done = jest.fn();
+    void getUserRegion(1_000, undefined, true).then(done);
+    await jest.advanceTimersByTimeAsync(1_100);
+
+    expect(done).toHaveBeenCalledWith(null);
+    jest.useRealTimers();
+  });
+
   it('removes the watch once it has its fix', async () => {
     lastKnown.mockResolvedValueOnce(null);
     const remove = jest.fn();

@@ -3,6 +3,24 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 // Dev/prod variants share a codebase but install side-by-side (distinct bundle IDs).
 const IS_DEV = process.env.APP_VARIANT === 'development';
 
+/**
+ * react-native-maps on Android is Google Maps and needs an API key (iOS uses
+ * Apple Maps, no key). With NO key in the manifest the SDK throws as the map
+ * mounts, and the map is the first screen, so the app cannot be opened. A key
+ * Google rejects only leaves the map blank, so builds without the real one carry
+ * a stand-in and everything else still works.
+ *
+ * Except the build that reaches people: there a blank map would hide behind a
+ * green build, so it fails instead. EAS sets both variables on its builders.
+ */
+function googleMapsKey(): string {
+  const key = process.env.GOOGLE_MAPS_ANDROID_KEY;
+  if (!key && process.env.EAS_BUILD_PROFILE === 'production' && process.env.EAS_BUILD_PLATFORM === 'android') {
+    throw new Error('GOOGLE_MAPS_ANDROID_KEY is not set: this production build would ship a blank map.');
+  }
+  return key || 'no-google-maps-key';
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: IS_DEV ? 'Reelmap (Dev)' : 'Reelmap',
@@ -27,12 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: IS_DEV ? 'pet.one.reelmap.dev' : 'pet.one.reelmap',
-    // react-native-maps on Android is Google Maps and needs an API key (iOS uses
-    // Apple Maps, no key). Set GOOGLE_MAPS_ANDROID_KEY to render the map on
-    // Android; omitted (no-op) when unset so builds still work without it.
-    ...(process.env.GOOGLE_MAPS_ANDROID_KEY
-      ? { config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_ANDROID_KEY } } }
-      : {}),
+    config: { googleMaps: { apiKey: googleMapsKey() } },
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -40,6 +53,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    // FCM v1: the Firebase client config Android needs before it can mint a push
+    // token. The file is an EAS file secret, never committed; EAS puts its path
+    // in this variable. Unset, the build still works and push stays off.
+    ...(process.env.GOOGLE_SERVICES_JSON
+      ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
+      : {}),
+    // Permissions the libraries and the template declare and the app never uses.
+    // Both are "special access" in Play review. Brightness is changed for our own
+    // window only (redeem.tsx), which needs no permission; the overlay one is for
+    // the dev menu, and the debug manifest declares it for itself.
+    blockedPermissions: ['android.permission.WRITE_SETTINGS', 'android.permission.SYSTEM_ALERT_WINDOW'],
   },
   web: { output: 'static', favicon: './assets/images/favicon.png' },
   // Localized permission prompts. The base strings below are Spanish (the app's
@@ -80,7 +104,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
      * build time is uploading source maps, and without an org it fails the
      * prebuild rather than degrading — which would break every build for
      * anybody who has not been given Sentry credentials. Same conditional
-     * idiom as GOOGLE_MAPS_ANDROID_KEY above.
+     * idiom as GOOGLE_SERVICES_JSON above.
      *
      * Runtime activation is separate and independent: EXPO_PUBLIC_SENTRY_DSN,
      * read by src/lib/crash-reporting.ts.
@@ -104,7 +128,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       { backgroundColor: '#208AEF', image: './assets/images/splash-icon.png', imageWidth: 76 },
     ],
     'expo-secure-store',
-    'expo-notifications',
+    [
+      'expo-notifications',
+      {
+        // Android draws the status-bar icon from its alpha channel only: the
+        // full-colour app icon would show up as a solid square.
+        icon: './assets/images/notification-icon.png',
+        color: '#208AEF',
+        // The channel src/notifications/push.ts creates and the API targets.
+        defaultChannel: 'default',
+      },
+    ],
     /*
      * Stripe Connect onboarding (T-046, 05 screen #22).
      *
@@ -176,11 +210,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           NSExtensionActivationSupportsText: true,
         },
         // Android 12+ needs an explicit intent filter to appear in the share
-        // sheet; `text/*` catches the shared link/caption (Instagram et al.
-        // share the reel URL as text). No image/video rules in M1 — screen
-        // recordings go through the in-app picker, and media rules would make
-        // Reelmap show up in every photo share sheet.
-        androidIntentFilters: ['text/*'],
+        // sheet; `text/plain` is what Instagram, TikTok, Chrome and WhatsApp
+        // send a link or caption as. Not `text/*`: the native module reads only
+        // `text/plain` as text and treats a .csv or .vcf as a file, so Reelmap
+        // would be offered for those and then open on nothing. (A .txt FILE is
+        // `text/plain` too and still does that: it carries no text.) No image/video
+        // rules in M1 — screen recordings go through the in-app picker, and
+        // media rules would put Reelmap in every photo share sheet.
+        androidIntentFilters: ['text/plain'],
       },
     ],
   ],

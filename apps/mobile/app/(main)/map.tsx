@@ -28,6 +28,7 @@ import {
   syncInitialRegion,
 } from '@/lib/initial-region';
 import { useT } from '@/i18n';
+import { useBackToClose } from '@/lib/use-back-to-close';
 import { useRefreshViewerPosition, useViewerPosition } from '@/lib/use-viewer-position';
 import { useMapFilters } from '@/lib/use-map-filters';
 import { useMapStore } from '@/stores/map';
@@ -161,6 +162,8 @@ function MapCanvas({
   const filters = useMapFilters();
   const selected = useMapStore((s) => s.selected);
   const select = useMapStore((s) => s.select);
+  // Stable, or the sheet would drop and re-add its back listener on every render.
+  const closePreview = useCallback(() => select(null), [select]);
   const clearFacets = useMapStore((s) => s.clearFacets);
   const authed = useSessionStore((s) => s.status === 'authed');
 
@@ -636,7 +639,7 @@ function MapCanvas({
         // When these pins were fetched — the sheet's open/closed cue ages out on
         // it rather than repainting a stale "Abierto" from a persisted query.
         fetchedAt={fetchedAt}
-        onClose={() => select(null)}
+        onClose={closePreview}
         onViewPlace={(id) => {
           select(null);
           router.push({ pathname: '/place/[slug]', params: { slug: id } });
@@ -677,6 +680,7 @@ function PreviewSheet({
   const c = useColors();
   const sheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['32%'], []);
+  useBackToClose(pin !== null, onClose);
 
   return (
     <BottomSheet

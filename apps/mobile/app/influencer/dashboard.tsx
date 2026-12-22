@@ -46,7 +46,7 @@ export default function InfluencerDashboardScreen() {
   const forbidden = query.isError && (query.error as { response?: { status?: number } })?.response?.status === 403;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('earnings.title')} divided />
 
