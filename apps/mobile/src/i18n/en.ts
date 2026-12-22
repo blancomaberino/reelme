@@ -344,7 +344,7 @@ export const en = {
   'groups.seePeople': 'See who is in it',
   'groups.you': 'You',
   'groups.more': 'More about @{{username}}',
-  'groups.owner': 'Started the group',
+  'groups.owner': 'Group owner',
   'groups.addedBy': 'Added by @{{username}}',
   'groups.addedByYou': 'Added by you',
   'groups.emptyPlaces': 'No places yet. Add the first one.',

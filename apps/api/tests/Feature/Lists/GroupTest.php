@@ -277,6 +277,42 @@ it('kills the link when the owner puts someone out, and not when they leave', fu
     expect($group->members()->count())->toBe(0);
 });
 
+/** Bans `$owner` right after the request checked who is in the group, before it takes the lock. */
+function banOnceLetIn(User $owner): void
+{
+    $banned = false;
+    DB::listen(function ($query) use (&$banned, $owner): void {
+        if (! $banned && str_contains($query->sql, 'exists(select * from "place_list_members"')) {
+            $banned = true;
+            app(BanUser::class)->handle(User::query()->findOrFail($owner->id));
+        }
+    });
+}
+
+it('does not say somebody left the group that has just become theirs', function () {
+    $group = groupOf($this->ana, [$this->beto, $this->eva]);
+    Sanctum::actingAs($this->beto);
+    banOnceLetIn($this->ana);
+
+    $this->deleteJson("/api/v1/me/lists/{$group->id}/members/{$this->beto->id}")->assertUnprocessable();
+
+    expect($group->fresh()->user_id)->toBe($this->beto->id);
+});
+
+it('answers a change of places with who is in charge now', function (string $verb) {
+    $place = spot();
+    $group = groupOf($this->ana, [$this->beto, $this->eva]);
+    $verb === 'DELETE' && $group->items()->create(['place_id' => $place->id]);
+    Sanctum::actingAs($this->beto);
+    banOnceLetIn($this->ana);
+
+    $data = $this->json($verb, "/api/v1/me/lists/{$group->id}/places/{$place->id}")->assertSuccessful()->json('data');
+
+    expect($data['role'])->toBe('owner')
+        ->and($data['items'])->toHaveCount($verb === 'POST' ? 1 : 0)
+        ->and(array_column($data['members'], 'username'))->toBe([$this->beto->username, $this->eva->username]);
+})->with(['POST', 'DELETE']);
+
 it('stops naming someone who left, and keeps their place', function () {
     $group = groupOf($this->ana, [$this->beto]);
     $group->items()->create(['place_id' => spot()->id, 'note' => 'rico', 'added_by_user_id' => $this->beto->id]);
@@ -594,7 +630,24 @@ describe('account deletion', function () {
 
         expect(array_column($groups['joined'], 'group'))->toBe(['Viaje'])
             ->and(array_column($groups['places_added'], 'place'))->toBe(['De Beto'])
-            ->and(array_column($groups['places_added'], 'note'))->toBe(['mía']);
+            ->and(array_column($groups['places_added'], 'note'))->toBe(['mía'])
+            ->and(array_column($groups['places_added'], 'group'))->toBe(['Viaje']);
+        // The name is still theirs to read once the group is.
+        $group->members()->delete();
+        $group->forceFill(['user_id' => $this->beto->id])->save();
+        expect(array_column(app(UserDataExporter::class)->collect($this->beto)['groups']['places_added'], 'group'))->toBe(['Viaje']);
+    });
+
+    it('exports what somebody added to a group they left, without its name of today', function () {
+        $group = groupOf($this->ana, [$this->beto, $this->eva]);
+        $group->items()->create(['place_id' => spot('De Beto')->id, 'note' => 'mía', 'added_by_user_id' => $this->beto->id]);
+        app(GroupMembership::class)->leave($group, $this->beto);
+        $group->update(['name' => 'Secreto']);
+
+        $added = app(UserDataExporter::class)->collect($this->beto)['groups']['places_added'];
+
+        expect($added)->toHaveCount(1)
+            ->and($added[0])->toMatchArray(['group' => null, 'place' => 'De Beto', 'note' => 'mía']);
     });
 });
 
@@ -699,10 +752,10 @@ it('bans although search is down, and only once however often it is asked', func
     config(['scout.driver' => 'down']);
     $group = groupOf($this->ana, [$this->beto, $this->eva]);
     $this->ana->createToken('phone');
-    // The second admin's ban read which groups are Ana's before the first one landed.
+    // Another admin's ban of the same account lands while this one waits its turn.
     $again = false;
     DB::listen(function ($query) use (&$again, $group): void {
-        if (! $again && str_starts_with($query->sql, 'select "id" from "place_lists"')) {
+        if (! $again && str_contains($query->sql, 'pg_advisory_xact_lock')) {
             $again = true;
             $group->members()->where('user_id', $this->beto->id)->delete();
             DB::table('place_lists')->where('id', $group->id)->update(['user_id' => $this->beto->id, 'slug' => 'de-beto']);

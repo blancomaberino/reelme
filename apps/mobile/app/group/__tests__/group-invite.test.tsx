@@ -8,6 +8,7 @@ import GroupInviteScreen from '../[token]';
 import { api } from '@/api/client';
 import { queryKeys } from '@/api/keys';
 import type { GroupInvite } from '@/api/lists';
+import { clearLocalSession } from '@/api/local-session';
 import { postAuthRoute } from '@/lib/post-auth';
 import { useSessionStore } from '@/stores/session';
 import { useUiStore } from '@/stores/ui';
@@ -76,13 +77,16 @@ it('opens the group for somebody already in it, without joining again', async ()
   expect(mock.history.post).toHaveLength(1);
 });
 
-it('keeps the invite for a guest without asking the API, and still has it when signing in finishes', async () => {
-  useSessionStore.setState({ status: 'guest' });
+it.each(['Create account', 'Log in'])('keeps the invite for a guest who taps %s, until signing in finishes', async (button) => {
+  // A cold start: who they are is known only after the screen is up.
+  useSessionStore.setState({ status: 'loading' });
 
   render(<GroupInviteScreen />, { wrapper: Providers });
 
+  act(() => useSessionStore.setState({ status: 'guest' }));
   expect(await screen.findByText('You were invited to a group')).toBeOnTheScreen();
   expect(mock.history.post).toHaveLength(0);
+  fireEvent.press(screen.getByText(button));
 
   // The sign-in is pushed ON TOP of this screen, which sees the new session first.
   mock.onPost('/group-invites/preview').reply(200, { data: invite() });
@@ -91,6 +95,42 @@ it('keeps the invite for a guest without asking the API, and still has it when s
 
   expect(postAuthRoute()).toEqual({ pathname: '/group/[token]', params: { token: TOKEN } });
   // Used up: the next sign-in has nothing to resume.
+  expect(postAuthRoute()).toBe('/(main)/map');
+});
+
+it('forgets the invite once a guest walks away from it, asked to sign in or not', async () => {
+  useSessionStore.setState({ status: 'guest' });
+  const first = render(<GroupInviteScreen />, { wrapper: Providers });
+  await screen.findByText('Log in');
+  expect(postAuthRoute()).toBe('/(main)/map');
+
+  // To the sign-in, back here, and back again.
+  fireEvent.press(screen.getByText('Log in'));
+  expect(useUiStore.getState().pendingGroupInvite).toBe(TOKEN);
+  first.unmount();
+
+  expect(postAuthRoute()).toBe('/(main)/map');
+});
+
+it('leaves another invite alone when an older one closes', async () => {
+  useSessionStore.setState({ status: 'guest' });
+  const old = render(<GroupInviteScreen />, { wrapper: Providers });
+  await screen.findByText('Log in');
+  useUiStore.setState({ pendingGroupInvite: 'c'.repeat(40) });
+
+  old.unmount();
+
+  expect(useUiStore.getState().pendingGroupInvite).toBe('c'.repeat(40));
+});
+
+it('does not hold the invite for the next person when the session ends on this screen', async () => {
+  mock.onPost('/group-invites/preview').reply(200, { data: invite() });
+  render(<GroupInviteScreen />, { wrapper: Providers });
+  await screen.findByText('Join the group');
+
+  await act(() => clearLocalSession(qc));
+
+  expect(await screen.findByText('You were invited to a group')).toBeOnTheScreen();
   expect(postAuthRoute()).toBe('/(main)/map');
 });
 
@@ -127,9 +167,9 @@ it('keeps the invite on screen when asking again fails for lack of signal', asyn
   expect(screen.getByText('Join the group')).toBeOnTheScreen();
 });
 
-it('shows the invite as dead when it is cancelled before the tap', async () => {
+it('shows the invite as dead when it is cancelled before the tap, signal or not', async () => {
   mock.onPost('/group-invites/preview').replyOnce(200, { data: invite() });
-  mock.onPost('/group-invites/preview').reply(404);
+  mock.onPost('/group-invites/preview').networkError();
   mock.onPost('/group-invites/accept').reply(404);
 
   render(<GroupInviteScreen />, { wrapper: Providers });
@@ -150,6 +190,8 @@ it.each([
   fireEvent.press(await screen.findByText('Join the group'));
 
   await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(message));
+  // Only a 404 means the invite is dead.
+  expect(await screen.findByText('Join the group')).toBeOnTheScreen();
   expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 

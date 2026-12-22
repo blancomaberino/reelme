@@ -53,18 +53,20 @@ export function useRevokeInvite() {
   });
 }
 
+/** Somebody who is not in the group any more is what was asked for, not a failure. */
 function deleteMember(v: { listId: string; userId: string }) {
-  return api.delete(`/me/lists/${encodeURIComponent(v.listId)}/members/${encodeURIComponent(v.userId)}`);
+  return api
+    .delete(`/me/lists/${encodeURIComponent(v.listId)}/members/${encodeURIComponent(v.userId)}`)
+    .catch((error: unknown) => {
+      if (loadFailure(error, false) !== 'notFound') throw error;
+    });
 }
 
-/** Put somebody out (owner). Somebody who has already left is what was asked for. */
+/** Put somebody out (owner). */
 export function useRemoveMember() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { listId: string; userId: string }) =>
-      deleteMember(v).catch((error: unknown) => {
-        if (loadFailure(error, false) !== 'notFound') throw error;
-      }),
+    mutationFn: deleteMember,
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.lists() }),
   });
 }
@@ -75,5 +77,7 @@ export function useLeaveGroup() {
   return useMutation({
     mutationFn: deleteMember,
     onSuccess: (_r, v) => forgetList(qc, v.listId),
+    // It may have become theirs meanwhile, and an owner cannot leave: show it as it is.
+    onError: (_e, v) => qc.invalidateQueries({ queryKey: queryKeys.list(v.listId) }),
   });
 }

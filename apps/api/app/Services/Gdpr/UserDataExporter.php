@@ -2,6 +2,7 @@
 
 namespace App\Services\Gdpr;
 
+use App\Models\PlaceList;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -261,12 +262,15 @@ class UserDataExporter
 
     /**
      * Groups they joined, and what THEY put in any group; the rest is other
-     * people's. Groups they own are under `lists`.
+     * people's. Groups they own are under `lists`. One they are no longer in has no
+     * name here: it may have been given another since, which is not theirs to read.
      *
      * @return array<string, list<array<string, mixed>>>
      */
     private function groups(User $user): array
     {
+        $names = PlaceList::query()->accessibleBy($user)->pluck('name', 'id');
+
         return [
             'joined' => DB::table('place_list_members')
                 ->join('place_lists', 'place_list_members.place_list_id', '=', 'place_lists.id')
@@ -276,15 +280,14 @@ class UserDataExporter
                 ->map(fn ($row) => (array) $row)
                 ->all(),
             'places_added' => DB::table('place_list_items')
-                ->join('place_lists', 'place_list_items.place_list_id', '=', 'place_lists.id')
                 ->join('places', 'place_list_items.place_id', '=', 'places.id')
                 ->where('place_list_items.added_by_user_id', $user->id)
                 ->orderBy('place_list_items.id')
                 ->get([
-                    'place_lists.name as group', 'places.name as place',
+                    'place_list_items.place_list_id as group', 'places.name as place',
                     'place_list_items.note', 'place_list_items.created_at',
                 ])
-                ->map(fn ($row) => (array) $row)
+                ->map(fn ($row) => ['group' => $names[$row->group] ?? null] + (array) $row)
                 ->all(),
         ];
     }

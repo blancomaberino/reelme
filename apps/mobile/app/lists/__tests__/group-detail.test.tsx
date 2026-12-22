@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
@@ -66,6 +66,7 @@ beforeEach(() => {
   useMapStore.setState({ filters: { ...useMapStore.getState().filters, list: null } });
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   mock.restore();
   qc.clear();
   shareSpy.mockRestore();
@@ -232,6 +233,64 @@ it('stays put and says so when leaving fails', async () => {
 
   await waitFor(() => expect(alertSpy).toHaveBeenLastCalledWith('That didn’t work. Try again.'));
   expect(mockRouter.back).not.toHaveBeenCalled();
+});
+
+it('takes a group they are already out of as left', async () => {
+  viewer(beto);
+  mock.onGet('/me/lists/5').reply(200, { data: group({ role: 'member' }) });
+  // The first answer got lost on the way.
+  mock.onDelete('/me/lists/5/members/11').reply(404);
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByTestId('group-people'));
+  fireEvent.press(screen.getByText('Leave group'));
+  answer('Leave');
+
+  await waitFor(() => expect(mockRouter.back).toHaveBeenCalled());
+  expect(alertSpy).toHaveBeenCalledTimes(1); // only the question
+});
+
+it('shows the group as theirs when it became so before they could leave', async () => {
+  viewer(beto);
+  mock.onGet('/me/lists/5').replyOnce(200, { data: group({ role: 'member' }) })
+    .onGet('/me/lists/5').reply(200, { data: group({ members: [{ ...beto, role: 'owner' }] }) });
+  mock.onDelete('/me/lists/5/members/11').reply(422);
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByTestId('group-people'));
+  fireEvent.press(screen.getByText('Leave group'));
+  answer('Leave');
+
+  expect(await screen.findByLabelText('Delete group')).toBeOnTheScreen();
+  expect(screen.queryByText('Leave group')).not.toBeOnTheScreen();
+  expect(mockRouter.back).not.toHaveBeenCalled();
+});
+
+it('stops spinning when pulled with no signal, and still catches up afterwards', async () => {
+  mock.onGet('/me/lists/5').replyOnce(200, { data: group() }).onGet('/me/lists/5').reply(200, { data: group({ name: 'Later' }) });
+  const spinner = () =>
+    screen.UNSAFE_getAllByType(ScrollView).map((s) => s.props.refreshControl).find(Boolean).props;
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  await screen.findByText('Added by @beto');
+  onlineManager.setOnline(false);
+  act(() => spinner().onRefresh());
+
+  await waitFor(() => expect(qc.getQueryState(queryKeys.list('5'))?.fetchStatus).toBe('paused'));
+  expect(spinner().refreshing).toBe(false);
+
+  act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText('Later')).toBeOnTheScreen();
+  await waitFor(() => expect(spinner().refreshing).toBe(false));
+});
+
+it('calls whoever is in charge the owner, not the one who started it', async () => {
+  mock.onGet('/me/lists/5').reply(200, { data: group() });
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  fireEvent.press(await screen.findByTestId('group-people'));
+
+  expect(screen.getByText('@ana · Group owner')).toBeOnTheScreen();
 });
 
 it('takes the group off the screen and the map once the viewer is out of it', async () => {

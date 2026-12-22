@@ -335,7 +335,7 @@ export const es: Record<MessageKey, string> = {
   'groups.seePeople': 'Ver quiénes están',
   'groups.you': 'Vos',
   'groups.more': 'Más sobre @{{username}}',
-  'groups.owner': 'Creó el grupo',
+  'groups.owner': 'A cargo del grupo',
   'groups.addedBy': 'Lo sumó @{{username}}',
   'groups.addedByYou': 'Lo sumaste vos',
   'groups.emptyPlaces': 'Todavía no hay lugares. Sumá el primero.',

@@ -27,6 +27,9 @@ class GroupMembership
 
     public const INVITE_DAYS = 7;
 
+    /** Any number no other advisory lock uses. */
+    private const DEPARTURE_LOCK = 20_261_222;
+
     /**
      * The group's invite token. A live one is reused and extended, so a second
      * share does not kill the link the first friend has yet to open. An expired
@@ -128,10 +131,14 @@ class GroupMembership
         });
     }
 
-    /** Leave a group. The link stays valid: nobody was put out. */
+    /**
+     * Leave a group. The link stays valid: nobody was put out. The owner cannot,
+     * and somebody may have become that since the request was let in.
+     */
     public function leave(PlaceList $group, User $user): void
     {
         $this->locked($group->id, function (PlaceList $group) use ($user): void {
+            abort_if($group->isOwnedBy($user), 422, 'The owner cannot leave the group. Delete it instead.');
             $group->members()->where('user_id', $user->id)->delete();
         });
     }
@@ -183,45 +190,61 @@ class GroupMembership
      * anybody again. They stay on as a member, unseen while their account is
      * gone. A group with nobody to take it ({@see heirOf}) is left as it is, which
      * for an account being erased means deleted with it.
+     *
+     * Call it inside the transaction that then removes the account: its turn
+     * ({@see awaitTurn}) has to last until that is visible to the next one.
      */
     public function handOver(User $leaving, bool $erasing = false): int
     {
-        $ids = PlaceList::query()
-            ->where('is_group', true)
-            ->where('user_id', $leaving->id)
-            ->orderBy('id')
-            ->pluck('id');
+        return DB::transaction(function () use ($leaving, $erasing): int {
+            $this->awaitTurn();
 
-        $moved = 0;
-        foreach ($ids as $id) {
-            $moved += $this->locked($id, function (PlaceList $group) use ($leaving, $erasing): int {
-                // Somebody else's by now: another ban of the same account got here first.
-                if (! $group->isOwnedBy($leaving)) {
-                    return 0;
-                }
+            // Read and locked at once, so a group its owner is deleting right now
+            // is simply not among them.
+            $groups = PlaceList::query()
+                ->where('is_group', true)
+                ->where('user_id', $leaving->id)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-                $heir = $this->heirOf($group, $erasing);
-                if ($heir === null) {
-                    return 0;
-                }
+            return $groups->filter(fn (PlaceList $group): bool => $this->passOn($group, $leaving, $erasing))->count();
+        });
+    }
 
-                $group->user_id = $heir->user_id;
-                // Unique per owner, so the old one may already be taken by the
-                // heir. Blank makes the model derive a free one.
-                $group->slug = null;
-                $this->dropInvite($group);
-                $heir->delete();
-                $group->members()->create(['user_id' => $leaving->id]);
+    /**
+     * Accounts leave one at a time. Two at once could each pick the other as heir,
+     * or pick somebody whose own ban has looked for groups already: a group whose
+     * owner is gone for good, with people in it who could have had it.
+     *
+     * Held until the transaction ends. Whoever locks anything else first must ask
+     * for it before that, or two of them can wait for each other.
+     */
+    public function awaitTurn(): void
+    {
+        DB::select('SELECT pg_advisory_xact_lock(?)', [self::DEPARTURE_LOCK]);
+    }
 
-                // The heir now owns a group that may hold somebody they blocked,
-                // whom they could not see and so could never remove.
-                $this->expel($group, app(BlockUsers::class)->invisibleTo($heir->user_id));
-
-                return 1;
-            });
+    private function passOn(PlaceList $group, User $leaving, bool $erasing): bool
+    {
+        $heir = $this->heirOf($group, $erasing);
+        if ($heir === null) {
+            return false;
         }
 
-        return $moved;
+        $group->user_id = $heir->user_id;
+        // Unique per owner, so the old one may already be taken by the heir. Blank
+        // makes the model derive a free one.
+        $group->slug = null;
+        $this->dropInvite($group);
+        $heir->delete();
+        $group->members()->create(['user_id' => $leaving->id]);
+
+        // The heir now owns a group that may hold somebody they blocked, whom they
+        // could not see and so could never remove.
+        $this->expel($group, app(BlockUsers::class)->invisibleTo($heir->user_id));
+
+        return true;
     }
 
     /** Take an erased account out of every group it joined. No locks: it is already

@@ -117,7 +117,8 @@ export default function ListDetailScreen() {
   // iOS reads `tintColor`; Android reads `colors`, on a disc it draws itself.
   const refreshControl = (
     <RefreshControl
-      refreshing={pulling}
+      // With no signal the request waits, and may do so for hours.
+      refreshing={pulling && !isPaused}
       onRefresh={onPull}
       tintColor={c.primary}
       colors={[c.primary]}

@@ -62,6 +62,8 @@ class UserDataPurger
         $doomedObjects = [];
 
         DB::transaction(function () use ($user, &$counts, &$doomedObjects): void {
+            // Before anything below takes a lock ({@see GroupMembership::awaitTurn}).
+            $this->groups->awaitTurn();
             [$shares, $doomedObjects] = $this->deleteUnpublishedShares($user);
             $counts['shares'] = $shares;
             $counts['identity'] = $this->releaseInfluencerIdentity($user);

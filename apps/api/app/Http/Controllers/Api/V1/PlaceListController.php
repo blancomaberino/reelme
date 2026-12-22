@@ -185,7 +185,8 @@ class PlaceListController extends Controller
 
     /**
      * Change which places a list holds. A group has several writers, so its row is
-     * locked and the caller's place in it checked again.
+     * locked and the caller's place in it checked again. The answer is built from
+     * `$list`, so it takes on what was read there: the owner may have changed.
      *
      * @template T
      *
@@ -194,7 +195,15 @@ class PlaceListController extends Controller
      */
     private function change(Request $request, PlaceList $list, Closure $work): mixed
     {
-        return $list->is_group ? $this->groups->contribute($list, $request->user(), $work) : $work($list);
+        if (! $list->is_group) {
+            return $work($list);
+        }
+
+        return $this->groups->contribute($list, $request->user(), function (PlaceList $group) use ($list, $work): mixed {
+            $list->setRawAttributes($group->getAttributes(), sync: true);
+
+            return $work($group);
+        });
     }
 
     /**

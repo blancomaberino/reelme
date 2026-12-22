@@ -30,10 +30,17 @@ export default function GroupInviteScreen() {
   const invite = useGroupInvite(token, status === 'authed');
   const accept = useAcceptInvite();
 
-  // Kept for a guest so that signing in comes back here; `postAuthRoute` drops it.
-  useEffect(() => {
-    if (status === 'guest' && token) useUiStore.getState().setPendingGroupInvite(token);
-  }, [status, token]);
+  // Held from the tap that goes to sign in, so that it comes back here, until
+  // `postAuthRoute` uses it, the session ends or this screen closes. Never just for
+  // being shown: the next person to sign in would land on somebody else's invite.
+  const holdInvite = () => useUiStore.getState().setPendingGroupInvite(token || null);
+  useEffect(
+    () => () => {
+      const { pendingGroupInvite, setPendingGroupInvite } = useUiStore.getState();
+      if (pendingGroupInvite === token) setPendingGroupInvite(null);
+    },
+    [token],
+  );
 
   const open = (id: string, name: string) => router.replace({ pathname: '/lists/[id]', params: { id, name } });
 
@@ -41,9 +48,8 @@ export default function GroupInviteScreen() {
     accept.mutate(token, {
       onSuccess: (group) => open(group.id, group.name),
       onError: (error) => {
-        // It stopped working while this screen was open: ask again and say so.
-        if (loadFailure(error, false) === 'notFound') void invite.refetch();
-        else Alert.alert(t(error instanceof ValidationError ? 'groupInvite.full' : 'groupInvite.joinError'));
+        // One that stopped working is said on the screen, below.
+        if (loadFailure(error, false) !== 'notFound') Alert.alert(t(error instanceof ValidationError ? 'groupInvite.full' : 'groupInvite.joinError'));
       },
     });
 
@@ -52,12 +58,18 @@ export default function GroupInviteScreen() {
   const body = () => {
     if (status === 'guest') {
       return (
-        <GuestPrompt icon="people-outline" title={t('groupInvite.guest.title')} body={t('groupInvite.guest.body')} />
+        <GuestPrompt
+          icon="people-outline"
+          title={t('groupInvite.guest.title')}
+          body={t('groupInvite.guest.body')}
+          onProceed={holdInvite}
+        />
       );
     }
     // A dead invite hides the answer we had; a dropped connection does not.
     const failed = isError || isPaused;
-    const gone = failed && loadFailure(error, isPaused) === 'notFound';
+    const refused = accept.isError && accept.variables === token && loadFailure(accept.error, false) === 'notFound';
+    const gone = refused || (failed && loadFailure(error, isPaused) === 'notFound');
     if (gone || (failed && !data)) {
       return (
         <View style={styles.center}>

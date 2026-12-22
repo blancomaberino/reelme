@@ -61,12 +61,10 @@ class GroupController extends Controller
         $me = $this->me($request);
         abort_unless($list->is_group && $list->isAccessibleBy($me), 404);
 
-        if ($list->isOwnedBy($me)) {
-            abort_if($userId === $me->id, 422, 'The owner cannot leave the group. Delete it instead.');
-            abort_unless($this->membership->evict($list, $me, $userId), 404);
-        } else {
-            abort_unless($userId === $me->id, 404);
+        if ($userId === $me->id) {
             $this->membership->leave($list, $me);
+        } else {
+            abort_unless($this->membership->evict($list, $me, $userId), 404);
         }
 
         return ApiResponse::noContent();

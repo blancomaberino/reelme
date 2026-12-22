@@ -12,21 +12,27 @@ type Props = {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   body: string;
+  /** Before either button opens its screen: what to come back to afterwards. */
+  onProceed?: () => void;
 };
 
 /** What a tab that needs an account shows someone who is browsing without one. */
-export function GuestPrompt({ icon, title, body }: Props) {
+export function GuestPrompt({ icon, title, body, onProceed }: Props) {
   const c = useColors();
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
+  const go = (href: '/(auth)/register' | '/(auth)/login') => () => {
+    onProceed?.();
+    router.push(href);
+  };
 
   return (
     <View style={styles.wrap} testID="guest-prompt">
       <Ionicons name={icon} size={40} color={c.muted} />
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.body}>{body}</Text>
-      <Button title={t('auth.welcome.createAccount')} onPress={() => router.push('/(auth)/register')} />
-      <Button title={t('auth.welcome.login')} variant="ghost" onPress={() => router.push('/(auth)/login')} />
+      <Button title={t('auth.welcome.createAccount')} onPress={go('/(auth)/register')} />
+      <Button title={t('auth.welcome.login')} variant="ghost" onPress={go('/(auth)/login')} />
     </View>
   );
 }
