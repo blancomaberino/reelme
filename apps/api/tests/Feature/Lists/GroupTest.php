@@ -277,12 +277,12 @@ it('kills the link when the owner puts someone out, and not when they leave', fu
     expect($group->members()->count())->toBe(0);
 });
 
-/** Bans `$owner` right after the request checked who is in the group, before it takes the lock. */
-function banOnceLetIn(User $owner): void
+/** Bans `$owner` right after the first query with `$after` in it: the request is let in, its lock not taken. */
+function banOnceLetIn(User $owner, string $after = 'exists(select * from "place_list_members"'): void
 {
     $banned = false;
-    DB::listen(function ($query) use (&$banned, $owner): void {
-        if (! $banned && str_contains($query->sql, 'exists(select * from "place_list_members"')) {
+    DB::listen(function ($query) use (&$banned, $owner, $after): void {
+        if (! $banned && str_contains($query->sql, $after)) {
             $banned = true;
             app(BanUser::class)->handle(User::query()->findOrFail($owner->id));
         }
@@ -686,20 +686,14 @@ it('refuses an owner’s change when they are banned while it is on its way', fu
     $group = groupOf($this->ana, $heir ? [$this->beto, $this->eva] : [$this->eva]);
     $heir || app(BanUser::class)->handle($this->eva);
     // Banned right after the group is read for the request, before its lock is taken.
-    $banned = false;
-    DB::listen(function ($query) use (&$banned): void {
-        if (! $banned && str_contains($query->sql, 'from "place_lists"')) {
-            $banned = true;
-            app(BanUser::class)->handle(User::query()->findOrFail($this->ana->id));
-        }
-    });
+    banOnceLetIn($this->ana, 'from "place_lists"');
     Sanctum::actingAs($this->ana);
 
     $this->json($verb, "/api/v1/me/lists/{$group->id}".str_replace('{eva}', (string) $this->eva->id, $path), $body)
         ->assertNotFound();
 
     $after = PlaceList::query()->findOrFail($group->id);
-    expect($banned)->toBeTrue()
+    expect($this->ana->fresh()->trashed())->toBeTrue()
         ->and($after->user_id)->toBe($heir ? $this->beto->id : $this->ana->id)
         ->and($after->name)->toBe('Viaje')
         ->and($after->invite_token)->toBeNull()
@@ -754,9 +748,11 @@ it('bans although search is down, and only once however often it is asked', func
     $this->ana->createToken('phone');
     // Another admin's ban of the same account lands while this one waits its turn.
     $again = false;
-    DB::listen(function ($query) use (&$again, $group): void {
+    $tokens = null;
+    DB::listen(function ($query) use (&$again, &$tokens, $group): void {
         if (! $again && str_contains($query->sql, 'pg_advisory_xact_lock')) {
             $again = true;
+            $tokens = $this->ana->tokens()->count();
             $group->members()->where('user_id', $this->beto->id)->delete();
             DB::table('place_lists')->where('id', $group->id)->update(['user_id' => $this->beto->id, 'slug' => 'de-beto']);
             $group->members()->create(['user_id' => $this->ana->id]);
@@ -765,7 +761,8 @@ it('bans although search is down, and only once however often it is asked', func
 
     app(BanUser::class)->handle($this->ana);
 
-    expect($again)->toBeTrue()
+    // Nothing is deleted, so nothing is held, while it waits: a purge would deadlock with it.
+    expect($tokens)->toBe(1)
         ->and($this->ana->fresh()->trashed())->toBeTrue()
         ->and($this->ana->tokens()->count())->toBe(0)
         ->and($group->fresh()->user_id)->toBe($this->beto->id);

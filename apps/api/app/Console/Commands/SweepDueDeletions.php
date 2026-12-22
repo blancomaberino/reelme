@@ -3,7 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Jobs\Gdpr\PurgeUserData;
-use App\Models\User;
 use App\Services\Gdpr\AccountDeletion;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -34,9 +33,7 @@ class SweepDueDeletions extends Command
 
     public function handle(AccountDeletion $deletion): int
     {
-        $due = User::onlyTrashed()
-            ->whereNotNull('deletion_requested_at')
-            ->where('deletion_requested_at', '<=', now()->subDays((int) config('gdpr.purge_grace_days')))
+        $due = $deletion->lapsed()
             // Finished purges are excluded by `purged_at` — without it every
             // account ever erased matches this query on every hourly run and
             // gets a full re-purge, forever.

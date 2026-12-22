@@ -69,8 +69,10 @@ it('addresses the reader as "vos", never "tú"', () => {
 });
 
 // Blocking takes people out of each other's groups and unblocking does not undo it.
-it.each(['es', 'en'] as const)('says so before blocking and before unblocking, in %s', (locale) => {
-  const groups = locale === 'es' ? 'los grupos del otro' : 'other’s groups';
+it.each([
+  ['es', 'los grupos del otro'],
+  ['en', 'other’s groups'],
+] as const)('says so before blocking and before unblocking, in %s', (locale, groups) => {
   expect(translate(locale, 'block.confirmBody')).toContain(groups);
   expect(translate(locale, 'block.unblockConfirmBody')).toContain(groups);
 });

@@ -70,9 +70,7 @@ class GroupMembership
     /** Join by token. Idempotent for someone already in. */
     public function accept(string $token, User $user): PlaceList
     {
-        $id = $this->resolve($token, $user)->id;
-
-        return $this->locked($id, function (PlaceList $group) use ($token, $user): PlaceList {
+        return $this->locked($this->resolve($token, $user), function (PlaceList $group) use ($token, $user): PlaceList {
             // Everything resolve() saw may have changed while waiting for the lock.
             abort_unless($group->invite_token === $token && $this->admits($group, $user), 404);
 
@@ -104,7 +102,7 @@ class GroupMembership
      */
     public function contribute(PlaceList $group, User $user, Closure $work): mixed
     {
-        return $this->locked($group->id, function (PlaceList $group) use ($user, $work): mixed {
+        return $this->locked($group, function (PlaceList $group) use ($user, $work): mixed {
             abort_unless($group->isAccessibleBy($user), 404);
 
             return $work($group);
@@ -123,7 +121,7 @@ class GroupMembership
      */
     public function administer(PlaceList $group, User $owner, Closure $work): mixed
     {
-        return $this->locked($group->id, function (PlaceList $group) use ($owner, $work): mixed {
+        return $this->locked($group, function (PlaceList $group) use ($owner, $work): mixed {
             // `user()` leaves out soft-deleted accounts, which is what a ban makes.
             abort_unless($group->isOwnedBy($owner) && $group->user()->exists(), 404);
 
@@ -137,7 +135,7 @@ class GroupMembership
      */
     public function leave(PlaceList $group, User $user): void
     {
-        $this->locked($group->id, function (PlaceList $group) use ($user): void {
+        $this->locked($group, function (PlaceList $group) use ($user): void {
             abort_if($group->isOwnedBy($user), 422, 'The owner cannot leave the group. Delete it instead.');
             $group->members()->where('user_id', $user->id)->delete();
         });
@@ -307,18 +305,21 @@ class GroupMembership
     }
 
     /**
+     * `$group` takes on what was read under the lock, so whoever answers from it
+     * afterwards does not answer with the owner or the name it had before.
+     *
      * @template T
      *
      * @param  Closure(PlaceList): T  $work
      * @return T
      */
-    private function locked(int $groupId, Closure $work): mixed
+    private function locked(PlaceList $group, Closure $work): mixed
     {
-        return DB::transaction(function () use ($groupId, $work): mixed {
-            $group = PlaceList::query()->where('is_group', true)->lockForUpdate()->find($groupId);
-            abort_if($group === null, 404);
+        return DB::transaction(function () use ($group, $work): mixed {
+            $now = PlaceList::query()->where('is_group', true)->lockForUpdate()->find($group->id);
+            abort_if($now === null, 404);
 
-            return $work($group);
+            return $work($group->setRawAttributes($now->getAttributes(), sync: true));
         });
     }
 }

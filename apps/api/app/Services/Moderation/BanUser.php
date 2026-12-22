@@ -21,8 +21,9 @@ class BanUser
     public function handle(User $user): void
     {
         DB::transaction(function () use ($user): void {
-            $user->tokens()->delete();
+            // First: it waits its turn, and must hold nothing a purge needs meanwhile.
             $this->groups->handOver($user);
+            $user->tokens()->delete();
             // Off the search index only once it is committed, and guarded: a search
             // outage must not undo a ban, nor hold the groups' locks meanwhile.
             User::withoutSyncingToSearch(fn () => $user->delete());

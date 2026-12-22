@@ -106,8 +106,17 @@ class AccountDeletion
      */
     public function cancellable(): Builder
     {
-        return User::onlyTrashed()
-            ->where('deletion_requested_at', '>', now()->subDays((int) config('gdpr.purge_grace_days')));
+        return User::onlyTrashed()->where('deletion_requested_at', '>', $this->graceCutoff());
+    }
+
+    /**
+     * The rest of those who asked: their time is up, whether purged yet or not.
+     *
+     * @return Builder<User>
+     */
+    public function lapsed(): Builder
+    {
+        return User::onlyTrashed()->where('deletion_requested_at', '<=', $this->graceCutoff());
     }
 
     /**
@@ -131,5 +140,11 @@ class AccountDeletion
         $from = Carbon::parse($user->deletion_requested_at ?? now());
 
         return $from->addDays((int) config('gdpr.purge_grace_days'));
+    }
+
+    /** Asked for before this, a deletion can no longer be cancelled. */
+    private function graceCutoff(): Carbon
+    {
+        return now()->subDays((int) config('gdpr.purge_grace_days'));
     }
 }

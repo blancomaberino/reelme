@@ -266,22 +266,23 @@ it('shows the group as theirs when it became so before they could leave', async 
   expect(mockRouter.back).not.toHaveBeenCalled();
 });
 
+const refreshControl = () =>
+  screen.UNSAFE_getAllByType(ScrollView).map((s) => s.props.refreshControl).find(Boolean);
+
 it('stops spinning when pulled with no signal, and still catches up afterwards', async () => {
   mock.onGet('/me/lists/5').replyOnce(200, { data: group() }).onGet('/me/lists/5').reply(200, { data: group({ name: 'Later' }) });
-  const spinner = () =>
-    screen.UNSAFE_getAllByType(ScrollView).map((s) => s.props.refreshControl).find(Boolean).props;
 
   render(<ListDetailScreen />, { wrapper: Providers });
   await screen.findByText('Added by @beto');
   onlineManager.setOnline(false);
-  act(() => spinner().onRefresh());
+  act(() => refreshControl().props.onRefresh());
 
   await waitFor(() => expect(qc.getQueryState(queryKeys.list('5'))?.fetchStatus).toBe('paused'));
-  expect(spinner().refreshing).toBe(false);
+  expect(refreshControl().props.refreshing).toBe(false);
 
   act(() => onlineManager.setOnline(true));
   expect(await screen.findByText('Later')).toBeOnTheScreen();
-  await waitFor(() => expect(spinner().refreshing).toBe(false));
+  await waitFor(() => expect(refreshControl().props.refreshing).toBe(false));
 });
 
 it('calls whoever is in charge the owner, not the one who started it', async () => {
@@ -303,10 +304,7 @@ it('takes the group off the screen and the map once the viewer is out of it', as
   await waitFor(() => expect(qc.isFetching()).toBe(0));
 
   // Pulled to refresh after being put out: the last answer is still in the cache.
-  screen.UNSAFE_getAllByType(ScrollView)
-    .map((s) => s.props.refreshControl)
-    .find(Boolean)
-    .props.onRefresh();
+  refreshControl().props.onRefresh();
 
   await waitFor(() => expect(screen.queryByText('Added by you')).not.toBeOnTheScreen());
   expect(screen.queryByTestId('group-people')).not.toBeOnTheScreen();
@@ -332,7 +330,7 @@ it('tints the pull-to-refresh spinner on both platforms', async () => {
   render(<ListDetailScreen />, { wrapper: Providers });
   await screen.findByText('Added by @beto');
 
-  const control = screen.UNSAFE_getAllByType(ScrollView).map((s) => s.props.refreshControl).find(Boolean);
+  const control = refreshControl();
   expect(control.type).toBe(RefreshControl);
   // iOS reads one prop and Android the other; each ignores its counterpart.
   expect(control.props.tintColor).toBeTruthy();
