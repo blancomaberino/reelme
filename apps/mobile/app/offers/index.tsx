@@ -118,8 +118,8 @@ export default function OffersBrowseScreen() {
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const onRegionSettled = useCallback(
-    (region: Region) => {
-      camera.rememberRegion(region);
+    (reported: Region) => {
+      const region = camera.rememberRegion(reported);
       if (settle.current) clearTimeout(settle.current);
       settle.current = setTimeout(() => setPannedTo(region), 400);
     },

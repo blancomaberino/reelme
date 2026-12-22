@@ -28,7 +28,7 @@ jest.mock('@/lib/use-viewer-position', () => ({
   useViewerPosition: () => null,
   useRefreshViewerPosition: () => () => {},
 }));
-const mockQuery: { current: { data: MapData | undefined; isError: boolean; isFetching?: boolean; isPlaceholderData?: boolean } } = {
+const mockQuery: { current: { data: MapData | undefined; isError: boolean; isFetching?: boolean; isPlaceholderData?: boolean; partial?: boolean } } = {
   current: { data: { pins: [], clusters: [], truncated: false, fetchedAt: Date.now() }, isError: false },
 };
 const mockRefetch = jest.fn();
@@ -38,6 +38,7 @@ jest.mock('@/api/hooks/useMapPlaces', () => ({
     isError: mockQuery.current.isError,
     isFetching: mockQuery.current.isFetching ?? false,
     isPlaceholderData: mockQuery.current.isPlaceholderData ?? false,
+    partial: mockQuery.current.partial ?? false,
     refetch: mockRefetch,
   }),
 }));
@@ -134,6 +135,19 @@ describe('why the personal map has no pins', () => {
     expect(screen.queryByTestId('map-empty')).toBeNull();
     fireEvent.press(screen.getByTestId('map-empty-elsewhere'));
     expect(mockRouter.push).toHaveBeenCalledWith('/(main)/places');
+  });
+
+  // Two places too far apart for one request are both on screen, and neither was asked for.
+  it.each(['authed', 'guest'] as const)('does not call a map empty that was only asked about in part (%s)', (status) => {
+    useSessionStore.setState({ status });
+    mockMine.current = { pages: [{ data: [{ id: '1' }] }] };
+    mockQuery.current = { ...mockQuery.current, partial: true };
+
+    render(<MapScreen />);
+
+    expect(screen.getByText('Zoom in for more places')).toBeOnTheScreen();
+    expect(screen.queryByTestId('map-empty-elsewhere')).toBeNull();
+    expect(screen.queryByTestId('map-empty-guest')).toBeNull();
   });
 
   it('claims nothing until it knows whether the collection is empty', () => {

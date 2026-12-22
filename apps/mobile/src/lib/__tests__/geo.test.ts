@@ -6,6 +6,7 @@ import {
   quantizeBbox,
   regionRadiusM,
   regionToBbox,
+  reportedRegion,
   zoomBand,
   zoomFromRegion,
   type Region,
@@ -29,6 +30,13 @@ describe('zoomFromRegion / zoomBand', () => {
     expect(zoomBand(-5)).toBe(1);
     expect(zoomBand(99)).toBe(20);
     expect(zoomBand(12.4)).toBe(12);
+  });
+});
+
+describe('reportedRegion', () => {
+  it('gives back the 360° Android leaves out across the 180° meridian, and nothing else', () => {
+    expect(reportedRegion(region({ longitude: -176.66, longitudeDelta: -346.3 })).longitudeDelta).toBeCloseTo(13.7);
+    expect(reportedRegion(region())).toEqual(region());
   });
 });
 

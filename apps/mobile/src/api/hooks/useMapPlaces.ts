@@ -117,5 +117,5 @@ export function useMapPlaces(region: Region | null, filters: MapFilters, viewer:
   // The age of the rows ON SCREEN — see `MapData.fetchedAt` for why this is not
   // `dataUpdatedAt`. Zero when there is nothing yet, which the sheet reads as
   // "age unknown" and therefore shows no cue: the honest direction.
-  return { ...query, fetchedAt: query.data?.fetchedAt ?? 0 };
+  return { ...query, fetchedAt: query.data?.fetchedAt ?? 0, partial: meta?.partial ?? false };
 }

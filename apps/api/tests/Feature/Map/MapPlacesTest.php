@@ -379,7 +379,7 @@ it('restricts the map to an owned list when ?list is given', function () {
 });
 
 it('answers a list for a frame as wide as its places', function (array $here, array $there, string $bbox, int $zoom) {
-    // The frames the app opens for these two lists. The span cap is for boxes that
+    // Frames like the ones the app opens for these two lists. The span cap is for boxes that
     // nothing else bounds; a list is bounded by its own rows.
     $user = User::factory()->create();
     $list = PlaceList::factory()->for($user)->create();
@@ -424,6 +424,9 @@ it('keeps the span cap wherever a list does not bound the answer', function () {
         "/map/places?{$wide}",
         "/map/places?{$wide}&list=0",
         "/map/places?{$wide}&filter=mine",
+        // Too wide one way only.
+        '/map/places?bbox=-50,0,41,10&zoom=2',
+        '/map/places?bbox=0,-50,10,41&zoom=2',
         "/influencers/{$influencer->id}/map?{$wide}&list={$list->id}",
         "/users/{$user->username}/map?{$wide}&list={$list->id}",
     ] as $path) {

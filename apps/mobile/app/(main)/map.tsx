@@ -207,7 +207,7 @@ function MapCanvas({
   // question `useViewerPosition` asked at mount and got "not allowed" to.
   const refreshViewer = useRefreshViewerPosition();
 
-  const { data, fetchedAt, isFetching, isError, isPlaceholderData, refetch } = useMapPlaces(
+  const { data, fetchedAt, isFetching, isError, isPlaceholderData, partial, refetch } = useMapPlaces(
     queryRegion,
     effectiveFilters,
     viewer,
@@ -355,10 +355,10 @@ function MapCanvas({
   }, [focusList, lat, lng, latDelta, lngDelta, openedAt, moveMap]);
 
   const onRegionChangeComplete = useCallback(
-    (region: Region) => {
+    (reported: Region) => {
       // Into the SHARED camera: the zoom buttons step from this, so a local
       // copy would leave them zooming out from wherever the map first opened.
-      camera.rememberRegion(region);
+      const region = camera.rememberRegion(reported);
       if (debounce.current) clearTimeout(debounce.current);
       // Persist ONLY a viewport the user actually moved to.
       //
@@ -627,7 +627,7 @@ function MapCanvas({
             <Text style={styles.errorChipText}>{t('map.error')}</Text>
             <Text style={styles.errorChipAction}>{t('common.tryAgain')}</Text>
           </Pressable>
-        ) : data?.truncated ? (
+        ) : data?.truncated || partial ? (
           <View style={styles.zoomChip}>
             <Text style={styles.zoomChipText}>{t('map.zoomIn')}</Text>
           </View>

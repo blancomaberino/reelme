@@ -21,6 +21,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** The region a native map reports. Android subtracts the west edge from the east one
+ *  and stops there, so a view across the 180° meridian arrives 360° too narrow. */
+export function reportedRegion(region: Region): Region {
+  return region.longitudeDelta < 0 ? { ...region, longitudeDelta: region.longitudeDelta + 360 } : region;
+}
+
 /** Slippy-map zoom from the visible longitude span. */
 export function zoomFromRegion(region: Region): number {
   const span = Math.max(region.longitudeDelta, 1e-6);
@@ -92,6 +98,16 @@ function middleOf([minLng, minLat, maxLng, maxLat]: Bbox, { longitude, latitude 
   ];
 }
 
+/** No map shows anything past {@link LAT_LIMIT}, so nothing is missing there. */
+function covers([minLng, minLat, maxLng, maxLat]: Bbox, seen: Bbox): boolean {
+  return (
+    minLng <= seen[0] &&
+    minLat <= Math.max(seen[1], -LAT_LIMIT) &&
+    maxLng >= seen[2] &&
+    maxLat >= Math.min(seen[3], LAT_LIMIT)
+  );
+}
+
 export type MapQuery = {
   /** Padded, clamped bbox to actually request. */
   bbox: Bbox;
@@ -100,6 +116,8 @@ export type MapQuery = {
   band: number;
   /** Stable cache-key fragment. */
   quantized: string;
+  /** Some of what is on screen is outside `bbox`: finding nothing says nothing about it. */
+  partial: boolean;
 };
 
 /**
@@ -112,9 +130,10 @@ export type MapQuery = {
 export function mapQueryFor(region: Region, ofList: boolean): MapQuery {
   const zoom = zoomFromRegion(region);
   const band = zoomBand(zoom);
-  const padded = padBbox(regionToBbox(region));
+  const seen = regionToBbox(region);
+  const padded = padBbox(seen);
   const bbox = ofList ? allTheWayRound(padded) : middleOf(padded, region);
-  return { bbox, zoom: band, band, quantized: quantizeBbox(bbox, band) };
+  return { bbox, zoom: band, band, quantized: quantizeBbox(bbox, band), partial: !ofList && !covers(bbox, seen) };
 }
 
 /** `minLng,minLat,maxLng,maxLat` query-string value for the API. */

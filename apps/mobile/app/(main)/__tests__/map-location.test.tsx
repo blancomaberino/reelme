@@ -4,6 +4,7 @@ import * as Location from 'expo-location';
 
 import type { MapData } from '@/api/hooks/useMapPlaces';
 import type { MapFilters } from '@/api/keys';
+import { mapQueryFor, type Region } from '@/lib/geo';
 import { DEFAULT_REGION } from '@/lib/initial-region';
 import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
@@ -23,12 +24,12 @@ const { __animateToRegion: animateToRegion } = jest.requireMock('react-native-ma
 };
 
 const mockMapData: { current: MapData } = { current: { pins: [], clusters: [], truncated: false, fetchedAt: Date.now() } };
+const mockAsked: { current: Region | null } = { current: null };
 jest.mock('@/api/hooks/useMapPlaces', () => ({
-  useMapPlaces: (_region: unknown, _filters: MapFilters) => ({
-    data: { ...mockMapData.current },
-    isFetching: false,
-    isSuccess: true,
-  }),
+  useMapPlaces: (region: Region | null, _filters: MapFilters) => {
+    mockAsked.current = region;
+    return { data: { ...mockMapData.current }, isFetching: false, isSuccess: true };
+  },
 }));
 jest.mock('@/api/hooks/useTags', () => ({
   useTagCatalog: () => ({ data: [] }),
@@ -571,6 +572,30 @@ describe('viewport persistence', () => {
 
     // truncated:true renders the "zoom in" chip, proving the query region moved.
     expect(screen.getByText('Zoom in for more places')).toBeOnTheScreen();
+    jest.useRealTimers();
+  });
+
+  // Android subtracts the west edge from the east one and stops there, so a view
+  // across the 180° meridian settles with a negative width (-346.3 for 13.7).
+  it('reads a view across the 180° meridian as wide as it is', () => {
+    jest.useFakeTimers();
+    useViewportStore.setState({ saved: SAVED, hydrated: true });
+    render(<MapScreen />);
+    const fijiAndSamoa = { latitude: -16, longitude: -176.66, latitudeDelta: 6, longitudeDelta: -346.3 };
+
+    fireEvent(screen.getByTestId('MapView'), 'panDrag');
+    fireEvent(screen.getByTestId('MapView'), 'regionChangeComplete', fijiAndSamoa);
+    act(() => {
+      jest.advanceTimersByTime(400);
+    });
+
+    const { bbox, zoom } = mapQueryFor(mockAsked.current!, true);
+    expect([bbox[0], bbox[2], zoom]).toEqual([-180, 180, 5]);
+    expect(useViewportStore.getState().saved?.longitudeDelta).toBeCloseTo(13.7);
+
+    // The zoom buttons step from it too: not down to a street.
+    fireEvent.press(screen.getByLabelText('Zoom out'));
+    expect(animateToRegion.mock.lastCall[0].longitudeDelta).toBeCloseTo(27.4);
     jest.useRealTimers();
   });
 

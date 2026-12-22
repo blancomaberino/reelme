@@ -87,6 +87,21 @@ describe('a frame wider than the API answers', () => {
   });
 });
 
+// What is on screen against what was asked about: the difference is what the map
+// must not call empty.
+it.each([
+  ['Montevideo and Stockholm, no list', { latitude: 12.2, longitude: -19, latitudeDelta: 132, longitudeDelta: 98 }, {}, true],
+  ['wide only from side to side', { latitude: 0, longitude: 0, latitudeDelta: 60, longitudeDelta: 95 }, {}, true],
+  ['across the 180° meridian, no list', { latitude: -16, longitude: -176.7, latitudeDelta: 6, longitudeDelta: 13.7 }, {}, true],
+  ['as wide as one request takes', { latitude: 0, longitude: 0, latitudeDelta: 89, longitudeDelta: 89 }, {}, false],
+  ['a city', REGION, {}, false],
+  ['a list, however wide', { latitude: 12.2, longitude: -170, latitudeDelta: 170, longitudeDelta: 98 }, { list: { id: '5', name: 'Lejos' } }, false],
+])('says whether the answer covers the screen: %s', async (_name, region, filters, partial) => {
+  const { result } = renderHook(() => useMapPlaces(region, filters), { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.partial).toBe(partial);
+});
+
 it('reuses the cache for a tiny pan (same quantized key → no new request)', async () => {
   const { result, rerender } = renderHook<ReturnType<typeof useMapPlaces>, { r: Region }>(
     ({ r }) => useMapPlaces(r, {}),

@@ -105,10 +105,11 @@ class PlaceIndexRequest extends FormRequest
             // sort it describes stopped being the default one.
             //
             // The map is NOT covered by this and is not comparably bounded: its
-            // bbox is capped at 90° of span, which is a sanity check rather than
-            // a viewport, so a hostile caller can ask for the same set there.
-            // Left alone deliberately — narrowing the map's span is a product
-            // decision about how far a user may zoom out, not a validation fix.
+            // bbox is capped at 90° of span (MapViewport, and not for a list, which
+            // its own rows bound), which is a sanity check rather than a viewport,
+            // so a hostile caller can ask for the same set there. Left alone
+            // deliberately — narrowing the map's span is a product decision about
+            // how far a user may zoom out, not a validation fix.
             //
             // Guarded on the base rule so the two messages under this key cannot
             // contradict each other: `?open_now=yes` fails `boolean` above, and
