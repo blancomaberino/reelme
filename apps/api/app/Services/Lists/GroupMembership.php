@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Gdpr\AccountDeletion;
 use App\Services\Moderation\BlockUsers;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -180,9 +181,10 @@ class GroupMembership
      * Hand every group this user owns to its longest-standing member, before the
      * account is banned or erased: nobody else could invite, rename or remove
      * anybody again. They stay on as a member, unseen while their account is
-     * gone. A group with nobody to take it ({@see heirOf}) is left as it is.
+     * gone. A group with nobody to take it ({@see heirOf}) is left as it is, which
+     * for an account being erased means deleted with it.
      */
-    public function handOver(User $leaving): int
+    public function handOver(User $leaving, bool $erasing = false): int
     {
         $ids = PlaceList::query()
             ->where('is_group', true)
@@ -192,13 +194,13 @@ class GroupMembership
 
         $moved = 0;
         foreach ($ids as $id) {
-            $moved += $this->locked($id, function (PlaceList $group) use ($leaving): int {
+            $moved += $this->locked($id, function (PlaceList $group) use ($leaving, $erasing): int {
                 // Somebody else's by now: another ban of the same account got here first.
                 if (! $group->isOwnedBy($leaving)) {
                     return 0;
                 }
 
-                $heir = $this->heirOf($group);
+                $heir = $this->heirOf($group, $erasing);
                 if ($heir === null) {
                     return 0;
                 }
@@ -231,16 +233,19 @@ class GroupMembership
 
     /**
      * Its oldest member still here or, failing that, the oldest who can still take
-     * back their own deletion: with no heir, a purge deletes the group and they
-     * would come back to nothing. Never a banned account.
+     * back their own deletion. With no heir an erasure deletes the group, so there
+     * a banned member comes last: it waits, with nobody in charge, for the ban to
+     * be lifted. In a ban it simply stays with the owner it has.
      */
-    private function heirOf(PlaceList $group): ?PlaceListMember
+    private function heirOf(PlaceList $group, bool $erasing): ?PlaceListMember
     {
-        return $group->members()->whereHas('user')->orderBy('id')->first()
-            ?? $group->members()
-                ->whereIn('user_id', app(AccountDeletion::class)->cancellable()->select('id'))
-                ->orderBy('id')
-                ->first();
+        $accounts = app(AccountDeletion::class);
+        $oldest = fn (Builder $among): ?PlaceListMember => $group->members()
+            ->whereIn('user_id', $among->select('id'))->orderBy('id')->first();
+
+        return $oldest(User::query())
+            ?? $oldest($accounts->cancellable())
+            ?? ($erasing ? $oldest($accounts->banned()) : null);
     }
 
     private function admits(PlaceList $group, User $user): bool

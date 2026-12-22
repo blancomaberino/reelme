@@ -452,15 +452,56 @@ describe('account deletion', function () {
             ->and($group->members()->pluck('user_id')->all())->toBe([$this->beto->id]);
     });
 
-    it('does not hand it to somebody who cannot come back', function () {
-        $group = groupOf($this->ana, [$this->beto, $this->eva]);
-        app(BanUser::class)->handle($this->beto);
-        app(AccountDeletion::class)->request($this->eva);
+    it('deletes it when nobody in it can ever come back', function () {
+        $group = groupOf($this->ana, [$this->beto]);
+        app(AccountDeletion::class)->request($this->beto);
         $this->travel((int) config('gdpr.purge_grace_days') + 1)->days();
 
         app(UserDataPurger::class)->purge($this->ana);
 
         expect(PlaceList::query()->whereKey($group->id)->exists())->toBeFalse();
+    });
+
+    it('keeps a banned owner’s group when the member who took it over is erased', function (bool $leavingAlready) {
+        $group = groupOf($this->ana, [$this->beto]);
+        $group->items()->create(['place_id' => spot('A')->id, 'note' => 'de ana', 'added_by_user_id' => $this->ana->id]);
+        $group->items()->create(['place_id' => spot('B')->id, 'note' => 'de beto', 'added_by_user_id' => $this->beto->id]);
+        $leavingAlready && app(AccountDeletion::class)->request($this->beto);
+        app(BanUser::class)->handle($this->ana);
+        expect($group->fresh()->user_id)->toBe($this->beto->id);
+        $leavingAlready || app(AccountDeletion::class)->request($this->beto->fresh());
+        $this->travel((int) config('gdpr.purge_grace_days') + 1)->days();
+
+        app(UserDataPurger::class)->purge(User::withTrashed()->findOrFail($this->beto->id));
+        $this->ana->fresh()->restore();
+
+        Sanctum::actingAs($this->ana->fresh());
+        $this->getJson("/api/v1/me/lists/{$group->id}")->assertOk()
+            ->assertJsonPath('data.role', 'owner')
+            ->assertJsonCount(1, 'data.members')
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.items.0.note', 'de ana')
+            ->assertJsonPath('data.items.1.note', null);
+        $this->postJson("/api/v1/me/lists/{$group->id}/invite")->assertOk();
+    })->with(['on their way out before the ban' => true, 'after it' => false]);
+
+    it('hands it to a banned member only when nobody else can take it', function (bool $pending) {
+        $group = groupOf($this->ana, [$this->beto, $this->eva]);
+        app(BanUser::class)->handle($this->beto);
+        $pending && app(AccountDeletion::class)->request($this->eva);
+
+        app(UserDataPurger::class)->purge($this->ana);
+
+        expect($group->fresh()->user_id)->toBe($this->eva->id);
+    })->with(['one on their way out' => true, 'one still here' => false]);
+
+    it('does not swap one banned owner for another', function () {
+        $group = groupOf($this->ana, [$this->beto]);
+        app(BanUser::class)->handle($this->beto);
+
+        app(BanUser::class)->handle($this->ana);
+
+        expect($group->fresh()->user_id)->toBe($this->ana->id);
     });
 
     it('does not leave the new owner with somebody they blocked', function () {

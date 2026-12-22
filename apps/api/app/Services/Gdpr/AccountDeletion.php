@@ -110,6 +110,17 @@ class AccountDeletion
             ->where('deletion_requested_at', '>', now()->subDays((int) config('gdpr.purge_grace_days')));
     }
 
+    /**
+     * Accounts an admin banned: gone, but not at their own request ({@see isPending()}),
+     * and back as they were if the ban is lifted.
+     *
+     * @return Builder<User>
+     */
+    public function banned(): Builder
+    {
+        return User::onlyTrashed()->whereNull('deletion_requested_at')->whereNull('purged_at');
+    }
+
     /** When the purge for this account becomes due. */
     public function purgeAt(User $user): Carbon
     {

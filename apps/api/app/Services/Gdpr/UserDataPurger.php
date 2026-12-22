@@ -295,7 +295,7 @@ class UserDataPurger
         // Groups first, and in this order: hand over what other people share, then
         // wipe this person's words from every group (the ones just handed over
         // included), then let the `lists` delete below take what is left.
-        $handedOver = $this->groups->handOver($user);
+        $handedOver = $this->groups->handOver($user, erasing: true);
         DB::table('place_list_items')->where('added_by_user_id', $id)
             ->update(['added_by_user_id' => null, 'note' => null]);
 

@@ -49,7 +49,9 @@ the restaurant's billing record).
 **Handed over** — a group (`place_lists.is_group`) with somebody else in it. Its
 places are other people's too, so it passes to the oldest live member, name
 included, and its invite link dies. With nobody live, to the oldest one still in
-their own grace period, who may yet come back; with neither, it is deleted. What this person wrote in any group goes:
+their own grace period, who may yet come back; failing that, to a banned member,
+and it waits for the ban to be lifted. With none of them, it is deleted. What
+this person wrote in any group goes:
 `place_list_items.note` and `added_by_user_id` are nulled, also in the rows that
 `place_merges.source_snapshot` keeps to undo a merge (there, notes from their
 personal lists too). A **ban** hands groups over as well (`BanUser`), because
