@@ -406,10 +406,10 @@ it('says which cards are kept, where, for how long and that never a number', fun
 
 it('renders the effective date in a human and a machine readable form', function () {
     $this->get('/privacy/es')->assertOk()
-        ->assertSee('<time datetime="2026-12-21">21 de diciembre de 2026</time>', false);
+        ->assertSee('<time datetime="2026-12-22">22 de diciembre de 2026</time>', false);
 
     $this->get('/privacy/en')->assertOk()
-        ->assertSee('<time datetime="2026-12-21">21 December 2026</time>', false);
+        ->assertSee('<time datetime="2026-12-22">22 December 2026</time>', false);
 });
 
 it('cross-links the two documents within the same locale', function () {

@@ -6,6 +6,7 @@ use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\PlaceMerge;
 use App\Models\User;
+use App\Services\Gdpr\AccountDeletion;
 use App\Services\Gdpr\UserDataExporter;
 use App\Services\Gdpr\UserDataPurger;
 use App\Services\Lists\GroupMembership;
@@ -31,7 +32,7 @@ function groupOf(User $owner, array $members = [], string $name = 'Viaje'): Plac
 
 function liveToken(PlaceList $group): string
 {
-    return app(GroupMembership::class)->invite($group);
+    return app(GroupMembership::class)->invite($group, $group->user);
 }
 
 function spot(string $name = 'Clara'): Place
@@ -427,6 +428,41 @@ describe('account deletion', function () {
             ->and($joined->members()->count())->toBe(0);
     });
 
+    it('keeps the group for a member who can still change their mind about leaving', function (string $how) {
+        $group = groupOf($this->ana, [$this->beto]);
+        $group->items()->create(['place_id' => spot()->id, 'note' => 'de beto', 'added_by_user_id' => $this->beto->id]);
+        app(AccountDeletion::class)->request($this->beto);
+
+        $how === 'purge' ? app(UserDataPurger::class)->purge($this->ana) : app(BanUser::class)->handle($this->ana);
+        app(AccountDeletion::class)->cancel($this->beto->fresh());
+
+        Sanctum::actingAs($this->beto->fresh());
+        $this->getJson("/api/v1/me/lists/{$group->id}")->assertOk()
+            ->assertJsonPath('data.role', 'owner')
+            ->assertJsonPath('data.items.0.note', 'de beto');
+    })->with(['purge', 'ban']);
+
+    it('hands it to someone still here before someone on their way out', function () {
+        $group = groupOf($this->ana, [$this->beto, $this->eva]);
+        app(AccountDeletion::class)->request($this->beto);
+
+        app(UserDataPurger::class)->purge($this->ana);
+
+        expect($group->fresh()->user_id)->toBe($this->eva->id)
+            ->and($group->members()->pluck('user_id')->all())->toBe([$this->beto->id]);
+    });
+
+    it('does not hand it to somebody who cannot come back', function () {
+        $group = groupOf($this->ana, [$this->beto, $this->eva]);
+        app(BanUser::class)->handle($this->beto);
+        app(AccountDeletion::class)->request($this->eva);
+        $this->travel((int) config('gdpr.purge_grace_days') + 1)->days();
+
+        app(UserDataPurger::class)->purge($this->ana);
+
+        expect(PlaceList::query()->whereKey($group->id)->exists())->toBeFalse();
+    });
+
     it('does not leave the new owner with somebody they blocked', function () {
         $group = groupOf($this->ana, [$this->beto, $this->eva]);
         app(BlockUsers::class)->block($this->eva, $this->beto);
@@ -550,6 +586,37 @@ it('passes a banned owner’s group on, keeps them as an unseen member and hides
         ->assertJsonPath('data.role', 'member')
         ->assertJsonPath('data.items.0.note', 'insulto');
 });
+
+it('refuses an owner’s change when they are banned while it is on its way', function (string $verb, string $path, array $body, bool $heir) {
+    // Eva is banned already where there is no heir: still a member, never an owner.
+    $group = groupOf($this->ana, $heir ? [$this->beto, $this->eva] : [$this->eva]);
+    $heir || app(BanUser::class)->handle($this->eva);
+    // Banned right after the group is read for the request, before its lock is taken.
+    $banned = false;
+    DB::listen(function ($query) use (&$banned): void {
+        if (! $banned && str_contains($query->sql, 'from "place_lists"')) {
+            $banned = true;
+            app(BanUser::class)->handle(User::query()->findOrFail($this->ana->id));
+        }
+    });
+    Sanctum::actingAs($this->ana);
+
+    $this->json($verb, "/api/v1/me/lists/{$group->id}".str_replace('{eva}', (string) $this->eva->id, $path), $body)
+        ->assertNotFound();
+
+    $after = PlaceList::query()->findOrFail($group->id);
+    expect($banned)->toBeTrue()
+        ->and($after->user_id)->toBe($heir ? $this->beto->id : $this->ana->id)
+        ->and($after->name)->toBe('Viaje')
+        ->and($after->invite_token)->toBeNull()
+        ->and($after->members()->where('user_id', $this->eva->id)->exists())->toBeTrue();
+})->with([
+    'invite' => ['POST', '/invite', []],
+    'turn the link off' => ['DELETE', '/invite', []],
+    'put someone out' => ['DELETE', '/members/{eva}', []],
+    'rename' => ['PATCH', '', ['name' => 'Otro']],
+    'delete' => ['DELETE', '', []],
+])->with(['with an heir' => true, 'with nobody else' => false]);
 
 it('waits for a group that is changing hands before separating two of its members', function () {
     $group = groupOf($this->eva, [$this->ana, $this->beto]);

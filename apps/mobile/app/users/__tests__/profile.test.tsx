@@ -197,6 +197,7 @@ it('blocks the account and leaves the screen it just 404’d', async () => {
   fireEvent.press(screen.getByTestId('profile-menu'));
   // The menu, then the confirmation: one tap must never block anybody.
   expect(alert).toHaveBeenCalledTimes(2);
+  expect(alert.mock.calls[1][1]).toContain('leave each other’s groups');
 
   await waitFor(() => expect(mock.history.post).toHaveLength(1));
   expect(mock.history.post[0].url).toBe('/me/blocks/alice');

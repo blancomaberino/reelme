@@ -5,6 +5,7 @@ namespace App\Services\Lists;
 use App\Models\PlaceList;
 use App\Models\PlaceListMember;
 use App\Models\User;
+use App\Services\Gdpr\AccountDeletion;
 use App\Services\Moderation\BlockUsers;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -30,9 +31,9 @@ class GroupMembership
      * share does not kill the link the first friend has yet to open. An expired
      * one is replaced, so an old message in some chat never starts working again.
      */
-    public function invite(PlaceList $group): string
+    public function invite(PlaceList $group, User $owner): string
     {
-        return $this->locked($group->id, function (PlaceList $group): string {
+        return $this->administer($group, $owner, function (PlaceList $group): string {
             if (! $group->hasLiveInvite()) {
                 $group->invite_token = Str::random(40);
             }
@@ -43,9 +44,9 @@ class GroupMembership
         });
     }
 
-    public function revokeInvite(PlaceList $group): void
+    public function revokeInvite(PlaceList $group, User $owner): void
     {
-        $this->locked($group->id, function (PlaceList $group): void {
+        $this->administer($group, $owner, function (PlaceList $group): void {
             $this->dropInvite($group);
         });
     }
@@ -106,6 +107,26 @@ class GroupMembership
         });
     }
 
+    /**
+     * Do something only the group's owner may: the link, who is in, its name, its
+     * end. Asked under the lock, because a ban may have passed the group on since
+     * the request was let in, or left it with an owner whose account is gone.
+     *
+     * @template T
+     *
+     * @param  Closure(PlaceList): T  $work
+     * @return T
+     */
+    public function administer(PlaceList $group, User $owner, Closure $work): mixed
+    {
+        return $this->locked($group->id, function (PlaceList $group) use ($owner, $work): mixed {
+            // `user()` leaves out soft-deleted accounts, which is what a ban makes.
+            abort_unless($group->isOwnedBy($owner) && $group->user()->exists(), 404);
+
+            return $work($group);
+        });
+    }
+
     /** Leave a group. The link stays valid: nobody was put out. */
     public function leave(PlaceList $group, User $user): void
     {
@@ -115,9 +136,9 @@ class GroupMembership
     }
 
     /** Put someone out. False when they were not in. */
-    public function evict(PlaceList $group, int $userId): bool
+    public function evict(PlaceList $group, User $owner, int $userId): bool
     {
-        return $this->locked($group->id, fn (PlaceList $group): bool => $this->expel($group, [$userId]));
+        return $this->administer($group, $owner, fn (PlaceList $group): bool => $this->expel($group, [$userId]));
     }
 
     /**
@@ -159,7 +180,7 @@ class GroupMembership
      * Hand every group this user owns to its longest-standing member, before the
      * account is banned or erased: nobody else could invite, rename or remove
      * anybody again. They stay on as a member, unseen while their account is
-     * gone. A group with nobody else in it is left as it is.
+     * gone. A group with nobody to take it ({@see heirOf}) is left as it is.
      */
     public function handOver(User $leaving): int
     {
@@ -177,7 +198,7 @@ class GroupMembership
                     return 0;
                 }
 
-                $heir = $group->members()->whereHas('user')->orderBy('id')->first();
+                $heir = $this->heirOf($group);
                 if ($heir === null) {
                     return 0;
                 }
@@ -206,6 +227,20 @@ class GroupMembership
     public function withdraw(User $user): int
     {
         return PlaceListMember::query()->where('user_id', $user->id)->delete();
+    }
+
+    /**
+     * Its oldest member still here or, failing that, the oldest who can still take
+     * back their own deletion: with no heir, a purge deletes the group and they
+     * would come back to nothing. Never a banned account.
+     */
+    private function heirOf(PlaceList $group): ?PlaceListMember
+    {
+        return $group->members()->whereHas('user')->orderBy('id')->first()
+            ?? $group->members()
+                ->whereIn('user_id', app(AccountDeletion::class)->cancellable()->select('id'))
+                ->orderBy('id')
+                ->first();
     }
 
     private function admits(PlaceList $group, User $user): bool

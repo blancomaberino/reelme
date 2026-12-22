@@ -4,6 +4,7 @@ namespace App\Services\Gdpr;
 
 use App\Jobs\Gdpr\PurgeUserData;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -95,6 +96,18 @@ class AccountDeletion
     public function isWithinGrace(User $user): bool
     {
         return $user->deletion_requested_at !== null && $this->purgeAt($user)->isFuture();
+    }
+
+    /**
+     * The same answer as {@see isPending()} and {@see isWithinGrace()} together,
+     * for a query: accounts on their way out that can still come back.
+     *
+     * @return Builder<User>
+     */
+    public function cancellable(): Builder
+    {
+        return User::onlyTrashed()
+            ->where('deletion_requested_at', '>', now()->subDays((int) config('gdpr.purge_grace_days')));
     }
 
     /** When the purge for this account becomes due. */

@@ -6,8 +6,8 @@ import { useT } from '@/i18n';
 
 /**
  * Ask, then block. A plain alert rather than a typed word (that is reserved for
- * the irreversible account deletion): this is undoable from Settings, and the
- * copy says so.
+ * the irreversible account deletion): this can be lifted from Settings. The copy
+ * says so, and what lifting it does not bring back: the groups.
  */
 export function useConfirmBlock() {
   const t = useT();

@@ -66,7 +66,8 @@ class PlaceListController extends Controller
     public function update(PlaceListRequest $request, PlaceList $list): JsonResponse
     {
         // Ownership is checked in PlaceListRequest::authorize().
-        $list->fill($request->safe()->only(['name', 'is_public']))->save();
+        $this->manage($request, $list, fn (PlaceList $list) => $list
+            ->fill($request->safe()->only(['name', 'is_public']))->save());
 
         return ApiResponse::item(new PlaceListResource($list->countedFor($request->user())));
     }
@@ -74,7 +75,7 @@ class PlaceListController extends Controller
     public function destroy(Request $request, PlaceList $list): JsonResponse
     {
         $this->assertOwner($request, $list);
-        $list->delete();
+        $this->manage($request, $list, fn (PlaceList $list) => $list->delete());
 
         return ApiResponse::noContent();
     }
@@ -194,6 +195,20 @@ class PlaceListController extends Controller
     private function change(Request $request, PlaceList $list, Closure $work): mixed
     {
         return $list->is_group ? $this->groups->contribute($list, $request->user(), $work) : $work($list);
+    }
+
+    /**
+     * Rename or delete a list. A group can change owner under a request, so there
+     * its row is locked and the ownership checked again.
+     *
+     * @template T
+     *
+     * @param  Closure(PlaceList): T  $work
+     * @return T
+     */
+    private function manage(Request $request, PlaceList $list, Closure $work): mixed
+    {
+        return $list->is_group ? $this->groups->administer($list, $request->user(), $work) : $work($list);
     }
 
     /**

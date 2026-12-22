@@ -163,6 +163,7 @@ it('lets a member report or block anybody else in the group, private profile or 
   fireEvent.press(screen.getByLabelText('More about @ana'));
   answer('Block');
   expect(mock.history.post).toHaveLength(0); // asked again first
+  expect(alertSpy.mock.calls.at(-1)?.[1]).toContain('won’t put you back in the groups');
   answer('Block');
   await waitFor(() => expect(mock.history.post.map((r) => r.url)).toEqual(['/me/blocks/ana']));
 });

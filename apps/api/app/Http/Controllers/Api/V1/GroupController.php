@@ -26,14 +26,14 @@ class GroupController extends Controller
     {
         $this->assertGroupOwner($request, $list);
 
-        return ApiResponse::item(['token' => $this->membership->invite($list)]);
+        return ApiResponse::item(['token' => $this->membership->invite($list, $this->me($request))]);
     }
 
     /** Owner only: the link stops working. */
     public function revokeInvite(Request $request, PlaceList $list): JsonResponse
     {
         $this->assertGroupOwner($request, $list);
-        $this->membership->revokeInvite($list);
+        $this->membership->revokeInvite($list, $this->me($request));
 
         return ApiResponse::noContent();
     }
@@ -63,7 +63,7 @@ class GroupController extends Controller
 
         if ($list->isOwnedBy($me)) {
             abort_if($userId === $me->id, 422, 'The owner cannot leave the group. Delete it instead.');
-            abort_unless($this->membership->evict($list, $userId), 404);
+            abort_unless($this->membership->evict($list, $me, $userId), 404);
         } else {
             abort_unless($userId === $me->id, 404);
             $this->membership->leave($list, $me);

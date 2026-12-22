@@ -919,7 +919,7 @@ export const es: Record<MessageKey, string> = {
   'block.action': 'Bloquear',
   'block.confirmTitle': '¿Bloquear a @{{name}}?',
   'block.confirmBody':
-    'No vas a ver sus publicaciones ni ellos las tuyas. Van a dejar de seguirse. Podés deshacerlo en Ajustes.',
+    'No vas a ver sus publicaciones ni ellos las tuyas. Van a dejar de seguirse, y cada uno sale de los grupos del otro. Podés desbloquear en Ajustes, pero eso no los devuelve a los grupos.',
   'block.failedTitle': 'No se pudo bloquear',
   'block.failedBody': 'Algo salió mal. Probá de nuevo.',
   'block.settingsRow': 'Cuentas bloqueadas',
@@ -929,7 +929,7 @@ export const es: Record<MessageKey, string> = {
   'block.unblock': 'Desbloquear',
   'block.unblockConfirmTitle': '¿Desbloquear a @{{name}}?',
   'block.unblockFailedTitle': 'No se pudo desbloquear',
-  'block.unblockConfirmBody': 'Van a poder ver las publicaciones del otro otra vez. No se restauran los seguimientos.',
+  'block.unblockConfirmBody': 'Van a poder ver las publicaciones del otro otra vez. No se restauran los seguimientos ni vuelven a los grupos del otro.',
   'report.action': 'Reportar',
   'report.title': 'Reportar esto',
   'report.signedOut': 'Iniciá sesión para reportar esto.',

@@ -936,7 +936,7 @@ export const en = {
   'block.action': 'Block',
   'block.confirmTitle': 'Block @{{name}}?',
   'block.confirmBody':
-    'You won’t see their posts and they won’t see yours. You’ll both stop following each other. You can undo this in Settings.',
+    'You won’t see their posts and they won’t see yours. You’ll stop following each other and leave each other’s groups. You can unblock in Settings, but that won’t put you back in the groups.',
   'block.failedTitle': 'Couldn’t block',
   'block.failedBody': 'Something went wrong. Please try again.',
   'block.settingsRow': 'Blocked accounts',
@@ -946,7 +946,7 @@ export const en = {
   'block.unblock': 'Unblock',
   'block.unblockConfirmTitle': 'Unblock @{{name}}?',
   'block.unblockFailedTitle': 'Couldn’t unblock',
-  'block.unblockConfirmBody': 'You’ll be able to see each other’s posts again. Following isn’t restored.',
+  'block.unblockConfirmBody': 'You’ll be able to see each other’s posts again. Following isn’t restored, and neither of you goes back into the other’s groups.',
   'report.action': 'Report',
   'report.title': 'Report this',
   'report.signedOut': 'Sign in to report this.',
