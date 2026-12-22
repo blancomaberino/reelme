@@ -1004,6 +1004,8 @@ export const en = {
     'Changed your mind? Sign back in within {{days}} days and your account comes back exactly as it was. After that, nothing can bring it back.',
   'privacy.delete.confirmCta': 'Delete everything',
   'privacy.delete.failedTitle': 'Couldn’t delete your account',
+  'privacy.delete.unknownTitle': 'We don’t know if your account was deleted',
+  'privacy.delete.unknownBody': 'The connection dropped before the answer. Check your network and try again.',
 
   // Influencer earnings dashboard (T-048, 06 §5.2). The funnel's job is to make
   // "which reel made money" answerable at a glance, so the labels name the real

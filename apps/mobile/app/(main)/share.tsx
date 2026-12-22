@@ -17,6 +17,7 @@ import {
   type ShareStatus,
 } from '@/api/shares';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { SaveToListSheet } from '@/components/place/save-to-list';
 import { PendingVenues } from '@/components/share/pending-venues';
 import { ShareReviewActions } from '@/components/share/review-actions';
@@ -70,14 +71,15 @@ function splitPayload(rawUrl: string, rawText: string): { url: string; caption: 
  * test can exercise is a comment.
  *
  * iOS: yes. The share extension writes the payload into the app group, which no
- * other app can write, so its arrival IS the user's share-sheet tap.
+ * other app can write, so its arrival IS the user's share-sheet tap. That leans
+ * on `app/_layout.tsx` dropping every app link, which the module passes along too.
  *
- * Android: no. `app.config.ts` registers `androidIntentFilters: ['text/*']` on
+ * Android: no. `app.config.ts` registers `androidIntentFilters: ['text/plain']` on
  * the exported MainActivity, so any installed app can `startActivity` an
  * EXPLICIT `ACTION_SEND` with `setPackage(us)` — no chooser, no tap — and reach
  * this same store. That is the shape T-137 closed for deep links, so it gets
- * the same answer: prefill and wait for the button. (Traced through
- * expo-share-intent's source; not yet reproduced on an Android device.)
+ * the same answer: prefill and wait for the button. (Seen on an API 36
+ * emulator with that same explicit intent: prefilled, not submitted.)
  */
 function stagedPayloadIsTrusted(): boolean {
   return Platform.OS === 'ios';
@@ -297,68 +299,70 @@ export default function ShareScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>{t('share.title')}</Text>
-        <Text style={styles.subtitle}>{t('share.subtitle')}</Text>
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <Text style={styles.title}>{t('share.title')}</Text>
+          <Text style={styles.subtitle}>{t('share.subtitle')}</Text>
 
-        {shareId ? (
-          <ShareProgress share={share} status={share?.status} onReset={reset} replay={replay} c={c} styles={styles} t={t} />
-        ) : (
-          <View style={styles.form}>
-            <TextField
-              // The label Text and the input BOTH carry "Enlace" (one as text,
-              // one as accessibilityLabel), and Maestro matched the label — so
-              // the E2E flows were typing into nothing and asserting on a form
-              // they had never filled in. A testID is the unambiguous handle.
-              testID="share-url"
-              label={t('share.urlLabel')}
-              value={url}
-              onChangeText={onEditUrl}
-              placeholder={t('share.urlPlaceholder')}
-              keyboardType="url"
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="next"
-            />
-            {platform ? (
-              <View
-                accessible
-                accessibilityRole="text"
-                accessibilityLabel={t('share.platformDetected', { platform: PLATFORM_LABEL[platform] })}
-                style={styles.platformBadge}
-              >
-                <Ionicons name={platformIcon(platform)} size={14} color={c.primary} />
-                <Text style={styles.platformBadgeText}>{PLATFORM_LABEL[platform]}</Text>
-              </View>
-            ) : null}
-            <TextField
-              label={t('share.captionLabel')}
-              value={caption}
-              onChangeText={onEditCaption}
-              placeholder={t('share.captionPlaceholder')}
-              autoCapitalize="sentences"
-            />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            {/* Said BEFORE the tap, not after a 429. The limit is a designed
-                behaviour, and discovering it by being refused reads as a bug —
-                so the screen states it, with the reset time, and stops the
-                request rather than spending it on a rejection. */}
-            {outOfShares ? (
-              <Text style={styles.quota} testID="share-quota-reached">
-                {t('share.quotaReached', { time: quotaResetLabel })}
-              </Text>
-            ) : null}
-            <Button
-              title={t('share.submit')}
-              onPress={submit}
-              loading={create.isPending}
-              disabled={outOfShares}
-              testID="share-submit"
-            />
-            <RecentShares styles={styles} t={t} />
-          </View>
-        )}
-      </ScrollView>
+          {shareId ? (
+            <ShareProgress share={share} status={share?.status} onReset={reset} replay={replay} c={c} styles={styles} t={t} />
+          ) : (
+            <View style={styles.form}>
+              <TextField
+                // The label Text and the input BOTH carry "Enlace" (one as text,
+                // one as accessibilityLabel), and Maestro matched the label — so
+                // the E2E flows were typing into nothing and asserting on a form
+                // they had never filled in. A testID is the unambiguous handle.
+                testID="share-url"
+                label={t('share.urlLabel')}
+                value={url}
+                onChangeText={onEditUrl}
+                placeholder={t('share.urlPlaceholder')}
+                keyboardType="url"
+                autoCorrect={false}
+                autoCapitalize="none"
+                returnKeyType="next"
+              />
+              {platform ? (
+                <View
+                  accessible
+                  accessibilityRole="text"
+                  accessibilityLabel={t('share.platformDetected', { platform: PLATFORM_LABEL[platform] })}
+                  style={styles.platformBadge}
+                >
+                  <Ionicons name={platformIcon(platform)} size={14} color={c.primary} />
+                  <Text style={styles.platformBadgeText}>{PLATFORM_LABEL[platform]}</Text>
+                </View>
+              ) : null}
+              <TextField
+                label={t('share.captionLabel')}
+                value={caption}
+                onChangeText={onEditCaption}
+                placeholder={t('share.captionPlaceholder')}
+                autoCapitalize="sentences"
+              />
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+              {/* Said BEFORE the tap, not after a 429. The limit is a designed
+                  behaviour, and discovering it by being refused reads as a bug —
+                  so the screen states it, with the reset time, and stops the
+                  request rather than spending it on a rejection. */}
+              {outOfShares ? (
+                <Text style={styles.quota} testID="share-quota-reached">
+                  {t('share.quotaReached', { time: quotaResetLabel })}
+                </Text>
+              ) : null}
+              <Button
+                title={t('share.submit')}
+                onPress={submit}
+                loading={create.isPending}
+                disabled={outOfShares}
+                testID="share-submit"
+              />
+              <RecentShares styles={styles} t={t} />
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }

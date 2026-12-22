@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { usePlace } from '@/api/hooks/usePlace';
 import type { PlaceDetail } from '@/api/places';
 import { Chip } from '@/components/place/chip';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { DiscountList } from '@/components/place/discount-list';
 import { Button } from '@/components/button';
 import { OfferCard } from '@/components/offer/offer-card';
@@ -29,6 +30,7 @@ import { type LoadFailure, loadFailure } from '@/lib/load-failure';
 import { usePlaceStatus } from '@/lib/use-place-status';
 import { directionsUrl, googleMapsUrl, googleReviewsUrl, placeShareUrl } from '@/lib/directions';
 import { openExternal, openWebUrl } from '@/lib/linking';
+import { shareLink } from '@/lib/share-link';
 import { useSessionStore } from '@/stores/session';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -43,7 +45,7 @@ export default function PlaceDetailScreen() {
   const [saveOpen, setSaveOpen] = useState(false);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <Header
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(main)/map'))}
@@ -59,7 +61,9 @@ export default function PlaceDetailScreen() {
         // take away a page the reader already has.
         <ErrorState reason={loadFailure(error, isPaused)} styles={styles} c={c} onRetry={() => void refetch()} />
       ) : (
-        <PlaceBody place={place} authed={authed} styles={styles} c={c} fetchedAt={dataUpdatedAt} />
+        <KeyboardAvoider>
+          <PlaceBody place={place} authed={authed} styles={styles} c={c} fetchedAt={dataUpdatedAt} />
+        </KeyboardAvoider>
       )}
       {place ? <SaveToListSheet placeId={place.id} visible={saveOpen} onClose={() => setSaveOpen(false)} /> : null}
     </SafeAreaView>
@@ -145,10 +149,14 @@ function PlaceBody({
   const openDirections = () => void openExternal(directionsUrl(place.lat, place.lng, place.name));
 
   const share = () =>
-    void Share.share({ message: t('place.shareMessage', { name: place.name }), url: placeShareUrl(place.slug) });
+    shareLink(t('place.shareMessage', { name: place.name }), placeShareUrl(place.slug));
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      contentContainerStyle={styles.scroll}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* Business photos: a swipeable gallery when there's more than one (T-099),
           else the single hero (curated image → reel poster). */}
       {gallery.length > 1 ? (

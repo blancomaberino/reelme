@@ -11,8 +11,8 @@ import { useEffect } from 'react';
  * this app, and writing back a number we read earlier would also clobber any
  * auto-brightness change made while the code was up.
  *
- * Every call is guarded. Brightness needs a permission on Android and is a
- * no-op in some environments; failing to brighten a QR is a small annoyance,
+ * Every call is guarded. Our own window's brightness needs no permission (only
+ * the system-wide setting does), but it is a no-op in some environments; failing to brighten a QR is a small annoyance,
  * while throwing inside an effect on the screen a customer is trying to pay
  * with is not.
  */

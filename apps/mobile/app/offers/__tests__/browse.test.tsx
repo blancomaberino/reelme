@@ -5,9 +5,11 @@ import type { ReactNode } from 'react';
 
 import OffersBrowseScreen from '../index';
 import { api } from '@/api/client';
+import { queryKeys } from '@/api/keys';
 import type { Offer } from '@/api/offers';
 import { mockRouter } from '@/../jest.setup';
 import * as initialRegion from '@/lib/initial-region';
+import { fakeBackButton } from '@/test/back-button';
 
 /**
  * Nearby offers (T-047).
@@ -146,6 +148,21 @@ describe('without a location fix', () => {
     fireEvent.press(screen.getByTestId('offers-location-cta'));
 
     await waitFor(() => expect(screen.getByText('Two-for-one pastéis')).toBeTruthy());
+    // Only the press may have Android offer to turn location on.
+    expect(locate.mock.calls.map(([options]) => !!options?.askToTurnOn)).toEqual([false, true]);
+  });
+
+  it('asks even when a silent read is already running', async () => {
+    locate.mockResolvedValueOnce({ ok: false, reason: 'denied' });
+    render(<OffersBrowseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('offers-location-cta')).toBeTruthy());
+
+    locate.mockReturnValueOnce(new Promise(() => {}));
+    void qc.refetchQueries({ queryKey: queryKeys.deviceLocation() });
+    await waitFor(() => expect(locate).toHaveBeenCalledTimes(2));
+    fireEvent.press(screen.getByTestId('offers-location-cta'));
+
+    await waitFor(() => expect(locate).toHaveBeenLastCalledWith({ askToTurnOn: true }));
   });
 });
 
@@ -321,6 +338,20 @@ describe('the map toggle', () => {
     fireEvent.press(screen.getByTestId('offers-map'));
 
     expect(screen.getByTestId('offers-map-sheet')).toBeTruthy();
+  });
+
+  it('closes the card with the Android back button, and then leaves the screen', async () => {
+    const back = fakeBackButton();
+    mock.onGet('/offers').reply(200, { data: [offer({ id: '42' })] });
+    render(<OffersBrowseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('Two-for-one pastéis')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('offers-toggle-map'));
+    fireEvent.press(await screen.findByText('20%'));
+    expect(screen.getByTestId('offers-map-sheet')).toBeTruthy();
+
+    expect(back.press()).toBe(true);
+    expect(screen.queryByTestId('offers-map-sheet')).toBeNull();
+    expect(back.press()).toBe(false);
   });
 
   it('closes the card on a genuine background tap', async () => {

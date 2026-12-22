@@ -93,6 +93,9 @@ export async function registerForPush(confirm: () => Promise<boolean> = defaultC
   // fetch (the dev projectId gotcha), or the POST must never crash the app —
   // the user keeps everything else, and the next authed launch retries.
   try {
+    // Android 13 shows the permission dialog only once a channel exists, and the
+    // startup call may still be in flight when a session is already authed.
+    await setupAndroidChannel();
     const { status, canAskAgain } = await Notifications.getPermissionsAsync();
     let granted = status === 'granted';
 

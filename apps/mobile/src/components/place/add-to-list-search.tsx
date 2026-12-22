@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useListMembership } from '@/api/hooks/useLists';
 import { useSearch } from '@/api/hooks/useSearch';
 import type { PlaceSummary } from '@/api/places';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { useT } from '@/i18n';
 import { useFormat } from '@/lib/use-format';
 import { useDebounced } from '@/lib/use-debounced';
@@ -70,8 +71,7 @@ export function AddPlaceToListSheet({ visible, onClose, listId, memberIds }: Pro
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
-      {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoider>
         <Pressable style={styles.backdrop} onPress={close} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
@@ -110,7 +110,7 @@ export function AddPlaceToListSheet({ visible, onClose, listId, memberIds }: Pro
           ) : showEmpty ? (
             <Text style={styles.hint}>{t('search.noResults', { query: typed })}</Text>
           ) : (
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={styles.results} contentContainerStyle={styles.scroll}>
               {places.map((p) => {
                 const member = isMember(p.id);
                 return (
@@ -144,14 +144,13 @@ export function AddPlaceToListSheet({ visible, onClose, listId, memberIds }: Pro
             </ScrollView>
           )}
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,
@@ -160,6 +159,8 @@ const makeStyles = (c: Palette) =>
       paddingHorizontal: 20,
       paddingTop: 8,
       maxHeight: '85%',
+      // Gives up height to the keyboard, and the results inside it do too.
+      flexShrink: 1,
     },
     handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: c.border, marginBottom: 10 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
@@ -176,6 +177,7 @@ const makeStyles = (c: Palette) =>
     },
     input: { flex: 1, paddingVertical: 12, fontSize: 15, color: c.text },
     hint: { fontSize: 14, color: c.muted, textAlign: 'center', paddingVertical: 28, paddingHorizontal: 20 },
+    results: { flexGrow: 0, flexShrink: 1 },
     scroll: { paddingVertical: 8 },
     row: {
       flexDirection: 'row',

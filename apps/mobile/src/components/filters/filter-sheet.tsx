@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/button';
 import { SheetShell } from '@/components/sheet-shell';
 import { useT } from '@/i18n';
+import { useScrollToFocusedField } from '@/lib/use-scroll-to-focused-field';
 import { type Palette, useColors } from '@/theme/colors';
 
 type SheetProps = {
@@ -29,6 +30,8 @@ export function FilterSheet({ visible, onClose, title, activeCount, onClear, chi
   const t = useT();
   const c = useColors();
   const styles = useMemo(() => makeStyles(c), [c]);
+  // The tag search goes to the top, where its suggestions fit under it.
+  const { scroll, content } = useScrollToFocusedField(visible);
 
   return (
     <SheetShell
@@ -38,17 +41,14 @@ export function FilterSheet({ visible, onClose, title, activeCount, onClear, chi
       action={activeCount > 0 ? { label: t('filters.clear'), onPress: onClear } : null}
       footer={<Button title={t('filters.apply')} onPress={onClose} />}
     >
-      {/* automaticallyAdjustKeyboardInsets keeps the focused tag-search input
-          above the keyboard by insetting the scroll — without shifting the
-          whole (tall) sheet off the top of the screen. */}
       <ScrollView
+        ref={scroll}
         style={styles.bodyScroll}
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
       >
-        {children}
+        <View ref={content}>{children}</View>
       </ScrollView>
     </SheetShell>
   );

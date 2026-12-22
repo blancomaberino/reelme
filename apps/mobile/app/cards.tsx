@@ -37,7 +37,7 @@ export default function MyCardsScreen() {
   }, [cards, myCards]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={t('cards.title')}

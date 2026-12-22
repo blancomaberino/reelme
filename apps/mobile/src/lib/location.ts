@@ -114,10 +114,14 @@ export async function requestLocationPermission(): Promise<PermissionOutcome> {
  * `timeoutMs` so a hanging GPS never blocks the map.
  *
  * Assumes permission is already granted — callers own the prompt.
+ *
+ * `askToTurnOn` lets Android offer to switch the device's location on. Pass it
+ * only for a press that asks for a position, never for a read on mount.
  */
 export async function getUserRegion(
   timeoutMs: number = FIX_TIMEOUT_MS,
   bounds?: FixBounds,
+  askToTurnOn = false,
 ): Promise<Region | null> {
   const m = locationModule();
   if (!m) return null;
@@ -143,7 +147,7 @@ export async function getUserRegion(
     // — the coarse cached fix was refused, a fresh, equally coarse one was
     // fetched at radio cost, and the sheet rendered "713 m" off a ±2 km reading
     // anyway. The guard cost battery and prevented nothing.
-    return await firstFixWithin(m, timeoutMs, bounds?.requiredAccuracy);
+    return await firstFixWithin(m, timeoutMs, bounds?.requiredAccuracy, askToTurnOn);
   } catch {
     return null;
   }
@@ -173,6 +177,9 @@ export async function lastKnownRegion(bounds?: FixBounds): Promise<Region | null
   }
 }
 
+/** A backstop for a "turn on location" dialog that is never answered. */
+const DIALOG_TIMEOUT_MS = 60_000;
+
 /**
  * The first usable fix within `timeoutMs`, or null.
  *
@@ -187,7 +194,8 @@ export async function lastKnownRegion(bounds?: FixBounds): Promise<Region | null
 function firstFixWithin(
   m: LocationModule,
   timeoutMs: number,
-  requiredAccuracy?: number,
+  requiredAccuracy: number | undefined,
+  askToTurnOn: boolean,
 ): Promise<Region | null> {
   return new Promise((resolve) => {
     let subscription: { remove: () => void } | null = null;
@@ -201,10 +209,15 @@ function firstFixWithin(
       resolve(region);
     };
 
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    // Android's watch does not resolve until its dialog is answered, and nobody reads
+    // a dialog against the clock: the time for a fix starts after that.
+    let timer = setTimeout(() => finish(null), askToTurnOn ? DIALOG_TIMEOUT_MS : timeoutMs);
 
     m.watchPositionAsync(
-      { accuracy: m.Accuracy.Balanced },
+      // Android only: by default every watch may open Google's "turn on location"
+      // dialog, and it came back after each "No thanks", because several callers
+      // here read a position on mount. Only a tap that ASKS for a position opens it.
+      { accuracy: m.Accuracy.Balanced, mayShowUserSettingsDialog: askToTurnOn },
       (location) => {
         // One bogus reading does not end the watch — keep listening for a good
         // fix until the timeout, rather than reporting "no location" because a
@@ -242,7 +255,12 @@ function firstFixWithin(
         // Already finished before the subscription landed — remove it here or
         // it watches forever with nobody listening, which is the exact leak
         // this function exists to avoid.
-        if (settled) sub.remove();
+        if (settled) {
+          sub.remove();
+        } else if (askToTurnOn) {
+          clearTimeout(timer);
+          timer = setTimeout(() => finish(null), timeoutMs);
+        }
       })
       .catch(() => finish(null));
   });

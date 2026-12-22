@@ -43,6 +43,7 @@ while the answers are free.
   - Authz: who may call this, and where is that checked?
   - Tests: the failure cases + the EXCLUDED-row case, named now
   - Native: new module / plugin? then prebuild --clean + rebuild is part of the task
+  - Platforms: what differs on iOS and on Android, and how is each one verified?
   - Out of scope: what you will NOT do
 
   Plan review (Software Architect + Senior SecOps Engineer, one message, over the

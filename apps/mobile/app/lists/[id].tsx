@@ -4,7 +4,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useLeaveGroup } from '@/api/hooks/useGroups';
 import { releaseList, useDeleteList, useList, useUpdateList } from '@/api/hooks/useLists';
@@ -23,14 +23,12 @@ import { safeBack } from '@/lib/nav';
 import { useFormat } from '@/lib/use-format';
 import { useSessionStore } from '@/stores/session';
 import { fonts, type Palette, useColors } from '@/theme/colors';
-import { space } from '@/theme/tokens';
 
 export default function ListDetailScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
   const c = useColors();
   const t = useT();
   const fmt = useFormat();
-  const insets = useSafeAreaInsets();
   const styles = useMemo(() => makeStyles(c), [c]);
 
   // Stable identity: PlaceMarker is memoized on `onPress`, so an inline arrow
@@ -161,7 +159,7 @@ export default function ListDetailScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={list?.name ?? name ?? ''}
@@ -243,7 +241,7 @@ export default function ListDetailScreen() {
         </ScrollView>
       ) : (
         <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + space.md }]}
+          contentContainerStyle={styles.scroll}
           refreshControl={refreshControl}
         >
           {region ? (

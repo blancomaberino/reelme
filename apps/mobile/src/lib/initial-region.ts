@@ -153,8 +153,11 @@ export async function resolveInitialRegion(input: {
  * as "a menos de 2 km" and sort by it. An unbounded cached fix there is the
  * fabricated precision T-156 removed from the pin sheet, re-entering through
  * the one position path that had no bound on it.
+ *
+ * `askToTurnOn` is for the callers behind a button: with the device's location
+ * off, "try again" cannot work until somebody offers to switch it on.
  */
-export async function locateUser(): Promise<
+export async function locateUser(options?: { askToTurnOn?: boolean }): Promise<
   { ok: true; region: Region } | { ok: false; reason: RefusalReason }
 > {
   const current = await getLocationPermission();
@@ -165,7 +168,7 @@ export async function locateUser(): Promise<
     return { ok: false, reason: outcome.canAskAgain ? 'denied' : 'blocked' };
   }
 
-  const region = await getUserRegion(undefined, VIEWER_FIX_BOUNDS);
+  const region = await getUserRegion(undefined, VIEWER_FIX_BOUNDS, options?.askToTurnOn);
   if (region) return { ok: true, region };
 
   // Nothing usable. Now separate "no fix at all" from "a fix we refused",

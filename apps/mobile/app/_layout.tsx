@@ -5,6 +5,7 @@ import { isAxiosError } from 'axios';
 import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -26,6 +27,7 @@ import { persistOptions } from '@/lib/query-persist';
 import { usePushNotifications } from '@/notifications/use-push-notifications';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
+import { useEntrySettled } from '@/lib/use-entry-settled';
 import { useUiStore } from '@/stores/ui';
 import { useViewportStore } from '@/stores/viewport';
 
@@ -50,6 +52,9 @@ export default function RootLayout() {
         <GestureHandlerRootView style={styles.root}>
           <SafeAreaProvider>
             <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+              {/* Edge-to-edge Android draws the app under the status bar, so its
+                  icons have to follow the theme or vanish into the background. */}
+              <StatusBar style="auto" />
               <ErrorBoundary>
                 <AuthBootstrap />
                 <ShareIntentRedirect />
@@ -103,31 +108,38 @@ export default function RootLayout() {
  */
 function ShareIntentRedirect() {
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
-  // Wait until the auth gate resolves so the entry Redirect (index.tsx) has run
-  // and the navigator is mounted — otherwise this replace fires before the tree
-  // is ready and the entry redirect clobbers it.
   const status = useSessionStore((s) => s.status);
+  const settled = useEntrySettled();
 
   useEffect(() => {
-    if (!hasShareIntent || status === 'loading') return;
+    if (!hasShareIntent || !settled) return;
     const text = shareIntent.text ?? '';
     const url = shareIntent.webUrl ?? extractUrl(text) ?? '';
-    // An incoming `reelmap://` scheme URL is an in-app deep link (a push
-    // notification target like /shares/:id/status, a shared-list link), NOT a
-    // shared post — expo-share-intent captures every scheme open. Ignore it so
-    // expo-router routes it normally instead of bouncing the user to the composer
-    // (T-098). Check the raw intent fields (extractUrl only pulls http(s) links).
+    // A payload that IS a non-web URL is an app link (a push notification target
+    // like /shares/:id/status, a shared-list link), NOT a shared post —
+    // expo-share-intent captures every scheme open. Ignore it so expo-router
+    // routes it normally instead of bouncing the user to the composer (T-098).
+    // Check the raw intent fields (extractUrl only pulls http(s) links).
     // Trimmed, because everything downstream trims: an anchored test on the raw
     // value is defeated by a single leading space, and the payload would then
     // fall through into the caption instead of being dropped.
-    const scheme = /^reelmap:\/\//i;
-    if (scheme.test((shareIntent.webUrl ?? '').trim()) || scheme.test(text.trim())) {
+    const appLink = /^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i;
+    // The iOS module also hands over, as text, any link it was opened with and could
+    // not read, so a web page could submit a share nobody tapped. It only looks at
+    // links containing this marker, wherever it sits, so the marker always gives them
+    // away; how the link starts does not (`pet.one.reelmap:x?…` has no slashes).
+    const isEchoedLink = text.includes('://dataUrl=');
+    const isAppLink = isEchoedLink || appLink.test((shareIntent.webUrl ?? '').trim()) || appLink.test(text.trim());
+    // Nothing usable (a blank text, a file the module could not read) would only
+    // interrupt whatever the user is doing.
+    if (isAppLink || (!url && !text.trim())) {
       resetShareIntent();
       return;
     }
     // THIS LINE IS A TRUST BOUNDARY (T-137). Everything staged here is treated
-    // by the share screen as a deliberate share-sheet action — on iOS it can
-    // only come from the extension, which writes into the app group. Anything
+    // by the share screen as a deliberate share-sheet action. On iOS that holds
+    // ONLY because of the check above: the extension writes into the app group,
+    // but the module also hands over any scheme URL it could not parse. Anything
     // that widens what reaches this call (a relaxed scheme filter, a new
     // producer, an Android intent) must be weighed against the auto-submit at
     // `app/(main)/share.tsx`'s staged effect, which is the consequence.
@@ -136,7 +148,7 @@ function ShareIntentRedirect() {
     // Authed → straight to ingest; guest → sign-in, which reads the staged
     // share for its banner and resumes after login.
     router.replace(status === 'authed' ? '/(main)/share' : '/(auth)/login');
-  }, [hasShareIntent, shareIntent, resetShareIntent, status]);
+  }, [hasShareIntent, shareIntent, resetShareIntent, status, settled]);
 
   return null;
 }

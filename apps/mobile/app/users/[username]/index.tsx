@@ -73,7 +73,7 @@ export default function UserProfileScreen() {
   const initial = (profile?.name ?? profile?.username ?? '?').charAt(0).toUpperCase();
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={profile ? `@${profile.username}` : ''}

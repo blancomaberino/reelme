@@ -111,7 +111,7 @@ export function GroupPeople({ group, onLeave }: Props) {
       ) : null}
 
       <SheetShell visible={open} onClose={() => setOpen(false)} title={t('groups.people')}>
-        <ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled">
           {members.map((m) => (
             <View key={m.id} style={styles.row}>
               <Face member={m} />

@@ -3,6 +3,7 @@ import { type ReactNode, useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { useT } from '@/i18n';
 import { type Palette, useColors } from '@/theme/colors';
 import { radius, space, type } from '@/theme/tokens';
@@ -65,7 +66,10 @@ export function SheetShell({ visible, onClose, title, action, footer, showClose,
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.root}>
+      {/* The keyboard shrinks the sheet instead of covering it, so the pinned
+          footer stays in reach. `paddingTop` keeps the shrunken sheet below the
+          status bar; the backdrop is absolutely filled and ignores it. */}
+      <KeyboardAvoider style={[styles.root, { paddingTop: insets.top }]}>
         {/* Labelled, because it is a control: unlabelled it is invisible to a
             screen reader, and for a sheet with no footer it was the ONLY way
             out short of the Android hardware back button. */}
@@ -114,7 +118,7 @@ export function SheetShell({ visible, onClose, title, action, footer, showClose,
             <View style={{ height: bottomInset }} />
           )}
         </View>
-      </View>
+      </KeyboardAvoider>
     </Modal>
   );
 }
@@ -122,7 +126,7 @@ export function SheetShell({ visible, onClose, title, action, footer, showClose,
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     // Full-screen overlay: dim backdrop fills it, the sheet is pinned to the bottom.
-    root: { flex: 1, justifyContent: 'flex-end' },
+    root: { justifyContent: 'flex-end' },
     backdrop: { backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,
@@ -130,6 +134,8 @@ const makeStyles = (c: Palette) =>
       borderTopRightRadius: radius.lg,
       paddingHorizontal: space.md,
       paddingTop: space.xs,
+      // Gives up height to the keyboard; at rest there is room to spare.
+      flexShrink: 1,
     },
     handle: {
       alignSelf: 'center',

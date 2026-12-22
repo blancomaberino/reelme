@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -16,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateList, useListMembership, useLists } from '@/api/hooks/useLists';
 import type { PlaceListSummary } from '@/api/lists';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { useT } from '@/i18n';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -68,7 +68,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoider>
         <Pressable style={styles.backdrop} onPress={onClose} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
@@ -85,30 +85,30 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
             <>
               {/* Scrolls on its own, so the new-list row stays in reach above the keyboard. */}
               <ScrollView style={styles.lists} keyboardShouldPersistTaps="handled" testID="save-lists">
-              {(lists ?? []).map((l) => {
-                const contains = !!l.contains;
-                return (
-                  <Pressable
-                    key={l.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={l.is_group ? `${l.name}, ${t('groups.badge')}` : l.name}
-                    accessibilityState={{ selected: contains }}
-                    onPress={() => toggle(l, contains)}
-                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                  >
-                    <Ionicons
-                      name={contains ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={24}
-                      color={contains ? c.primary : c.placeholder}
-                    />
-                    <Text style={styles.rowName} numberOfLines={1}>
-                      {l.name}
-                    </Text>
-                    {l.is_group ? <Ionicons name="people" size={16} color={c.muted} /> : null}
-                    <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
-                  </Pressable>
-                );
-              })}
+                {(lists ?? []).map((l) => {
+                  const contains = !!l.contains;
+                  return (
+                    <Pressable
+                      key={l.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={l.is_group ? `${l.name}, ${t('groups.badge')}` : l.name}
+                      accessibilityState={{ selected: contains }}
+                      onPress={() => toggle(l, contains)}
+                      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                    >
+                      <Ionicons
+                        name={contains ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={24}
+                        color={contains ? c.primary : c.placeholder}
+                      />
+                      <Text style={styles.rowName} numberOfLines={1}>
+                        {l.name}
+                      </Text>
+                      {l.is_group ? <Ionicons name="people" size={16} color={c.muted} /> : null}
+                      <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                    </Pressable>
+                  );
+                })}
               </ScrollView>
 
               {creating ? (
@@ -146,14 +146,13 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
             </>
           )}
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

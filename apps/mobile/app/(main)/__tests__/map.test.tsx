@@ -11,6 +11,7 @@ import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
 import { useViewportStore } from '@/stores/viewport';
+import { fakeBackButton } from '@/test/back-button';
 
 import MapScreen from '../map';
 
@@ -437,6 +438,18 @@ it('offers save (not remove-from-list) on the personal map with no active list',
 
   expect(screen.getByLabelText('Save to a list')).toBeOnTheScreen();
   expect(screen.queryByLabelText('Remove from list')).toBeNull();
+});
+
+// Android's back button. The sheet is not a Modal, so nothing closes it for us.
+it('closes the pin preview on back before it leaves the map', () => {
+  const back = fakeBackButton();
+  render(<MapScreen />);
+  expect(back.press()).toBe(false); // nothing open: the OS keeps the press
+
+  fireEvent.press(screen.getByLabelText('Place 1'));
+  expect(back.press()).toBe(true);
+  expect(useMapStore.getState().selected).toBeNull();
+  expect(back.press()).toBe(false);
 });
 
 it('asks a guest to sign in to save a pin', () => {

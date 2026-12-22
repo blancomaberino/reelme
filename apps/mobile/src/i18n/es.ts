@@ -977,6 +977,8 @@ export const es: Record<MessageKey, string> = {
     '¿Te arrepentiste? Volvé a iniciar sesión dentro de {{days}} días y tu cuenta vuelve tal cual estaba. Después de eso, ya no hay forma de recuperarla.',
   'privacy.delete.confirmCta': 'Eliminar todo',
   'privacy.delete.failedTitle': 'No se pudo eliminar tu cuenta',
+  'privacy.delete.unknownTitle': 'No sabemos si se eliminó tu cuenta',
+  'privacy.delete.unknownBody': 'Se cortó la conexión antes de la respuesta. Revisá tu red e intentá de nuevo.',
 
   // Panel de ganancias del influencer (T-048, 06 §5.2).
   'earnings.title': 'Mis ganancias',

@@ -14,6 +14,7 @@ import {
 } from '@/api/hooks/useTwoFactor';
 import type { TwoFactorSetup } from '@/api/two-factor';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 import { TextField } from '@/components/text-field';
 import { useT } from '@/i18n';
@@ -67,71 +68,73 @@ export default function TwoFactorScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('twoFactor.title')} />
 
-      <ScrollView contentContainerStyle={styles.scroll}>
-        {isLoading ? (
-          <ActivityIndicator color={c.primary} style={styles.loading} />
-        ) : codes ? (
-          <RecoveryCodeList codes={codes} styles={styles} c={c} onDone={() => setCodes(null)} isFresh />
-        ) : setup ? (
-          <View style={styles.section}>
-            <Text style={styles.step}>{t('twoFactor.setup.step1')}</Text>
-            <View style={styles.qrCard}>
-              <Image
-                source={{ uri: setup.qr_png }}
-                style={styles.qr}
-                accessibilityLabel={t('twoFactor.setup.qrAlt')}
-                testID="two-factor-qr"
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {isLoading ? (
+            <ActivityIndicator color={c.primary} style={styles.loading} />
+          ) : codes ? (
+            <RecoveryCodeList codes={codes} styles={styles} c={c} onDone={() => setCodes(null)} isFresh />
+          ) : setup ? (
+            <View style={styles.section}>
+              <Text style={styles.step}>{t('twoFactor.setup.step1')}</Text>
+              <View style={styles.qrCard}>
+                <Image
+                  source={{ uri: setup.qr_png }}
+                  style={styles.qr}
+                  accessibilityLabel={t('twoFactor.setup.qrAlt')}
+                  testID="two-factor-qr"
+                />
+              </View>
+              <Text style={styles.hint}>{t('twoFactor.setup.manualHint')}</Text>
+              {/* Selectable rather than a copy button: expo-clipboard is a native
+                  module, and long-press copy is free. */}
+              <Text style={styles.secret} selectable testID="two-factor-secret">
+                {setup.secret}
+              </Text>
+
+              <Text style={[styles.step, styles.stepSpaced]}>{t('twoFactor.setup.step2')}</Text>
+              <TextField
+                label={t('twoFactor.setup.codeLabel')}
+                value={code}
+                onChangeText={setCode}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                maxLength={6}
+                testID="confirm-code"
+                error={fieldErrors.code}
+              />
+              {generalError ? <Text style={styles.error}>{t(generalError)}</Text> : null}
+              <Button
+                title={t('twoFactor.setup.confirm')}
+                onPress={submitCode}
+                loading={confirm.isPending}
+                disabled={code.trim().length !== 6}
+                testID="confirm-submit"
               />
             </View>
-            <Text style={styles.hint}>{t('twoFactor.setup.manualHint')}</Text>
-            {/* Selectable rather than a copy button: expo-clipboard is a native
-                module, and long-press copy is free. */}
-            <Text style={styles.secret} selectable testID="two-factor-secret">
-              {setup.secret}
-            </Text>
-
-            <Text style={[styles.step, styles.stepSpaced]}>{t('twoFactor.setup.step2')}</Text>
-            <TextField
-              label={t('twoFactor.setup.codeLabel')}
-              value={code}
-              onChangeText={setCode}
-              keyboardType="number-pad"
-              textContentType="oneTimeCode"
-              maxLength={6}
-              testID="confirm-code"
-              error={fieldErrors.code}
-            />
-            {generalError ? <Text style={styles.error}>{t(generalError)}</Text> : null}
-            <Button
-              title={t('twoFactor.setup.confirm')}
-              onPress={submitCode}
-              loading={confirm.isPending}
-              disabled={code.trim().length !== 6}
-              testID="confirm-submit"
-            />
-          </View>
-        ) : status?.enabled ? (
-          <EnabledPanel remaining={status.recovery_codes_remaining} styles={styles} c={c} onCodes={setCodes} />
-        ) : (
-          <View style={styles.section}>
-            <View style={styles.lead}>
-              <Ionicons name="shield-checkmark-outline" size={32} color={c.primary} />
-              <Text style={styles.leadTitle}>{t('twoFactor.off.title')}</Text>
-              <Text style={styles.leadBody}>{t('twoFactor.off.body')}</Text>
+          ) : status?.enabled ? (
+            <EnabledPanel remaining={status.recovery_codes_remaining} styles={styles} c={c} onCodes={setCodes} />
+          ) : (
+            <View style={styles.section}>
+              <View style={styles.lead}>
+                <Ionicons name="shield-checkmark-outline" size={32} color={c.primary} />
+                <Text style={styles.leadTitle}>{t('twoFactor.off.title')}</Text>
+                <Text style={styles.leadBody}>{t('twoFactor.off.body')}</Text>
+              </View>
+              <Button
+                title={status?.pending ? t('twoFactor.off.resume') : t('twoFactor.off.start')}
+                onPress={startSetup}
+                loading={enable.isPending}
+                testID="start-setup"
+              />
             </View>
-            <Button
-              title={status?.pending ? t('twoFactor.off.resume') : t('twoFactor.off.start')}
-              onPress={startSetup}
-              loading={enable.isPending}
-              testID="start-setup"
-            />
-          </View>
-        )}
-      </ScrollView>
+          )}
+        </ScrollView>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }

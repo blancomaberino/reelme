@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { type ReactNode, useMemo } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { useT } from '@/i18n';
 import { type Palette, useColors } from '@/theme/colors';
 
@@ -47,7 +48,7 @@ export function AuthScreenLayout({
           testID="auth-explore"
         />
       )}
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
+      <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.heading}>
             <Text style={styles.title}>{title}</Text>
@@ -55,7 +56,7 @@ export function AuthScreenLayout({
           </View>
           {children}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }
@@ -63,7 +64,6 @@ export function AuthScreenLayout({
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
-    flex: { flex: 1 },
     back: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
     explore: { alignSelf: 'flex-end', marginRight: 12 },
     content: { padding: 24, gap: 16, flexGrow: 1, justifyContent: 'center' },
