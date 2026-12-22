@@ -41,7 +41,7 @@ class TwoFactorChallengeController extends Controller
         // Same gate as LoginController, on the path that mints the actual
         // token: a soft-deleted account passes only if the USER asked for the
         // deletion (never an admin ban) and the grace period is still running.
-        if ($user->trashed() && ! ($deletion->isPending($user) && $deletion->isWithinGrace($user))) {
+        if ($user->trashed() && ! $deletion->isCancellable($user)) {
             $this->reject();
         }
 
@@ -66,6 +66,10 @@ class TwoFactorChallengeController extends Controller
 
         // Both factors passed — a pending deletion is now a change of mind (T-050).
         $deletion->cancel($user);
+        // Banned between the check above and here: not theirs to undo.
+        if ($user->trashed()) {
+            $this->reject();
+        }
 
         $deviceName = (string) $request->string('device_name');
         $user->tokens()->where('name', $deviceName)->delete();

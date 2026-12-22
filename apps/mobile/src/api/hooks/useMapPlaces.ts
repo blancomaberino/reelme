@@ -107,6 +107,10 @@ export function useMapPlaces(region: Region | null, filters: MapFilters, viewer:
     // caller holding on to the old filter would 404 round and round.
     if (goneListId && useMapStore.getState().filters.list?.id === goneListId) {
       releaseList(qc, goneListId);
+      // Its own screen may be underneath, still showing it: let it find out too.
+      const detail = queryKeys.list(goneListId);
+      qc.removeQueries({ queryKey: detail, exact: true, type: 'inactive' });
+      void qc.invalidateQueries({ queryKey: detail, exact: true });
       Alert.alert(t('lists.gone.title'), t('lists.gone.body'));
     }
   }, [goneListId, qc, t]);

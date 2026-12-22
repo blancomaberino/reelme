@@ -236,7 +236,16 @@ Then confirm the two things that are silent when broken:
 ## 8. Rollback
 
 `scripts/deploy.sh` lifts maintenance mode on any failure, so a failed deploy
-leaves the **old** code serving. To go back deliberately:
+leaves the **old** code serving.
+
+**Do not go back past the release that added groups once a group exists**
+(`select count(*) from place_lists where is_group` is not 0). The code before it
+does not know what a group is: erasing an account there deletes the groups it owns,
+with everybody else's places, and leaves its notes in other people's groups while
+marking the account as erased; banning one leaves its groups with nobody in charge.
+None of it can be repaired by upgrading again. Fix forward instead.
+
+To go back deliberately:
 
 ```bash
 git -C /home/forge/reelmap reset --hard <previous-sha>
@@ -249,12 +258,5 @@ cd apps/api && composer install --no-dev -o \
 rolling the *code* back and writing a forward migration; the `down()` methods
 exist for development, and at least one (T-085's Google-verified backfill) is
 explicitly irreversible by design.
-
-**Do not go back past the release that added groups once a group exists**
-(`select count(*) from place_lists where is_group` is not 0). The code before it
-does not know what a group is: erasing an account there deletes the groups it owns,
-with everybody else's places, and leaves its notes in other people's groups while
-marking the account as erased. Neither can be repaired by upgrading again. Fix
-forward instead.
 
 See [backup-restore.md](backup-restore.md) for the case where that is not enough.

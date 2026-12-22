@@ -107,6 +107,21 @@ it('lets the owner sign back in during the grace period, cancelling the deletion
     expect($user->fresh()->trashed())->toBeFalse();
 });
 
+it('gives no session to somebody banned while signing back in', function () {
+    $user = User::factory()->create(['email' => 'late@test.dev', 'password' => bcrypt('secret-password')]);
+    app(AccountDeletion::class)->request($user);
+
+    $banned = banLandsDuringTurn($user);
+
+    $this->postJson('/api/v1/auth/login', [
+        'email' => 'late@test.dev', 'password' => 'secret-password', 'device_name' => 'phone',
+    ])->assertStatus(422);
+
+    expect($banned())->toBeTrue()
+        ->and($user->fresh()->trashed())->toBeTrue()
+        ->and($user->tokens()->count())->toBe(0);
+});
+
 it('refuses the login once the grace period has lapsed', function () {
     config(['gdpr.purge_grace_days' => 14]);
     $user = User::factory()->create(['email' => 'gone@test.dev', 'password' => bcrypt('secret-password')]);

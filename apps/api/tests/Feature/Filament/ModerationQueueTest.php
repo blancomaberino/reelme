@@ -8,6 +8,7 @@ use App\Enums\TakedownStatus;
 use App\Filament\Resources\Reports\Pages\ListReports;
 use App\Filament\Resources\Takedowns\Pages\ListTakedownRequests;
 use App\Models\Place;
+use App\Models\PlaceList;
 use App\Models\PlaceSource;
 use App\Models\Report;
 use App\Models\Share;
@@ -111,6 +112,8 @@ it('actually bans from the queue, and records the note', function () {
     $offender = User::factory()->create();
     $offender->createToken('phone');
     $report = Report::factory()->against($offender)->reason(ReportReason::Fraud)->create();
+    $group = PlaceList::factory()->create(['user_id' => $offender->id, 'is_group' => true]);
+    $group->members()->create(['user_id' => ($friend = User::factory()->create())->id]);
 
     // The ban action's BODY had no test — only its visibility. Swapping
     // `banReported` for `dismiss` in the table left every test on the branch
@@ -122,7 +125,8 @@ it('actually bans from the queue, and records the note', function () {
 
     expect($offender->trashed())->toBeTrue()
         ->and($offender->tokens()->count())->toBe(0)
-        ->and($report->fresh()->status)->toBe(ReportStatus::Resolved);
+        ->and($report->fresh()->status)->toBe(ReportStatus::Resolved)
+        ->and($group->fresh()->user_id)->toBe($friend->id);
 
     // The note is the audit trail this design justifies itself with. Without
     // this the whole Log::info block could be deleted and nothing would fail.

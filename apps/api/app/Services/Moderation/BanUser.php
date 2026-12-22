@@ -23,12 +23,28 @@ class BanUser
         DB::transaction(function () use ($user): void {
             // First: it waits its turn, and must hold nothing a purge needs meanwhile.
             $this->groups->handOver($user);
+            $this->overrule($user->refresh());
             $user->tokens()->delete();
             // Off the search index only once it is committed, and guarded: a search
             // outage must not undo a ban, nor hold the groups' locks meanwhile.
             User::withoutSyncingToSearch(fn () => $user->delete());
             DB::afterCommit(fn () => $this->unindex($user));
         });
+    }
+
+    /**
+     * They asked to delete the account while the ban waited. Left standing, that
+     * request makes the ban theirs to undo by signing in, so the ban replaces it:
+     * nothing is erased, and they can ask again if the ban is lifted.
+     */
+    private function overrule(User $user): void
+    {
+        if ($user->deletion_requested_at === null || $user->purged_at !== null) {
+            return;
+        }
+
+        $user->forceFill(['deletion_requested_at' => null])->saveQuietly();
+        Log::warning('ban.deletion_request_overruled', ['user_id' => $user->id]);
     }
 
     private function unindex(User $user): void

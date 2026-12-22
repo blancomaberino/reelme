@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
@@ -141,6 +141,24 @@ it('says a dead invite is dead, with nothing to retry', async () => {
 
   expect(await screen.findByText('This invitation no longer works')).toBeOnTheScreen();
   expect(screen.queryByText('Try again')).not.toBeOnTheScreen();
+});
+
+it('keeps a dead invite dead when the signal goes afterwards', async () => {
+  mock.onPost('/group-invites/preview').replyOnce(200, { data: invite() });
+  mock.onPost('/group-invites/preview').reply(404);
+  render(<GroupInviteScreen />, { wrapper: Providers });
+  await screen.findByText('Join the group');
+  await act(async () => {
+    await qc.refetchQueries();
+  });
+  await screen.findByText('This invitation no longer works');
+
+  onlineManager.setOnline(false);
+  act(() => void qc.invalidateQueries({ queryKey: queryKeys.groupInvite(TOKEN) }));
+  await waitFor(() => expect(qc.getQueryState(queryKeys.groupInvite(TOKEN))?.fetchStatus).toBe('paused'));
+
+  expect(screen.getByText('This invitation no longer works')).toBeOnTheScreen();
+  expect(screen.queryByText('Join the group')).not.toBeOnTheScreen();
 });
 
 it('offers a retry when it simply could not load', async () => {

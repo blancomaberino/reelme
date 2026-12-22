@@ -16,12 +16,15 @@ use Illuminate\Support\Str;
  * Who is in a group, and the link that lets them in.
  *
  * The only writer of `place_list_members`, `invite_token` and a group's owner.
- * Every write holds the group's row lock and re-reads what it decides on: a join
+ * Whatever decides something holds the group's row lock and re-reads it: a join
  * racing a block, a revoke or a removal would otherwise leave somebody in a
  * group they had just been put out of.
  */
 class GroupMembership
 {
+    // BlockUsers and AccountDeletion are resolved where they are used: both need this
+    // class to be built.
+
     /** Owner included. */
     public const MAX_PEOPLE = 50;
 

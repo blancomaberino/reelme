@@ -11,6 +11,7 @@ import { queryKeys } from '@/api/keys';
 
 import { useMapStore } from '@/stores/map';
 
+import { useList } from '../useLists';
 import { useMapPlaces } from '../useMapPlaces';
 
 let mock: AxiosMockAdapter;
@@ -223,9 +224,15 @@ it('lets go of a list that is gone, and keeps one that merely failed to load', a
   expect(useMapStore.getState().filters.list).toEqual(list);
   failed.unmount();
 
+  // Its own screen, underneath the map, and still showing it.
+  mock.onGet('/me/lists/5').replyOnce(200, { data: { id: '5', name: 'Trip' } }).onGet('/me/lists/5').reply(404);
+  const below = renderHook(() => useList('5'), { wrapper });
+  await waitFor(() => expect(below.result.current.isSuccess).toBe(true));
+
   mock.onGet('/map/places').reply(404);
   renderHook(() => useMapPlaces({ ...REGION, latitude: 10 }, { list }), { wrapper });
   await waitFor(() => expect(useMapStore.getState().filters.list).toBeNull());
+  await waitFor(() => expect(below.result.current.isError).toBe(true));
   // Said once: the pins are about to change under the person looking at them.
   expect(alertSpy.mock.calls.map((c) => c[0])).toEqual(['No longer available']);
   alertSpy.mockRestore();

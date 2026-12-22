@@ -28,6 +28,11 @@ to survive long enough to be restorable.
 > apart, and every gate keys on `AccountDeletion::isPending()`, never on
 > `trashed()`. Get this wrong and "sign back in to cancel" becomes a
 > self-service unban — it did, once, during T-050; the ban suite caught it.
+>
+> Asking, cancelling, banning and purging take turns (`GroupMembership::awaitTurn`).
+> A request that lands while a ban waits is **replaced by the ban**: nothing is
+> erased, signing in undoes nothing, and `ban.deletion_request_overruled` is logged.
+> They can ask again if the ban is lifted.
 
 ## What the purge does, per surface
 

@@ -2,10 +2,12 @@
 
 use App\Models\PlaceList;
 use App\Models\User;
+use App\Services\Gdpr\AccountDeletion;
 use App\Services\Gdpr\UserDataPurger;
 use App\Services\Moderation\BanUser;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 
 /*
  * Two real connections. The people and groups are COMMITTED, or the second
@@ -111,4 +113,64 @@ it('waits its turn before an erasure touches anything a ban could be waiting for
 
     expect(fn () => app(UserDataPurger::class)->purge($ana))->toThrow(QueryException::class, 'lock timeout')
         ->and($writes)->toBe([]);
+});
+
+/** Run `$work` while another ban of Ana is all but committed, then again once it is. */
+function duringBan(int $ana, Closure $work): mixed
+{
+    DB::connection('other')->beginTransaction();
+    onOther(fn () => app(BanUser::class)->handle(User::withTrashed()->findOrFail($ana)));
+
+    DB::statement("SET LOCAL lock_timeout = '300ms'");
+    expect($work)->toThrow(QueryException::class, 'lock timeout');
+    DB::connection('other')->commit();
+
+    return $work();
+}
+
+it('keeps a ban standing over a deletion asked for while it waited its turn', function () {
+    Queue::fake();
+    // Read by the admin before the request lands.
+    $ana = User::query()->findOrFail($this->ana);
+    onOther(fn () => app(AccountDeletion::class)->request(User::query()->findOrFail($this->ana)));
+
+    app(BanUser::class)->handle($ana);
+
+    $now = User::withTrashed()->findOrFail($this->ana);
+    expect($now->trashed())->toBeTrue()
+        ->and(app(AccountDeletion::class)->isPending($now))->toBeFalse()
+        ->and(app(AccountDeletion::class)->cancel($now))->toBeFalse();
+    $this->postJson('/api/v1/auth/login', ['email' => $now->email, 'password' => 'password', 'device_name' => 'x'])
+        ->assertStatus(422)->assertJsonPath('error.details.email.0', __('auth.failed'));
+});
+
+it('does not take a ban for a deletion of their own when both land at once', function () {
+    Queue::fake();
+    $ana = User::query()->findOrFail($this->ana);
+
+    duringBan($this->ana, fn () => app(AccountDeletion::class)->request(clone $ana));
+
+    $now = User::withTrashed()->findOrFail($this->ana);
+    expect($now->trashed())->toBeTrue()->and($now->deletion_requested_at)->toBeNull();
+    Queue::assertNothingPushed();
+});
+
+it('does not lift a ban that lands while they take their deletion back', function () {
+    Queue::fake();
+    onOther(fn () => app(AccountDeletion::class)->request(User::query()->findOrFail($this->ana)));
+    $ana = User::withTrashed()->findOrFail($this->ana);
+
+    expect(duringBan($this->ana, fn () => app(AccountDeletion::class)->cancel(clone $ana)))->toBeFalse()
+        ->and(User::query()->whereKey($this->ana)->exists())->toBeFalse();
+});
+
+it('still lets somebody nobody banned take their deletion back', function () {
+    Queue::fake();
+    $deletion = app(AccountDeletion::class);
+    // Somebody else's ban is no reason to refuse.
+    app(BanUser::class)->handle(User::query()->findOrFail($this->beto));
+    $deletion->request(User::query()->findOrFail($this->ana));
+
+    expect($deletion->cancel(User::withTrashed()->findOrFail($this->ana)))->toBeTrue()
+        ->and(User::query()->findOrFail($this->ana)->deletion_requested_at)->toBeNull();
 });

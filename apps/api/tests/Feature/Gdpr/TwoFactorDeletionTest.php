@@ -34,6 +34,22 @@ it('lets a 2FA user cancel their deletion by completing the challenge', function
         ->and($restored->deletion_requested_at)->toBeNull();
 });
 
+it('gives no session to somebody banned while passing the challenge', function () {
+    [$user, $secret] = withTwoFactor();
+    app(AccountDeletion::class)->request($user);
+    $challenge = loginFor($user->fresh());
+
+    $banned = banLandsDuringTurn($user);
+
+    $this->postJson('/api/v1/auth/two-factor-challenge', [
+        'challenge_token' => $challenge, 'code' => totp($secret), 'device_name' => 'cli',
+    ])->assertStatus(422);
+
+    expect($banned())->toBeTrue()
+        ->and(User::withTrashed()->find($user->id)->trashed())->toBeTrue()
+        ->and($user->tokens()->count())->toBe(0);
+});
+
 it('does not restore the account on the password step alone', function () {
     [$user] = withTwoFactor();
     app(AccountDeletion::class)->request($user);

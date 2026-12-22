@@ -72,9 +72,8 @@ class ReportActions
      * person who filed this" and ships the exact opposite of moderation.
      *
      * Reuses the T-008 mechanism ({@see BanUser}) rather than inventing a second
-     * one. `deletion_requested_at` is left
-     * alone: a ban is not a deletion request, and conflating the two is what
-     * ADR-050 exists to prevent.
+     * one. It never leaves a `deletion_requested_at` behind: a ban is not a
+     * deletion request, and conflating the two is what ADR-050 exists to prevent.
      */
     public function banReported(Report $report, User $admin, string $note): bool
     {

@@ -13,6 +13,11 @@ import { useMapStore } from '@/stores/map';
  */
 export function releaseList(qc: QueryClient, id: string): void {
   if (useMapStore.getState().filters.list?.id === id) useMapStore.getState().setList(null);
+  // Out of the rows already here too: with no signal they are all there is, on this
+  // launch and the next, and asking again only waits.
+  const without = (rows?: PlaceListSummary[]) => rows?.filter((row) => row.id !== id);
+  qc.setQueryData<PlaceListSummary[]>(queryKeys.lists(), without);
+  qc.setQueriesData<PlaceListSummary[]>({ queryKey: queryKeys.listsContainingAll() }, without);
   // Not the whole `lists` prefix: that would ask again for the list that is gone.
   void qc.invalidateQueries({ queryKey: queryKeys.lists(), exact: true });
   void qc.invalidateQueries({ queryKey: queryKeys.listsContainingAll() });

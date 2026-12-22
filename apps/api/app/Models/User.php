@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ClaimStatus;
+use App\Services\Moderation\BanUser;
 use App\Support\Countries;
 use App\Support\RequestLocale;
 use Database\Factories\UserFactory;
@@ -81,11 +82,12 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
      * admin BAN is also a soft delete — and a banned account that looked like a
      * pending deletion could sign itself back in and cancel the ban.
      *
-     * RESTORE is the hook that matters, and it is enough. It is the only way a
+     * RESTORE is the hook that matters. It is the only way a
      * soft-deleted row becomes live again (Filament's unban, the edit page's
      * RestoreAction, and {@see AccountDeletion::cancel()} all funnel through
-     * it), so clearing here guarantees that any later ban starts from a null
-     * flag. `AccountDeletion::request()` is the only writer that sets it.
+     * it), so clearing here means a later ban starts from a null flag. Except
+     * when the request lands while the ban waits its turn: {@see BanUser} clears
+     * that one itself. `AccountDeletion::request()` is the only writer that sets it.
      *
      * There is deliberately no `deleting` counterpart: `runSoftDelete()` issues
      * an UPDATE of `deleted_at`/`updated_at` only, so an attribute set in that

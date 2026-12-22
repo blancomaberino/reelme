@@ -73,6 +73,13 @@ afterEach(() => {
   alertSpy.mockRestore();
 });
 
+/** No signal, with the group asked for again: the request waits. */
+async function loseSignal() {
+  onlineManager.setOnline(false);
+  act(() => void qc.invalidateQueries({ queryKey: queryKeys.list('5') }));
+  await waitFor(() => expect(qc.getQueryState(queryKeys.list('5'))?.fetchStatus).toBe('paused'));
+}
+
 it('invites with a link inside the message, the only part Android shares', async () => {
   mock.onGet('/me/lists/5').reply(200, { data: group() });
   mock.onPost('/me/lists/5/invite').reply(200, { data: { token: TOKEN } });
@@ -309,6 +316,40 @@ it('takes the group off the screen and the map once the viewer is out of it', as
   await waitFor(() => expect(screen.queryByText('Added by you')).not.toBeOnTheScreen());
   expect(screen.queryByTestId('group-people')).not.toBeOnTheScreen();
   expect(useMapStore.getState().filters.list).toBeNull();
+});
+
+it('does not bring the group back when the signal goes after it was lost', async () => {
+  viewer(beto);
+  const row = { id: '5', name: 'Trip', is_group: true };
+  const other = { id: '6', name: 'Work', is_group: true };
+  qc.setQueryDefaults(queryKeys.lists(), { gcTime: Infinity });
+  qc.setQueryData(queryKeys.lists(), [row, other]);
+  qc.setQueryData(queryKeys.listsContaining('7'), [row, other]);
+  mock.onGet('/me/lists/5').replyOnce(200, { data: group({ role: 'member' }) }).onGet('/me/lists/5').reply(404);
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  await screen.findByText('Added by you');
+  await waitFor(() => expect(qc.isFetching()).toBe(0));
+  await act(async () => refreshControl().props.onRefresh());
+  await screen.findByText('No longer available');
+
+  await loseSignal();
+
+  expect(screen.getByText('No longer available')).toBeOnTheScreen();
+  expect(screen.queryByText('Added by you')).not.toBeOnTheScreen();
+  // Nor in the rows that are all there is to see offline; the other group stays.
+  expect(qc.getQueryData(queryKeys.lists())).toEqual([other]);
+  expect(qc.getQueryData(queryKeys.listsContaining('7'))).toEqual([other]);
+});
+
+it('keeps a group it still has on screen with no signal', async () => {
+  mock.onGet('/me/lists/5').reply(200, { data: group() });
+
+  render(<ListDetailScreen />, { wrapper: Providers });
+  await screen.findByText('Added by @beto');
+  await loseSignal();
+
+  expect(screen.getByText('Added by @beto')).toBeOnTheScreen();
 });
 
 it('keeps showing the group when a refresh fails for any other reason', async () => {
