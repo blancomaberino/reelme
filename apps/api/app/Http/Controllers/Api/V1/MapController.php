@@ -66,6 +66,6 @@ class MapController extends Controller
             };
         }
 
-        return $viewport->respond($request, $constrain);
+        return $viewport->respond($request, $constrain, ofList: $listConstraint !== null);
     }
 }

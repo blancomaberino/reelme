@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 
 import { useT } from '@/i18n';
-import { bboxParam, mapQueryFor, nearParam, type Region } from '@/lib/geo';
+import { bboxParam, mapQueryFor, type MapQuery, nearParam, type Region } from '@/lib/geo';
 import { loadFailure } from '@/lib/load-failure';
 import type { ViewerPoint } from '@/lib/use-viewer-position';
 import { useMapStore } from '@/stores/map';
@@ -34,8 +34,7 @@ export type MapData = {
   fetchedAt: number;
 };
 
-async function fetchMapPlaces(region: Region, filters: MapFilters, near: string | null): Promise<MapData> {
-  const { bbox, zoom } = mapQueryFor(region);
+async function fetchMapPlaces({ bbox, zoom }: MapQuery, filters: MapFilters, near: string | null): Promise<MapData> {
   const params: Record<string, string | number | string[]> = { bbox: bboxParam(bbox), zoom };
   // Omitted rather than sent empty: the API 422s a malformed `near` instead of
   // ignoring it, which is what stops a caller believing it asked for distances
@@ -74,11 +73,11 @@ async function fetchMapPlaces(region: Region, filters: MapFilters, near: string 
  * omits the parameter, and `distance_m` with it.
  */
 export function useMapPlaces(region: Region | null, filters: MapFilters, viewer: ViewerPoint | null = null) {
-  const meta = region ? mapQueryFor(region) : null;
+  const meta = region ? mapQueryFor(region, Boolean(filters.list)) : null;
   const near = nearParam(viewer);
   const query = useQuery({
     queryKey: meta ? queryKeys.mapPlaces(meta.quantized, meta.band, filters) : ['places', 'map', 'idle'],
-    queryFn: () => fetchMapPlaces(region!, filters, near),
+    queryFn: () => fetchMapPlaces(meta!, filters, near),
     enabled: region !== null,
     staleTime: 120_000,
     placeholderData: keepPreviousData,

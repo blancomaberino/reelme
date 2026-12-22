@@ -12,13 +12,14 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Viewport → pins/clusters engine (extracted from MapController for T-036 so
  * the profile/influencer public maps answer with the exact same shape).
- * Below zoom 15 points are grid-clustered (`ST_SnapToGrid`, geometry cast in
- * the CTE only); at/above 15 raw pins are returned. The bbox predicate uses
- * `&&` on the `geography` column so the GIST index is hit.
+ * Below zoom 15 points are grid-clustered (`ST_SnapToGrid`); at/above 15 raw pins
+ * are returned. The bbox predicate uses `&&` on the `geography` column so the GIST
+ * index is hit, except for a list: see {@see box()}.
  *
  * An optional `$constrain` closure scopes the visible-places base query (e.g.
  * "places evidenced by this user's published shares").
@@ -37,17 +38,20 @@ class MapViewport
     /** Cells ≈ 60–80px: cell = 360 / (2^zoom * k). */
     private const GRID_K = 3;
 
+    /** Widest box, in degrees each way, when nothing but the box bounds the answer. */
+    private const MAX_SPAN = 90;
+
     /**
      * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
+     * @param  bool  $ofList  $constrain holds the answer to one list the caller may
+     *                        open. Its places can be oceans apart, so the box may be
+     *                        as wide as it takes. For the caller that looked the list
+     *                        up to say, never for a request that merely names one.
      */
-    public function respond(MapPlacesRequest $request, ?Closure $constrain = null): JsonResponse
+    public function respond(MapPlacesRequest $request, ?Closure $constrain = null, bool $ofList = false): JsonResponse
     {
-        $bbox = [
-            'minLng' => (float) $request->validated('minLng'),
-            'minLat' => (float) $request->validated('minLat'),
-            'maxLng' => (float) $request->validated('maxLng'),
-            'maxLat' => (float) $request->validated('maxLat'),
-        ];
+        $edges = array_map(fn (string $edge): float => (float) $request->validated($edge), ['minLng', 'minLat', 'maxLng', 'maxLat']);
+        $box = $this->box($edges, $ofList);
         $zoom = (int) $request->validated('zoom');
 
         // ONE instant for the open/closed question. There were THREE `now()`
@@ -66,28 +70,50 @@ class MapViewport
         // against it — but the claim to make is the one that is true.
         $at = now();
 
-        $total = $this->baseQuery($request, $bbox, $constrain, $at)->count();
+        $total = $this->baseQuery($request, $box, $constrain, $at)->count();
 
         return $zoom >= self::CLUSTER_ZOOM_CUTOFF
-            ? $this->pinsResponse($request, $bbox, $constrain, $zoom, $total, $at)
-            : $this->clusteredResponse($request, $bbox, $constrain, $zoom, $total, $at);
+            ? $this->pinsResponse($request, $box, $constrain, $zoom, $total, $at)
+            : $this->clusteredResponse($request, $box, $constrain, $zoom, $total, $at);
+    }
+
+    /**
+     * "Inside the box", as SQL and its bindings.
+     *
+     * On the sphere a box too wide is an invalid polygon: PostGIS fails, or answers
+     * nothing. Hence the cap, which also keeps one request from reading the whole
+     * table. A list's own rows already bound it, so there the box is compared flat,
+     * where any width is a plain rectangle and the index is not needed.
+     *
+     * @param  list<float>  $edges  west, south, east, north
+     * @return array{string, list<float>}
+     */
+    private function box(array $edges, bool $ofList): array
+    {
+        if ($ofList) {
+            return ['location::geometry && ST_MakeEnvelope(?, ?, ?, ?, 4326)', $edges];
+        }
+
+        [$west, $south, $east, $north] = $edges;
+        if (max($east - $west, $north - $south) > self::MAX_SPAN) {
+            throw ValidationException::withMessages(['bbox' => 'The viewport is too large; zoom in.']);
+        }
+
+        return ['location && ST_MakeEnvelope(?, ?, ?, ?, 4326)::geography', $edges];
     }
 
     /**
      * The filtered, bbox-scoped base query over visible places. Kept as a builder
      * so both the count and the pin/cluster paths share one definition.
      *
-     * @param  array{minLng: float, minLat: float, maxLng: float, maxLat: float}  $bbox
+     * @param  array{string, list<float>}  $box  from {@see box()}
      * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
      */
-    private function baseQuery(MapPlacesRequest $request, array $bbox, ?Closure $constrain, CarbonInterface $at): PlaceQueryBuilder
+    private function baseQuery(MapPlacesRequest $request, array $box, ?Closure $constrain, CarbonInterface $at): PlaceQueryBuilder
     {
         $query = Place::query()
             ->publiclyVisible()
-            ->whereRaw(
-                'location && ST_MakeEnvelope(?, ?, ?, ?, 4326)::geography',
-                [$bbox['minLng'], $bbox['minLat'], $bbox['maxLng'], $bbox['maxLat']],
-            );
+            ->whereRaw(...$box);
 
         if ($cuisine = $request->validated('cuisine')) {
             $query->where('cuisine_primary', $cuisine);
@@ -124,13 +150,13 @@ class MapViewport
     }
 
     /**
-     * @param  array{minLng: float, minLat: float, maxLng: float, maxLat: float}  $bbox
+     * @param  array{string, list<float>}  $box  from {@see box()}
      * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
      */
-    private function pinsResponse(MapPlacesRequest $request, array $bbox, ?Closure $constrain, int $zoom, int $total, CarbonInterface $at): JsonResponse
+    private function pinsResponse(MapPlacesRequest $request, array $box, ?Closure $constrain, int $zoom, int $total, CarbonInterface $at): JsonResponse
     {
         $near = $request->nearPoint();
-        $places = $this->selectPinFields($this->baseQuery($request, $bbox, $constrain, $at), $near)
+        $places = $this->selectPinFields($this->baseQuery($request, $box, $constrain, $at), $near)
             ->orderByDesc('shares_count')
             ->limit(self::PIN_CAP + 1)
             ->get();
@@ -147,16 +173,16 @@ class MapViewport
     }
 
     /**
-     * @param  array{minLng: float, minLat: float, maxLng: float, maxLat: float}  $bbox
+     * @param  array{string, list<float>}  $box  from {@see box()}
      * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
      */
-    private function clusteredResponse(MapPlacesRequest $request, array $bbox, ?Closure $constrain, int $zoom, int $total, CarbonInterface $at): JsonResponse
+    private function clusteredResponse(MapPlacesRequest $request, array $box, ?Closure $constrain, int $zoom, int $total, CarbonInterface $at): JsonResponse
     {
         $cell = 360.0 / ((2 ** $zoom) * self::GRID_K);
 
         // Aggregate the (already filtered) places onto a grid. Reuse the base
         // builder's SQL + bindings so filters apply identically.
-        $base = $this->baseQuery($request, $bbox, $constrain, $at)->select('id')->addSelect(DB::raw('location::geometry AS geom'));
+        $base = $this->baseQuery($request, $box, $constrain, $at)->select('id')->addSelect(DB::raw('location::geometry AS geom'));
         $sql = $base->toSql();
         $bindings = $base->getBindings();
 

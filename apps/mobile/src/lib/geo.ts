@@ -14,6 +14,9 @@ export type Bbox = [number, number, number, number];
 
 const LAT_LIMIT = 85; // Web-Mercator practical limit (the API rejects beyond this).
 
+/** Just under the span the API refuses (90°), so rounding cannot reach it. */
+const MAX_SPAN = 89.9;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -71,6 +74,24 @@ export function quantizeBbox(bbox: Bbox, band: number): string {
   return bbox.map((v) => snap(v).toFixed(5)).join(',');
 }
 
+/** The box, or every longitude once it reaches the 180° meridian: the API takes no
+ *  box across it, and stopping there loses what is seen on the other side. */
+function allTheWayRound([minLng, minLat, maxLng, maxLat]: Bbox): Bbox {
+  return minLng <= -180 || maxLng >= 180 ? [-180, minLat, 180, maxLat] : [minLng, minLat, maxLng, maxLat];
+}
+
+/** The box, cut down around the region's centre where it is wider than {@link MAX_SPAN}.
+ *  That leaves no margin for a small pan, which may show a bare edge until the next one. */
+function middleOf([minLng, minLat, maxLng, maxLat]: Bbox, { longitude, latitude }: Region): Bbox {
+  const half = MAX_SPAN / 2;
+  return [
+    Math.max(minLng, longitude - half),
+    Math.max(minLat, latitude - half),
+    Math.min(maxLng, longitude + half),
+    Math.min(maxLat, latitude + half),
+  ];
+}
+
 export type MapQuery = {
   /** Padded, clamped bbox to actually request. */
   bbox: Bbox;
@@ -81,11 +102,18 @@ export type MapQuery = {
   quantized: string;
 };
 
-/** Everything the map data hook needs, derived from the current region. */
-export function mapQueryFor(region: Region): MapQuery {
+/**
+ * Everything the map data hook needs, derived from the current region.
+ *
+ * `ofList`: a list's own places bound the answer, so the API takes any width. For
+ * anything else a map zoomed out too far asks for the middle of what it shows,
+ * rather than for a box that is refused every time.
+ */
+export function mapQueryFor(region: Region, ofList: boolean): MapQuery {
   const zoom = zoomFromRegion(region);
   const band = zoomBand(zoom);
-  const bbox = padBbox(regionToBbox(region));
+  const padded = padBbox(regionToBbox(region));
+  const bbox = ofList ? allTheWayRound(padded) : middleOf(padded, region);
   return { bbox, zoom: band, band, quantized: quantizeBbox(bbox, band) };
 }
 

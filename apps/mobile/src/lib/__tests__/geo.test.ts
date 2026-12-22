@@ -76,7 +76,7 @@ describe('quantizeBbox (cache-key stability)', () => {
 
 describe('mapQueryFor', () => {
   it('bundles bbox, integer zoom band, and the quantized key', () => {
-    const q = mapQueryFor(region());
+    const q = mapQueryFor(region(), false);
     expect(q.zoom).toBe(q.band);
     expect(Number.isInteger(q.band)).toBe(true);
     expect(q.quantized.split(',')).toHaveLength(4);

@@ -6,8 +6,9 @@ import { Alert } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Region } from '@/lib/geo';
+import { fitRegion } from '@/lib/map-region';
 
-import { queryKeys } from '@/api/keys';
+import { type MapFilters, queryKeys } from '@/api/keys';
 
 import { useMapStore } from '@/stores/map';
 
@@ -46,6 +47,44 @@ it('requests /map/places with bbox + integer zoom', async () => {
   const req = mock.history.get[0];
   expect(req.params.bbox).toMatch(/^-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+$/);
   expect(Number.isInteger(req.params.zoom)).toBe(true);
+});
+
+describe('a frame wider than the API answers', () => {
+  const madrid = { lat: 40.4168, lng: -3.7038 };
+  const montevideo = { lat: -34.9011, lng: -56.1645 };
+  const wide = fitRegion([montevideo, madrid])!;
+
+  const boxFor = async (filters: MapFilters, region = wide): Promise<number[]> => {
+    const { result } = renderHook(() => useMapPlaces(region, filters), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    return mock.history.get[0].params.bbox.split(',').map(Number);
+  };
+
+  it('asks for all of it for a list, whose own places bound the answer', async () => {
+    const [minLng, minLat, maxLng, maxLat] = await boxFor({ list: { id: '5', name: 'Lejos', isGroup: true } });
+    for (const { lat, lng } of [montevideo, madrid]) {
+      expect(lat > minLat && lat < maxLat && lng > minLng && lng < maxLng).toBe(true);
+    }
+    expect(maxLat - minLat).toBeGreaterThan(90);
+  });
+
+  // The API takes no box across the 180° meridian, and cutting it there loses
+  // whatever is on the other side.
+  it('asks all the way round for a list seen across the 180° meridian', async () => {
+    const pacific = { latitude: -16, longitude: -177, latitudeDelta: 6, longitudeDelta: 14 };
+    const [minLng, minLat, maxLng, maxLat] = await boxFor({ list: { id: '5', name: 'Islas', isGroup: true } }, pacific);
+    expect([minLng, maxLng]).toEqual([-180, 180]);
+    expect(maxLat - minLat).toBeLessThan(12);
+  });
+
+  // Where the map is left when the list's filter is taken off.
+  it('asks for the middle of it otherwise, not for a box that is refused', async () => {
+    const [minLng, minLat, maxLng, maxLat] = await boxFor({ filter: 'mine' });
+    expect(maxLng - minLng).toBeLessThanOrEqual(90);
+    expect(maxLat - minLat).toBeLessThanOrEqual(90);
+    expect((minLng + maxLng) / 2).toBeCloseTo(wide.longitude, 3);
+    expect((minLat + maxLat) / 2).toBeCloseTo(wide.latitude, 3);
+  });
 });
 
 it('reuses the cache for a tiny pan (same quantized key → no new request)', async () => {

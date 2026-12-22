@@ -378,6 +378,69 @@ it('restricts the map to an owned list when ?list is given', function () {
     expect($names->all())->toEqual(['In List']);
 });
 
+it('answers a list for a frame as wide as its places', function (array $here, array $there, string $bbox, int $zoom) {
+    // The frames the app opens for these two lists. The span cap is for boxes that
+    // nothing else bounds; a list is bounded by its own rows.
+    $user = User::factory()->create();
+    $list = PlaceList::factory()->for($user)->create();
+    foreach ([activePlace(...$here), activePlace(...$there)] as $place) {
+        $list->items()->create(['place_id' => $place->id, 'position' => 1]);
+    }
+    activePlace(10.0, -30.0, ['name' => 'Not In List']);
+    activePlace(...$here, attrs: ['name' => 'Not In List either']);
+
+    Sanctum::actingAs($user);
+    $res = $this->getJson("/api/v1/map/places?bbox={$bbox}&zoom={$zoom}&list={$list->id}")->assertOk();
+
+    expect(collect($res->json('data.pins'))->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all())
+        ->toBe($list->items()->pluck('place_id')->sort()->values()->all())
+        ->and($res->json('meta.total_in_bbox'))->toBe(2);
+})->with([
+    'Montevideo and Madrid' => [[-34.9011, -56.1645], [40.4168, -3.7038], '-96.029600,-85.000000,36.169600,85.000000', 2],
+    'either side of the 180° meridian' => [[-18.1416, 178.4419], [-13.8333, -171.7667], '-180.000000,-21.368000,180.000000,-10.532000', 1],
+]);
+
+it('still leaves out a place of the list that is outside a wide frame', function () {
+    $user = User::factory()->create();
+    $list = PlaceList::factory()->for($user)->create();
+    foreach ([activePlace(-34.9, -56.16), activePlace(35.68, 139.69, ['name' => 'Tokyo'])] as $place) {
+        $list->items()->create(['place_id' => $place->id, 'position' => 1]);
+    }
+
+    Sanctum::actingAs($user);
+    $this->getJson("/api/v1/map/places?bbox=-96,-85,36,85&zoom=2&list={$list->id}")
+        ->assertOk()->assertJsonPath('meta.total_in_bbox', 1);
+});
+
+it('keeps the span cap wherever a list does not bound the answer', function () {
+    $user = User::factory()->create();
+    $influencer = Influencer::factory()->create();
+    $list = PlaceList::factory()->for($user)->create();
+    $wide = 'bbox=-96,-85,36,85&zoom=2';
+    Sanctum::actingAs($user);
+
+    // The creator and profile maps take the same request and ignore its `list`.
+    foreach ([
+        "/map/places?{$wide}",
+        "/map/places?{$wide}&list=0",
+        "/map/places?{$wide}&filter=mine",
+        "/influencers/{$influencer->id}/map?{$wide}&list={$list->id}",
+        "/users/{$user->username}/map?{$wide}&list={$list->id}",
+    ] as $path) {
+        $details = $this->getJson("/api/v1{$path}")->assertStatus(422)->json('error.details');
+        expect($details)->toBe(['bbox' => ['The viewport is too large; zoom in.']], $path);
+    }
+});
+
+it('says nothing about a list you cannot open, however wide the frame', function () {
+    $list = PlaceList::factory()->create();
+    $path = "/api/v1/map/places?bbox=-96,-85,36,85&zoom=2&list={$list->id}";
+    $this->getJson($path)->assertUnauthorized();
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->getJson($path)->assertNotFound();
+});
+
 it('requires auth for the list filter and 404s a list you do not own', function () {
     $list = PlaceList::factory()->create(); // someone else's
     $this->getJson('/api/v1/map/places?bbox='.BBOX."&zoom=16&list={$list->id}")->assertUnauthorized();
