@@ -4,6 +4,7 @@ use App\Models\Place;
 use App\Models\Review;
 use App\Models\ReviewReport;
 use App\Models\User;
+use App\Repositories\Contracts\ReviewRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 
@@ -19,6 +20,7 @@ it('creates a review via POST and 409s a duplicate', function () {
     ])->assertStatus(201);
 
     $res->assertJsonPath('data.rating', 5)
+        ->assertJsonPath('data.body', 'Incredible hand-pulled noodles.')
         ->assertJsonPath('data.is_own', true)
         ->assertJsonPath('meta.rating.app.count', 1);
     expect((float) $res->json('meta.rating.app.value'))->toBe(5.0);
@@ -44,6 +46,7 @@ it('upserts via PUT (idempotent single review per user) and reaggregates', funct
 
     $updated = $this->putJson("/api/v1/places/{$place->id}/reviews", ['rating' => 3, 'body' => 'Revised.'])
         ->assertOk();
+    $updated->assertJsonPath('data.body', 'Revised.');
     expect((float) $updated->json('meta.rating.app.value'))->toBe(2.0) // (1+3)/2
         ->and($updated->json('meta.rating.app.count'))->toBe(2)
         ->and(Review::count())->toBe(2);
@@ -156,6 +159,11 @@ it('reports a review once per user and no-ops on self-report', function () {
     $this->postJson("/api/v1/reviews/{$review->id}/report", ['reason' => 'spam'])->assertOk();
     expect(ReviewReport::count())->toBe(1); // self-report ignored
 
+    // Somebody else's report is one more.
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson("/api/v1/reviews/{$review->id}/report", ['reason' => 'spam'])->assertOk();
+    expect(ReviewReport::count())->toBe(2);
+
     // Hidden reviews are unreportable (404 like any invisible resource).
     $review->is_hidden = true;
     $review->save();
@@ -239,4 +247,59 @@ it('429s the 11th review write in a minute with the rate_limited envelope', func
     $this->putJson("/api/v1/places/{$place->id}/reviews", ['rating' => 5])
         ->assertStatus(429)
         ->assertJsonPath('error.code', 'rate_limited');
+});
+
+it('keeps the reviews of one place out of another, in the list, the rating and the delete', function () {
+    [$here, $there] = [reviewPlace(), reviewPlace()];
+    $me = User::factory()->create();
+    $mine = Review::factory()->create(['place_id' => $here->id, 'user_id' => $me->id, 'rating' => 4]);
+    $elsewhere = Review::factory()->create(['place_id' => $there->id, 'user_id' => $me->id, 'rating' => 1]);
+
+    expect(array_column($this->getJson("/api/v1/places/{$here->id}/reviews")->assertOk()->json('data'), 'id'))
+        ->toBe([(string) $mine->id]);
+
+    Sanctum::actingAs($me);
+    $rating = $this->putJson("/api/v1/places/{$here->id}/reviews", ['rating' => 5])->assertOk()->json('meta.rating.app');
+    expect($rating['count'])->toBe(1)->and((float) $rating['value'])->toBe(5.0);
+
+    $this->deleteJson("/api/v1/places/{$here->id}/reviews")
+        ->assertOk()
+        ->assertJsonPath('meta.rating.app', ['value' => null, 'count' => 0]);
+    expect(Review::sole()->is($elsewhere))->toBeTrue();
+});
+
+it('takes one review per person and per place, not one of either', function (string $verb, int $status) {
+    [$here, $there] = [reviewPlace(), reviewPlace()];
+    $me = User::factory()->create();
+    $elsewhere = Review::factory()->create(['place_id' => $there->id, 'user_id' => $me->id, 'rating' => 1]);
+    $theirs = Review::factory()->create(['place_id' => $here->id, 'rating' => 2]);
+
+    Sanctum::actingAs($me);
+    $this->json($verb, "/api/v1/places/{$here->id}/reviews", ['rating' => 5])->assertStatus($status);
+
+    expect(Review::count())->toBe(3)
+        ->and($elsewhere->fresh()->only('place_id', 'rating'))->toBe(['place_id' => $there->id, 'rating' => 1])
+        ->and($theirs->fresh()->rating)->toBe(2);
+})->with(['posted' => ['POST', 201], 'put' => ['PUT', 200]]);
+
+it('rounds the rating to one decimal', function () {
+    $place = reviewPlace();
+    foreach ([5, 4] as $rating) {
+        Review::factory()->create(['place_id' => $place->id, 'rating' => $rating]);
+    }
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->putJson("/api/v1/places/{$place->id}/reviews", ['rating' => 4])
+        ->assertOk()
+        ->assertJsonPath('meta.rating.app', ['value' => 4.3, 'count' => 3]);
+});
+
+it('reads no more reviews than asked for, each with its author', function () {
+    $place = reviewPlace();
+    Review::factory()->count(3)->create(['place_id' => $place->id]);
+
+    $reviews = app(ReviewRepository::class)->newestOf($place, 2);
+
+    expect($reviews)->toHaveCount(2)
+        ->and($reviews->every(fn (Review $review) => $review->relationLoaded('user')))->toBeTrue();
 });

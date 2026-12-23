@@ -11,7 +11,7 @@ use App\Http\Resources\ReviewResource;
 use App\Models\Place;
 use App\Models\Review;
 use App\Models\ReviewReport;
-use App\Support\KeysetCursor;
+use App\Repositories\Contracts\ReviewRepository;
 use App\Support\KeysetPage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,19 +26,18 @@ use Illuminate\Validation\Rule;
  */
 class ReviewController extends Controller
 {
+    public function __construct(private readonly ReviewRepository $reviews) {}
+
     public function index(PlaceSourcesRequest $request, Place $place): JsonResponse
     {
         $this->assertVisible($place);
 
-        $limit = $request->limit();
-        $cursor = KeysetCursor::decode($request->validated('cursor'), 'reviews', 1);
-
-        $query = $place->reviews()->visible()->with('user')->orderByDesc('id');
-        if ($cursor !== null) {
-            $query->where('id', '<', KeysetCursor::intKey($cursor[0]));
-        }
-
-        $page = KeysetPage::query($query, $limit, 'reviews', fn (Review $last) => [$last->id]);
+        $page = KeysetPage::newestIds(
+            $request->validated('cursor'),
+            $request->limit(),
+            'reviews',
+            fn (int $take, ?int $beforeId) => $this->reviews->newestOf($place, $take, $beforeId),
+        );
 
         return ApiResponse::page(ReviewResource::collection($page->items), $page);
     }
@@ -48,16 +47,7 @@ class ReviewController extends Controller
     {
         $this->assertVisible($place);
 
-        // firstOrCreate (never update) is race-safe on the (place_id, user_id)
-        // unique: a concurrent duplicate POST loses cleanly with a 409 and the
-        // existing row untouched — no TOCTOU pre-check needed.
-        $review = Review::query()->firstOrCreate(
-            ['place_id' => $place->id, 'user_id' => (int) $request->user()->id],
-            [
-                'rating' => (int) $request->validated('rating'),
-                'body' => $request->validated('body'),
-            ],
-        );
+        $review = $this->reviews->createOnce($place, $request->user(), (int) $request->validated('rating'), $request->validated('body'));
 
         if (! $review->wasRecentlyCreated) {
             abort(409, 'You have already reviewed this place — use PUT to update it.');
@@ -71,14 +61,14 @@ class ReviewController extends Controller
      *
      * Deliberate shadowban semantics: if the caller's review was hidden by
      * moderation, the upsert still succeeds and the row stays hidden
-     * (`is_hidden` is not fillable) — the author gets no signal that they were
+     * ({@see ReviewRepository::write}) — the author gets no signal that they were
      * moderated, and remediated content is unhidden manually in Filament.
      */
     public function upsert(ReviewUpsertRequest $request, Place $place): JsonResponse
     {
         $this->assertVisible($place);
 
-        $review = $this->write($place, (int) $request->user()->id, $request);
+        $review = $this->reviews->write($place, $request->user(), (int) $request->validated('rating'), $request->validated('body'));
 
         return $this->reviewResponse($request, $place, $review, 200);
     }
@@ -87,11 +77,7 @@ class ReviewController extends Controller
     {
         $this->assertVisible($place);
 
-        $deleted = $place->reviews()
-            ->where('user_id', $request->user()->id)
-            ->delete();
-
-        abort_if($deleted === 0, 404, 'You have no review for this place.');
+        abort_unless($this->reviews->deleteOf($place, $request->user()), 404, 'You have no review for this place.');
 
         return ApiResponse::noContent($this->ratingMeta($place));
     }
@@ -112,24 +98,10 @@ class ReviewController extends Controller
 
         // Reporting your own review makes no sense — treat as a no-op success.
         if ($review->user_id !== $request->user()->id) {
-            ReviewReport::query()->firstOrCreate(
-                ['review_id' => $review->id, 'user_id' => $request->user()->id],
-                ['reason' => $validated['reason']],
-            );
+            $this->reviews->report($review, $request->user(), $validated['reason']);
         }
 
         return ApiResponse::item(['reported' => true]);
-    }
-
-    private function write(Place $place, int $userId, ReviewUpsertRequest $request): Review
-    {
-        return Review::query()->updateOrCreate(
-            ['place_id' => $place->id, 'user_id' => $userId],
-            [
-                'rating' => (int) $request->validated('rating'),
-                'body' => $request->validated('body'),
-            ],
-        );
     }
 
     private function reviewResponse(Request $request, Place $place, Review $review, int $status): JsonResponse
@@ -139,28 +111,10 @@ class ReviewController extends Controller
         return ApiResponse::item(new ReviewResource($review), $this->ratingMeta($place), $status);
     }
 
-    /**
-     * Fresh aggregate after a write — computed from the table, never cached.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array{rating: array{app: array{value: float|null, count: int}}} */
     private function ratingMeta(Place $place): array
     {
-        $agg = $place->reviews()->visible()
-            ->toBase()
-            ->selectRaw('count(*) AS c, avg(rating) AS a')
-            ->first();
-
-        $count = (int) ($agg->c ?? 0);
-
-        return [
-            'rating' => [
-                'app' => [
-                    'value' => $count > 0 ? round((float) $agg->a, 1) : null,
-                    'count' => $count,
-                ],
-            ],
-        ];
+        return ['rating' => ['app' => $this->reviews->rating($place)]];
     }
 
     private function assertVisible(Place $place): void

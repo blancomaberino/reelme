@@ -29,7 +29,7 @@ class PlaceEditSuggestionResource extends JsonResource
             'id' => (string) $this->id,
             'place_id' => (string) $this->place_id,
             // Named so a cross-venue list can say which restaurant it is about
-            // without a second request. Loaded by the controller; absent rather
+            // without a second request. Loaded by the repository; absent rather
             // than lazily fetched, so a missing eager-load is visible instead of
             // silently costing an N+1.
             'place' => $this->whenLoaded('place', fn (): array => [

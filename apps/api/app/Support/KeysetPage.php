@@ -44,7 +44,7 @@ final class KeysetPage
      * empty result.
      *
      * Takes a Relation as readily as a Builder: half the callers paginate a
-     * relationship (`$place->reviews()`) and forcing a
+     * relationship (`$place->sources()`) and forcing a
      * `->getQuery()` at those call sites would buy nothing but noise.
      *
      * @template TModel of Model

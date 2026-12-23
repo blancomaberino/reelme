@@ -135,3 +135,36 @@ it('requires authentication', function () {
     $this->getJson("/api/v1/me/places/{$place->slug}/tags")->assertUnauthorized();
     $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'x'])->assertUnauthorized();
 });
+
+it('lets two people pin the same label to the same place', function () {
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    UserPlaceTag::factory()->create(['place_id' => $place->id, 'label' => 'favorito']);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'favorito'])
+        ->assertCreated()
+        ->assertJsonCount(1, 'data');
+});
+
+it('keeps the tags of one place out of another, listed, pinned or removed', function () {
+    [$here, $there] = Place::factory()->active()->atPoint(0, 0)->count(2)->create();
+    $me = User::factory()->create();
+    $tag = UserPlaceTag::factory()->create(['user_id' => $me->id, 'place_id' => $there->id, 'label' => 'favorito']);
+
+    Sanctum::actingAs($me);
+    $this->getJson("/api/v1/me/places/{$here->slug}/tags")->assertOk()->assertJsonCount(0, 'data');
+    $this->deleteJson("/api/v1/me/places/{$here->slug}/tags/{$tag->id}")->assertNotFound();
+    $this->postJson("/api/v1/me/places/{$here->slug}/tags", ['label' => 'favorito'])->assertCreated();
+    expect(UserPlaceTag::count())->toBe(2);
+});
+
+it('lists the newest private tag first, with when it was pinned', function () {
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    Sanctum::actingAs(User::factory()->create());
+
+    $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'primero'])->assertCreated();
+    $tags = $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'segundo'])->assertCreated()->json('data');
+
+    expect(array_column($tags, 'label'))->toBe(['segundo', 'primero'])
+        ->and(array_filter(array_column($tags, 'created_at')))->toHaveCount(2);
+});

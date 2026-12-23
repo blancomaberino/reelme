@@ -2,16 +2,14 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Enums\ClaimStatus;
 use App\Enums\PlaceStatus;
 use App\Http\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Places\SuggestPlaceEditRequest;
 use App\Http\Resources\PlaceEditSuggestionResource;
 use App\Models\Place;
-use App\Models\PlaceClaim;
-use App\Models\PlaceEditSuggestion;
 use App\Models\User;
+use App\Repositories\Contracts\PlaceEditSuggestionRepository;
 use App\Services\Places\PlaceSuggestionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,26 +56,11 @@ class PlaceEditSuggestionController extends Controller
      * which says only that the user operates SOMETHING): an operator sees the
      * venues they hold a claim on, and a revoked claim revokes this with it.
      */
-    public function forMyVenues(Request $request): JsonResponse
+    public function forMyVenues(Request $request, PlaceEditSuggestionRepository $suggestions): JsonResponse
     {
-        $venueIds = PlaceClaim::query()
-            ->where('user_id', $this->user($request)->id)
-            ->where('status', ClaimStatus::Verified)
-            ->pluck('place_id');
+        $pending = $suggestions->pendingAtVenuesOf($this->user($request), self::VENUE_LIMIT);
 
-        if ($venueIds->isEmpty()) {
-            return ApiResponse::collection([]);
-        }
-
-        $suggestions = PlaceEditSuggestion::query()
-            ->pending()
-            ->whereIn('place_id', $venueIds)
-            ->with('place:id,name,slug')
-            ->orderByDesc('id')
-            ->limit(self::VENUE_LIMIT)
-            ->get();
-
-        return ApiResponse::collection(PlaceEditSuggestionResource::collection($suggestions));
+        return ApiResponse::collection(PlaceEditSuggestionResource::collection($pending));
     }
 
     private function user(Request $request): User

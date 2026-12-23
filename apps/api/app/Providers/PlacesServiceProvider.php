@@ -4,10 +4,18 @@ namespace App\Providers;
 
 use App\Repositories\Contracts\CardDiscountRepository;
 use App\Repositories\Contracts\PaymentCardRepository;
+use App\Repositories\Contracts\PlaceEditSuggestionRepository;
 use App\Repositories\Contracts\PlaceListRepository;
+use App\Repositories\Contracts\ReviewRepository;
+use App\Repositories\Contracts\TagRepository;
+use App\Repositories\Contracts\UserPlaceTagRepository;
 use App\Repositories\Eloquent\EloquentCardDiscountRepository;
 use App\Repositories\Eloquent\EloquentPaymentCardRepository;
+use App\Repositories\Eloquent\EloquentPlaceEditSuggestionRepository;
 use App\Repositories\Eloquent\EloquentPlaceListRepository;
+use App\Repositories\Eloquent\EloquentReviewRepository;
+use App\Repositories\Eloquent\EloquentTagRepository;
+use App\Repositories\Eloquent\EloquentUserPlaceTagRepository;
 use App\Services\Places\Enrichment\BusinessEnricher;
 use App\Services\Places\Enrichment\BusinessEnrichmentSource;
 use App\Services\Places\Enrichment\GalleryBuilder;
@@ -33,6 +41,10 @@ class PlacesServiceProvider extends ServiceProvider
         $this->app->bind(CardDiscountRepository::class, EloquentCardDiscountRepository::class);
         $this->app->bind(PaymentCardRepository::class, EloquentPaymentCardRepository::class);
         $this->app->bind(PlaceListRepository::class, EloquentPlaceListRepository::class);
+        $this->app->bind(PlaceEditSuggestionRepository::class, EloquentPlaceEditSuggestionRepository::class);
+        $this->app->bind(ReviewRepository::class, EloquentReviewRepository::class);
+        $this->app->bind(TagRepository::class, EloquentTagRepository::class);
+        $this->app->bind(UserPlaceTagRepository::class, EloquentUserPlaceTagRepository::class);
 
         $this->app->singleton(BusinessEnricher::class, function (): BusinessEnricher {
             return new BusinessEnricher(
