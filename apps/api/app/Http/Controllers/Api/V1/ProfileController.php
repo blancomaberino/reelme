@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Enums\ShareStatus;
 use App\Http\ApiResponse;
 use App\Http\Controllers\Api\V1\Concerns\PaginatesPlaces;
 use App\Http\Controllers\Controller;
@@ -10,16 +9,16 @@ use App\Http\Requests\ProfileMapRequest;
 use App\Http\Requests\ProfilePlacesRequest;
 use App\Http\Requests\ProfileShowRequest;
 use App\Http\Resources\FeedItemResource;
-use App\Http\Resources\InfluencerSummaryResource;
+use App\Http\Resources\FollowResource;
 use App\Http\Resources\PlaceListResource;
 use App\Http\Resources\PublicUserResource;
 use App\Http\Resources\UserSummaryResource;
-use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Follow;
-use App\Models\Influencer;
 use App\Models\Place;
-use App\Models\PlaceList;
 use App\Models\User;
+use App\Repositories\Contracts\FollowRepository;
+use App\Repositories\Contracts\PlaceListRepository;
+use App\Repositories\Contracts\PublishedShareRepository;
 use App\Services\Feed\PublishedShareFeed;
 use App\Services\Map\MapViewport;
 use App\Support\KeysetCursor;
@@ -39,34 +38,23 @@ class ProfileController extends Controller
 {
     use PaginatesPlaces;
 
+    public function __construct(
+        private readonly FollowRepository $follows,
+        private readonly PublishedShareRepository $shares,
+        private readonly PlaceListRepository $lists,
+    ) {}
+
     public function show(ProfileShowRequest $request, User $user, PublishedShareFeed $feed): JsonResponse
     {
         $this->assertViewable($request, $user);
 
-        $limit = $request->limit();
-        $page = $feed->paginate(
-            'profile-shares',
-            $request->validated('cursor'),
-            $limit,
-            fn ($q) => $q->where('shares.user_id', $user->id),
-        );
-
-        // Same constraints as the listed shares (incl. place visibility) so the
-        // counter can never disagree with the list.
-        $user->loadCount(['shares as published_shares_count' => fn ($q) => $q
-            ->where('status', ShareStatus::Published)
-            ->whereNotNull('published_place_source_id')
-            ->whereHas('publishedPlaceSource.place', function ($p) {
-                /** @var PlaceQueryBuilder $p */
-                $p->publiclyVisible();
-            })]);
+        $shares = $feed->by($user, $request->validated('cursor'), $request->limit());
+        $this->shares->loadPublishedCount($user);
 
         // Viewer-relative state (demo follow button / mobile): outside the
         // contract-pinned profile object on purpose.
         $viewer = $request->user('sanctum');
-        $follow = $viewer?->follows()->where('followee_type', 'user')->where('followee_id', $user->id)->first();
-
-        $shares = KeysetPage::of($page['items'], $limit, $page['next_cursor']);
+        $follow = $viewer === null ? null : $this->follows->edgeBetween($viewer, $user);
 
         return ApiResponse::page(
             [
@@ -116,19 +104,7 @@ class ProfileController extends Controller
     {
         $this->assertViewable($request, $user);
 
-        // Bounded (a user with >100 public lists is truncated — acceptable; the
-        // owner-lists CRUD is the paginated surface). `user` loaded so the
-        // resource can attribute the (public) owner.
-        $lists = PlaceList::query()
-            ->where('user_id', $user->id)
-            ->where('is_public', true)
-            ->withCount('items')
-            ->with('user')
-            ->orderByDesc('updated_at')
-            ->limit(100)
-            ->get();
-
-        return ApiResponse::collection(PlaceListResource::collection($lists));
+        return ApiResponse::collection(PlaceListResource::collection($this->lists->publicOf($user)));
     }
 
     /**
@@ -140,17 +116,12 @@ class ProfileController extends Controller
     {
         $this->assertViewable($request, $user);
 
-        [$limit, $cursor] = $this->followPageParams($request);
-        $query = $user->followers()->with('follower')->orderByDesc('id');
-        if ($cursor !== null) {
-            $query->where('id', '<', KeysetCursor::intKey($cursor[0]));
-        }
-        $rows = $query->limit($limit + 1)->get();
+        $page = $this->followPage($request, fn (int $take, ?int $beforeId) => $this->follows->followersOf($user, $take, $beforeId));
 
-        return $this->followPage($rows, $limit, fn (Follow $f): array => [
+        return ApiResponse::page($page->items->map(fn (Follow $f): array => [
             'id' => (string) $f->id,
             'user' => ($f->follower && $f->follower->is_public) ? new UserSummaryResource($f->follower) : null,
-        ]);
+        ]), $page);
     }
 
     /**
@@ -161,50 +132,32 @@ class ProfileController extends Controller
     {
         $this->assertViewable($request, $user);
 
-        [$limit, $cursor] = $this->followPageParams($request);
-        $query = $user->follows()->with('followee')->orderByDesc('id');
-        if ($cursor !== null) {
-            $query->where('id', '<', KeysetCursor::intKey($cursor[0]));
-        }
-        $rows = $query->limit($limit + 1)->get();
+        $page = $this->followPage($request, fn (int $take, ?int $beforeId) => $this->follows->followedBy($user, $take, $beforeId));
 
-        return $this->followPage($rows, $limit, fn (Follow $f): array => [
-            'id' => (string) $f->id,
-            'followable_type' => $f->followee_type,
-            'followee' => match (true) {
-                $f->followee instanceof User => $f->followee->is_public ? new UserSummaryResource($f->followee) : null,
-                $f->followee instanceof Influencer => new InfluencerSummaryResource($f->followee),
-                default => null,
-            },
-        ]);
+        return ApiResponse::page(FollowResource::collection($page->items), $page);
     }
 
     /**
-     * @return array{0: int, 1: list<int|float|string>|null}
+     * Both lists keyset on Follow.id desc, so one cursor namespace serves both.
+     *
+     * @param  callable(int, int|null): Collection<int, Follow>  $rows
+     * @return KeysetPage<Follow>
      */
-    private function followPageParams(Request $request): array
+    private function followPage(Request $request, callable $rows): KeysetPage
     {
         $validated = $request->validate([
             'limit' => ['nullable', 'integer', 'between:1,100'],
             'cursor' => ['nullable', 'string', 'max:1024'],
         ]);
+        $cursor = KeysetCursor::decode($validated['cursor'] ?? null, 'profile-follows', 1);
+        $beforeId = $cursor === null ? null : KeysetCursor::intKey($cursor[0]);
 
-        return [
+        return KeysetPage::fetch(
             (int) ($validated['limit'] ?? 25),
-            KeysetCursor::decode($validated['cursor'] ?? null, 'profile-follows', 1),
-        ];
-    }
-
-    /**
-     * @param  Collection<int, Follow>  $rows
-     * @param  callable(Follow): array<string, mixed>  $map
-     */
-    private function followPage(Collection $rows, int $limit, callable $map): JsonResponse
-    {
-        // Both lists keyset on Follow.id desc, so one namespace serves both.
-        $page = KeysetPage::fromRows($rows, $limit, 'profile-follows', fn (Follow $last) => [$last->id]);
-
-        return ApiResponse::page($page->items->map($map), $page);
+            'profile-follows',
+            fn (Follow $last) => [$last->id],
+            fn (int $take) => $rows($take, $beforeId),
+        );
     }
 
     /** Private profiles 404 for everyone but their owner (no existence leak). */

@@ -1,0 +1,134 @@
+<?php
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\File;
+
+/**
+ * Finds queries written outside the repositories (T-185).
+ *
+ * It reads source text, so it is a net with known holes: `->save()` and
+ * `->update()` on a loaded model, eager loads (`with`, `load`) with closures,
+ * validation rules, and builders handed in from elsewhere are not seen.
+ */
+if (! function_exists('dataAccessIn')) {
+    /** @return list<string> every query found, as written */
+    function dataAccessIn(string $source): array
+    {
+        static $relations = null;
+        $relations ??= implode('|', modelRelationNames());
+
+        $code = stripPhpComments($source);
+        $verbs = '(?:query|newQuery|newModelQuery|on|onWriteConnection|(?:or)?where\w*|with\w*|without\w*|only\w*|find\w*|first\w*|sole|get|all'
+            .'|create\w*|update\w*|upsert|insert\w*|delete|destroy|forceDelete|forceCreate|restore|truncate|exists|doesntExist'
+            .'|count|sum|min|max|avg|value|pluck|paginate|simplePaginate|cursor\w*|chunk\w*|each\w*|lazy\w*|select\w*|join\w*|leftJoin\w*'
+            .'|(?:re)?order\w*|latest|oldest|limit|take|when|has|orHas|whereHas|doesntHave|lockForUpdate|sharedLock|increment\w*|decrement\w*'
+            .'|attach|detach|sync\w*|toggle|save\w*|getQuery|toBase)';
+
+        $found = [];
+
+        // Any static call on a model, unless the model itself declares it: those
+        // bodies are in app/Models, which is scanned too.
+        foreach (modelsNamedIn($code) as $name => $class) {
+            preg_match_all('/(?<![\w\\\\$>])\\\\?'.preg_quote($name, '/').'::(\w+)\s*\(/', $code, $calls);
+            foreach ($calls[1] as $method) {
+                if (! declaredByModel($class, $method)) {
+                    $found[] = $name.'::'.$method;
+                }
+            }
+        }
+
+        foreach ([
+            '/(?<!\w)(?:self|static|\$\w+)::(?:query|on|where\w*|with\w*|only\w*|find\w*|first\w*|create|updateOrCreate|insert\w*|upsert|destroy|all)\s*\(/',
+            '/\bDB::(?:connection|table|query|select\w*|scalar|insert|update|delete|statement|affectingStatement|unprepared|cursor)\s*\(/',
+            '/->new(?:Model)?Query\w*\s*\(/',
+            '/->(?:'.$relations.')\(\)\s*\??->\s*'.$verbs.'\s*\(/',
+        ] as $pattern) {
+            preg_match_all($pattern, $code, $matches);
+            array_push($found, ...$matches[0]);
+        }
+
+        return $found;
+    }
+
+    /**
+     * Model classes by the name this file calls them, aliases included.
+     *
+     * @return array<string, class-string<Model>>
+     */
+    function modelsNamedIn(string $code): array
+    {
+        $inModels = preg_match('/namespace\s+App\\\\Models\s*;/', $code) === 1;
+        $names = [];
+
+        foreach (modelClasses() as $class) {
+            $names[$class] = $class;
+            if ($inModels) {
+                $names[class_basename($class)] = $class;
+            }
+            if (preg_match('/\buse\s+'.preg_quote($class, '/').'(?:\s+as\s+(\w+))?\s*;/', $code, $import) === 1) {
+                $names[$import[1] ?? class_basename($class)] = $class;
+            }
+        }
+
+        return $names;
+    }
+
+    /** @return list<class-string<Model>> */
+    function modelClasses(): array
+    {
+        static $classes = null;
+
+        return $classes ??= collect(File::files(app_path('Models')))
+            ->map(fn ($file) => 'App\\Models\\'.$file->getBasename('.php'))
+            ->filter(fn (string $class) => is_subclass_of($class, Model::class))
+            ->values()
+            ->all();
+    }
+
+    /** @param  class-string<Model>  $class */
+    function declaredByModel(string $class, string $method): bool
+    {
+        return method_exists($class, $method)
+            && str_starts_with((string) (new ReflectionMethod($class, $method))->getFileName(), app_path());
+    }
+
+    /** @return list<string> relation methods, those that come from a package trait included */
+    function modelRelationNames(): array
+    {
+        $names = [];
+        foreach (modelClasses() as $class) {
+            foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+                $type = $method->getReturnType();
+                if ($type instanceof ReflectionNamedType && is_a($type->getName(), Relation::class, true)
+                    && $method->getNumberOfRequiredParameters() === 0) {
+                    $names[] = $method->getName();
+                }
+            }
+        }
+
+        // Declared by Laravel and Sanctum traits, without a return type.
+        return array_values(array_unique([...$names, 'tokens', 'notifications', 'readNotifications', 'unreadNotifications']));
+    }
+
+    /** @return array<string, int> file, relative to the API root => queries outside a repository */
+    function dataAccessOutsideRepositories(): array
+    {
+        $counts = [];
+        foreach (File::allFiles(app_path()) as $file) {
+            $path = str_replace(base_path().'/', '', $file->getPathname());
+            if ($file->getExtension() !== 'php' || str_starts_with($path, 'app/Repositories/')
+                || str_starts_with($path, 'app/Models/Builders/')) {
+                continue;
+            }
+
+            $count = count(dataAccessIn((string) file_get_contents($file->getPathname())));
+            if ($count > 0) {
+                $counts[$path] = $count;
+            }
+        }
+        ksort($counts);
+
+        return $counts;
+    }
+}

@@ -32,7 +32,7 @@ function plansOf(Closure $run): string
 }
 
 it('reads the feed in the order of its index', function () {
-    expect(plansOf(fn () => app(PublishedShareFeed::class)->paginate('t', null, 10)))
+    expect(plansOf(fn () => app(PublishedShareFeed::class)->everyone(null, null, 10)))
         ->toContain('shares_feed_index')->not->toContain('Sort');
 });
 

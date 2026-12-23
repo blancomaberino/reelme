@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\ShareStatus;
 use App\Http\ApiResponse;
 use App\Http\Controllers\Controller;
-use App\Models\FeedDismissal;
 use App\Models\Share;
+use App\Repositories\Contracts\FeedDismissalRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -20,6 +20,8 @@ use Illuminate\Validation\Rule;
  */
 class FeedDismissalController extends Controller
 {
+    public function __construct(private readonly FeedDismissalRepository $dismissals) {}
+
     /** Hide a share from my feed (idempotent). */
     public function store(Request $request): JsonResponse
     {
@@ -29,10 +31,7 @@ class FeedDismissalController extends Controller
             'share_id' => ['required', 'integer', Rule::exists('shares', 'id')->where('status', ShareStatus::Published->value)],
         ]);
 
-        $dismissal = FeedDismissal::query()->firstOrCreate([
-            'user_id' => $request->user()->id,
-            'share_id' => (int) $validated['share_id'],
-        ]);
+        $dismissal = $this->dismissals->hide($request->user(), (int) $validated['share_id']);
 
         return ApiResponse::item(['id' => (string) $dismissal->id], [], $dismissal->wasRecentlyCreated ? 201 : 200);
     }
@@ -40,10 +39,7 @@ class FeedDismissalController extends Controller
     /** Un-hide a share (route-model-bound by share id). Idempotent. */
     public function destroy(Request $request, Share $share): JsonResponse
     {
-        FeedDismissal::query()
-            ->where('user_id', $request->user()->id)
-            ->where('share_id', $share->id)
-            ->delete();
+        $this->dismissals->unhide($request->user(), $share);
 
         return ApiResponse::noContent();
     }

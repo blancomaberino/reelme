@@ -65,6 +65,21 @@ final class KeysetPage
     }
 
     /**
+     * Same, for rows that come from somewhere else, a repository above all:
+     * `$rows` is told how many to return, so the over-fetch stays in here.
+     *
+     * @template TRow
+     *
+     * @param  callable(TRow): list<int|float|string>  $keys
+     * @param  callable(int): Collection<int, TRow>  $rows
+     * @return self<TRow>
+     */
+    public static function fetch(int $limit, string $namespace, callable $keys, callable $rows): self
+    {
+        return self::fromRows($rows($limit + 1), $limit, $namespace, $keys);
+    }
+
+    /**
      * Same, for rows the caller already fetched with the `limit + 1`
      * convention (a query it had to run itself, or a hydrated collection).
      *

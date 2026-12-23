@@ -86,3 +86,30 @@ it('rejects hiding a non-published share (422 — not feed-visible)', function (
 
     $this->postJson('/api/v1/feed/hidden', ['share_id' => $unpublished->id])->assertStatus(422);
 });
+
+it('un-hides one share for one user, and leaves every other dismissal in place', function () {
+    $place = Place::factory()->active()->atPoint(38.7, -9.1)->create();
+    [$first, $second] = [publishedShare($place), publishedShare($place)];
+    [$me, $other] = User::factory()->count(2)->create();
+    foreach ([$me, $other] as $viewer) {
+        foreach ([$first, $second] as $share) {
+            FeedDismissal::create(['user_id' => $viewer->id, 'share_id' => $share->id]);
+        }
+    }
+
+    Sanctum::actingAs($me);
+    $this->deleteJson("/api/v1/feed/hidden/{$first->id}")->assertOk();
+
+    expect(FeedDismissal::query()->where('user_id', $me->id)->pluck('share_id')->all())->toBe([$second->id])
+        ->and(FeedDismissal::query()->where('user_id', $other->id)->count())->toBe(2);
+});
+
+it('still shows a share I hid from my feed on its author’s profile', function () {
+    $author = User::factory()->create(['is_public' => true, 'username' => 'hidden-author']);
+    $share = publishedShare(Place::factory()->active()->atPoint(38.7, -9.1)->create(), $author);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson('/api/v1/feed/hidden', ['share_id' => $share->id])->assertStatus(201);
+
+    expect($this->getJson('/api/v1/users/hidden-author')->assertOk()->json('data.shares.*.id'))->toBe([(string) $share->id]);
+});

@@ -1,13 +1,16 @@
 <?php
 
 use App\Models\Follow;
+use App\Models\Influencer;
 use App\Models\Place;
 use App\Models\PlaceSource;
 use App\Models\Share;
 use App\Models\User;
 use App\Models\UserBlock;
+use App\Repositories\Contracts\FollowRepository;
 use App\Services\Moderation\BlockUsers;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 
 /**
@@ -329,4 +332,56 @@ it('is invisible to a guest, who has blocked nobody', function () {
         ->and(app(BlockUsers::class)->betweenExists(null, $them->id))->toBeFalse();
 
     $this->getJson("/api/v1/users/{$them->username}")->assertOk();
+});
+
+it('does not let the blocked account lift the block, or learn of it', function () {
+    $me = User::factory()->create(['is_public' => true]);
+    $them = User::factory()->create(['is_public' => true]);
+    app(BlockUsers::class)->block($me, $them);
+
+    Sanctum::actingAs($them);
+    $this->deleteJson("/api/v1/me/blocks/{$me->username}")->assertNoContent();
+    expect($this->getJson('/api/v1/me/blocks')->assertOk()->json('data'))->toBe([]);
+    $this->getJson("/api/v1/users/{$me->username}")->assertNotFound();
+
+    // Same call, by the one who placed it.
+    Sanctum::actingAs($me);
+    expect($this->getJson('/api/v1/me/blocks')->json('data.*.id'))->toBe([(string) $them->id]);
+});
+
+it('severs only the follows between the two', function () {
+    [$me, $them, $fan] = User::factory()->count(3)->create(['is_public' => true]);
+    $sameId = Influencer::factory()->create(['id' => $them->id]);
+    $follows = app(FollowRepository::class);
+    foreach ([[$me, $them], [$them, $me], [$fan, $me], [$fan, $them], [$me, $sameId]] as [$follower, $followee]) {
+        $follows->follow($follower, $followee);
+    }
+
+    app(BlockUsers::class)->block($me, $them);
+
+    expect($follows->edgeBetween($me, $them))->toBeNull()
+        ->and($follows->edgeBetween($them, $me))->toBeNull()
+        ->and($follows->edgeBetween($fan, $me))->not->toBeNull()
+        ->and($follows->edgeBetween($fan, $them))->not->toBeNull()
+        ->and($follows->edgeBetween($me, $sameId))->not->toBeNull()
+        ->and([$me->fresh()->followers_count, $me->fresh()->following_count])->toBe([1, 1])
+        ->and([$them->fresh()->followers_count, $them->fresh()->following_count])->toBe([1, 0])
+        ->and($sameId->fresh()->followers_count)->toBe(1);
+});
+
+it('writes the block after locking the groups and before removing the follows, all or nothing', function () {
+    [$me, $them] = User::factory()->count(2)->create(['is_public' => true]);
+    app(FollowRepository::class)->follow($me, $them);
+
+    $steps = [];
+    DB::listen(function ($query) use (&$steps): void {
+        foreach (['lock' => 'for update', 'block' => 'insert into "user_blocks"', 'unfollow' => 'delete from "follows"'] as $step => $sql) {
+            if (str_contains($query->sql, $sql)) {
+                $steps[] = [$step, DB::transactionLevel() > 1]; // level 1 is the test's own
+            }
+        }
+    });
+    app(BlockUsers::class)->block($me, $them);
+
+    expect($steps)->toBe([['lock', true], ['block', true], ['unfollow', true]]);
 });

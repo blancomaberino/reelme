@@ -7,6 +7,8 @@ use App\Models\PlaceSource;
 use App\Models\Share;
 use App\Models\User;
 use App\Notifications\NewFollower;
+use App\Repositories\Contracts\FollowRepository;
+use App\Support\KeysetCursor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\Sanctum;
@@ -201,3 +203,82 @@ it('excludes unpublished shares from following-map attribution', function () {
 
     expect($names)->not->toContain('ResolvedNotPublished');
 });
+
+/** A user and an influencer that share an id, both followed by `$fan`. */
+function sameIdFollowees(User $fan): array
+{
+    $user = User::factory()->create(['is_public' => true]);
+    $influencer = Influencer::factory()->create(['id' => $user->id]);
+    $follows = app(FollowRepository::class);
+
+    return [$user, $influencer, $follows->follow($fan, $user), $follows->follow($fan, $influencer)];
+}
+
+it('never takes a user for the influencer with the same id', function () {
+    $me = User::factory()->create();
+    $influencerFan = User::factory()->create();
+    [$user, $influencer, $toUser, $toInfluencer] = sameIdFollowees($me);
+    $follows = app(FollowRepository::class);
+    $follows->follow($influencerFan, $influencer);
+
+    expect($follows->edgeBetween($me, $user)->id)->toBe($toUser->id)
+        ->and($follows->edgeBetween($me, $influencer)->id)->toBe($toInfluencer->id)
+        ->and($follows->edgeBetween($influencerFan, $user))->toBeNull()
+        ->and($follows->followersOf($user, 10)->pluck('id')->all())->toBe([$toUser->id]);
+
+    Sanctum::actingAs($me);
+    $this->deleteJson("/api/v1/follows/{$toInfluencer->id}")->assertOk();
+    expect($influencer->fresh()->followers_count)->toBe(1)
+        ->and($user->fresh()->followers_count)->toBe(1)
+        ->and($me->fresh()->following_count)->toBe(1);
+});
+
+it('leaves the influencer with the same id alone when a deleted user is unfollowed', function () {
+    $me = User::factory()->create();
+    [$user, $influencer, $toUser] = sameIdFollowees($me);
+    $user->delete();
+
+    Sanctum::actingAs($me);
+    $this->deleteJson("/api/v1/follows/{$toUser->id}")->assertOk();
+
+    expect($influencer->fresh()->followers_count)->toBe(1);
+});
+
+it('moves the counters once when two requests follow, or unfollow, at the same time', function () {
+    $me = User::factory()->create();
+    $target = User::factory()->create(['is_public' => true]);
+    $other = User::factory()->create(['is_public' => true]);
+    $follows = app(FollowRepository::class);
+    $follows->follow($me, $other);
+
+    // The second call is the request that passed the "already following?" check
+    // before the first one wrote its edge.
+    $won = $follows->follow($me, $target);
+    $lost = $follows->follow($me, $target);
+
+    expect($won->wasRecentlyCreated)->toBeTrue()
+        ->and($lost->wasRecentlyCreated)->toBeFalse()
+        ->and($me->fresh()->following_count)->toBe(2)
+        ->and($target->fresh()->followers_count)->toBe(1);
+
+    $follows->follow(User::factory()->create(), $target);
+    $follows->unfollow($won);
+    $follows->unfollow($won);
+
+    expect($me->fresh()->following_count)->toBe(1)
+        ->and($target->fresh()->followers_count)->toBe(1);
+});
+
+it('422s a bad cursor on every follow list', function (string $path, string $namespace) {
+    $me = User::factory()->create(['is_public' => true, 'username' => 'cursored']);
+    Sanctum::actingAs($me);
+
+    foreach (['garbage', KeysetCursor::encode('feed', [1]), KeysetCursor::encode($namespace, [1e300])] as $cursor) {
+        $this->getJson($path.'?cursor='.urlencode($cursor))->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+    }
+    $this->getJson($path.'?cursor='.urlencode(KeysetCursor::encode($namespace, [1])))->assertOk();
+})->with([
+    ['/api/v1/me/follows', 'me-follows'],
+    ['/api/v1/users/cursored/followers', 'profile-follows'],
+    ['/api/v1/users/cursored/following', 'profile-follows'],
+]);
