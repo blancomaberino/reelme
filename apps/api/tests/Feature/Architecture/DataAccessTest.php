@@ -48,6 +48,7 @@ it('finds the usual ways to write a query', function (string $code) {
     'the owner, inside a model' => 'namespace App\Models\Concerns; $this->user()->first();',
     'a namespace import' => 'use App\Models; Models\Place::query();',
     'a new model' => '(new User)->where("id", 1);',
+    'a class a call returns' => 'static::getModel()::query();',
     'a class in a property' => '$this->model::latest();',
     'a relation of the model a resource wraps' => 'namespace App\Http\Resources; $this->tags();',
     'a relation from a trait' => '$user->tokens()->delete();',

@@ -48,7 +48,7 @@ if (! function_exists('dataAccessIn')) {
         }
 
         foreach ([
-            '/(?<!\w)(?:self|static|\$\w+|\$this->\w+)::(?:query|on|where\w*|with\w*|only\w*|find\w*|first\w*|latest|oldest|count|get|pluck|create|updateOrCreate|insert\w*|upsert|destroy|all)\s*\(/',
+            '/(?:(?<!\w)(?:self|static|\$\w+|\$this->\w+)|\))::(?:query|on|where\w*|with\w*|only\w*|find\w*|first\w*|latest|oldest|count|get|pluck|create|updateOrCreate|insert\w*|upsert|destroy|all)\s*\(/',
             '/\bDB::(?:connection|table|query|select\w*|scalar|insert|update|delete|statement|affectingStatement|unprepared|cursor)\s*\(/',
             '/->new(?:Model)?Query\w*\s*\(/',
             // However it goes on: chained, assigned or passed along. Setting the
