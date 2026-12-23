@@ -61,7 +61,8 @@ final class LegalDocumentController extends Controller
      */
     private const UPDATED = [
         // 2026-12-21: analysis moved to Claude (Anthropic) — a new processor; saved cards.
-        'privacy' => '2026-12-21',
+        // 2026-12-22: groups — who sees your name and notes, and what happens to a group you leave behind.
+        'privacy' => '2026-12-22',
         'terms' => '2026-08-13',
     ];
 

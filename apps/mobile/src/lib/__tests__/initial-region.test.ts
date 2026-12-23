@@ -5,6 +5,7 @@ import {
   DEFAULT_REGION,
   locateUser,
   regionFromParams,
+  regionToParams,
   resolveInitialRegion,
   shouldCenterOnViewer,
   syncInitialRegion,
@@ -88,6 +89,16 @@ describe('regionFromParams', () => {
       latitudeDelta: 0.02,
       longitudeDelta: 0.02,
     });
+  });
+
+  it('gives back the region a list was framed on', () => {
+    const region = { latitude: 38.7, longitude: -9.1, latitudeDelta: 1.5, longitudeDelta: 2 };
+    const p = regionToParams(region);
+    expect(regionFromParams(p.lat, p.lng, p.latDelta, p.lngDelta)).toEqual(region);
+  });
+
+  it.each(['', 'abc', '0', '-1', '900'])('keeps the close-up when the span is unusable (%p)', (bad) => {
+    expect(regionFromParams('40.4', '-3.7', bad, bad)).toMatchObject({ latitudeDelta: 0.02, longitudeDelta: 0.02 });
   });
 
   it('rejects a lat-only push instead of centring on longitude 0', () => {

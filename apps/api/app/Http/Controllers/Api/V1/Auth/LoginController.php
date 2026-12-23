@@ -25,19 +25,15 @@ class LoginController extends Controller
 
         if (! $user || $user->password === null || ! Hash::check((string) $request->string('password'), $user->password)) {
             // Uniform failure — never reveal whether the email exists.
-            throw ValidationException::withMessages([
-                'email' => [__('auth.failed')],
-            ]);
+            $this->reject();
         }
 
         // A soft-deleted account is signable-in ONLY when the user asked for the
         // deletion themselves and the grace period is still running. An admin
         // ban is also a soft delete, and a ban that a correct password could
-        // undo would not be a ban — so `isPending` (not `trashed`) is the gate.
-        if ($user->trashed() && ! ($deletion->isPending($user) && $deletion->isWithinGrace($user))) {
-            throw ValidationException::withMessages([
-                'email' => [__('auth.failed')],
-            ]);
+        // undo would not be a ban — so `isCancellable` (not `trashed`) is the gate.
+        if ($user->trashed() && ! $deletion->isCancellable($user)) {
+            $this->reject();
         }
 
         // Hard email-verification gate at login (T-066): after the first logout
@@ -64,6 +60,10 @@ class LoginController extends Controller
         // someone holding only the password would let a stolen password undo a
         // deletion the real owner asked for.
         $deletion->cancel($user);
+        // Banned between the check above and here: not theirs to undo.
+        if ($user->trashed()) {
+            $this->reject();
+        }
 
         $deviceName = (string) $request->string('device_name');
 
@@ -75,6 +75,14 @@ class LoginController extends Controller
         return ApiResponse::item([
             'token' => $token,
             'user' => new UserResource($user),
+        ]);
+    }
+
+    /** One answer for every refusal, so none can be told from another. */
+    private function reject(): never
+    {
+        throw ValidationException::withMessages([
+            'email' => [__('auth.failed')],
         ]);
     }
 }

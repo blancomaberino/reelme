@@ -10,8 +10,10 @@ const APP = join(__dirname, '..', 'app');
 
 /** Not the bottom inset on the root, and why each is right. */
 const EXCEPTIONS = [
+  'groups/index.tsx', // ListIndex takes it, below
   'index.tsx', // only redirects
   'influencer/[id]/map.tsx', // full-bleed map, nothing pinned to the bottom
+  'lists/index.tsx', // ListIndex takes it, below
   'offers/index.tsx', // map or list: the list takes it, the map insets its own card
   'users/[username]/map.tsx', // full-bleed map, nothing pinned to the bottom
 ];
@@ -26,4 +28,12 @@ it('gives every pushed screen the bottom inset, except the ones that say why not
   );
 
   expect(without.sort()).toEqual(EXCEPTIONS);
+});
+
+it('gives it to the lists and the groups, which are one component', () => {
+  for (const file of ['groups/index.tsx', 'lists/index.tsx']) {
+    expect(readFileSync(join(APP, file), 'utf8')).toMatch(/return <ListIndex kind="\w+" \/>;/);
+  }
+  const shared = join(APP, '..', 'src/components/lists/list-index.tsx');
+  expect(readFileSync(shared, 'utf8')).toContain("edges={['top', 'bottom']}");
 });

@@ -275,6 +275,23 @@ describe('the map toggle', () => {
     expect(asked.radius_m).toBeGreaterThan(1_000);
   });
 
+  // Android reports a view across the 180° meridian 360° too narrow.
+  it('asks for the streets on screen on the 180° meridian, not for the widest radius', async () => {
+    mock.onGet('/offers').reply(200, { data: [] });
+    render(<OffersBrowseScreen />, { wrapper });
+    fireEvent.press(await screen.findByTestId('offers-toggle-map'));
+
+    fireEvent(screen.getByTestId('offers-map'), 'regionChangeComplete', {
+      latitude: -16.8,
+      longitude: 179.995,
+      latitudeDelta: 0.02,
+      longitudeDelta: -359.98,
+    });
+
+    await waitFor(() => expect(mock.history.get.at(-1)?.params.near).toBe('-16.8000,179.9950'));
+    expect(mock.history.get.at(-1)?.params.radius_m).toBeLessThan(2_000);
+  });
+
   it('keeps the list on the diner, not on wherever the map was dragged', async () => {
     mock.onGet('/offers').reply(200, { data: [] });
 

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Models\User;
+use App\Services\Moderation\BanUser;
 use App\Support\Countries;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -70,7 +71,7 @@ class UsersTable
     }
 
     /**
-     * Ban = revoke all Sanctum tokens + soft delete. Hidden for already-banned
+     * {@see BanUser}. Hidden for already-banned
      * rows and disabled for the current admin (no self-ban).
      */
     private static function banAction(): Action
@@ -79,13 +80,10 @@ class UsersTable
             ->icon('heroicon-o-no-symbol')
             ->color('danger')
             ->requiresConfirmation()
-            ->modalDescription("This revokes the user's API tokens and hides their account. Their username/email stay reserved.")
+            ->modalDescription("This revokes the user's API tokens and hides their account. Their username/email stay reserved. Groups they own pass to another member, for good.")
             ->visible(fn (User $record): bool => ! $record->trashed())
             ->disabled(fn (User $record): bool => $record->is(auth()->user()))
-            ->action(function (User $record): void {
-                $record->tokens()->delete();
-                $record->delete();
-            });
+            ->action(fn (User $record) => app(BanUser::class)->handle($record));
     }
 
     private static function unbanAction(): Action

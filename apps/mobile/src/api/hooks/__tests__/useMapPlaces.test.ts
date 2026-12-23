@@ -2,12 +2,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { createElement, type ReactNode } from 'react';
+import { Alert } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Region } from '@/lib/geo';
+import { fitRegion } from '@/lib/map-region';
 
-import { queryKeys } from '@/api/keys';
+import { type MapFilters, queryKeys } from '@/api/keys';
 
+import { useMapStore } from '@/stores/map';
+
+import { useList } from '../useLists';
 import { useMapPlaces } from '../useMapPlaces';
 
 let mock: AxiosMockAdapter;
@@ -42,6 +47,59 @@ it('requests /map/places with bbox + integer zoom', async () => {
   const req = mock.history.get[0];
   expect(req.params.bbox).toMatch(/^-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+$/);
   expect(Number.isInteger(req.params.zoom)).toBe(true);
+});
+
+describe('a frame wider than the API answers', () => {
+  const madrid = { lat: 40.4168, lng: -3.7038 };
+  const montevideo = { lat: -34.9011, lng: -56.1645 };
+  const wide = fitRegion([montevideo, madrid])!;
+
+  const boxFor = async (filters: MapFilters, region = wide): Promise<number[]> => {
+    const { result } = renderHook(() => useMapPlaces(region, filters), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    return mock.history.get[0].params.bbox.split(',').map(Number);
+  };
+
+  it('asks for all of it for a list, whose own places bound the answer', async () => {
+    const [minLng, minLat, maxLng, maxLat] = await boxFor({ list: { id: '5', name: 'Lejos', isGroup: true } });
+    for (const { lat, lng } of [montevideo, madrid]) {
+      expect(lat > minLat && lat < maxLat && lng > minLng && lng < maxLng).toBe(true);
+    }
+    expect(maxLat - minLat).toBeGreaterThan(90);
+  });
+
+  // The API takes no box across the 180° meridian, and cutting it there loses
+  // whatever is on the other side.
+  it('asks all the way round for a list seen across the 180° meridian', async () => {
+    const pacific = { latitude: -16, longitude: -177, latitudeDelta: 6, longitudeDelta: 14 };
+    const [minLng, minLat, maxLng, maxLat] = await boxFor({ list: { id: '5', name: 'Islas', isGroup: true } }, pacific);
+    expect([minLng, maxLng]).toEqual([-180, 180]);
+    expect(maxLat - minLat).toBeLessThan(12);
+  });
+
+  // Where the map is left when the list's filter is taken off.
+  it('asks for the middle of it otherwise, not for a box that is refused', async () => {
+    const [minLng, minLat, maxLng, maxLat] = await boxFor({ filter: 'mine' });
+    expect(maxLng - minLng).toBeLessThanOrEqual(90);
+    expect(maxLat - minLat).toBeLessThanOrEqual(90);
+    expect((minLng + maxLng) / 2).toBeCloseTo(wide.longitude, 3);
+    expect((minLat + maxLat) / 2).toBeCloseTo(wide.latitude, 3);
+  });
+});
+
+// What is on screen against what was asked about: the difference is what the map
+// must not call empty.
+it.each([
+  ['Montevideo and Stockholm, no list', { latitude: 12.2, longitude: -19, latitudeDelta: 132, longitudeDelta: 98 }, {}, true],
+  ['wide only from side to side', { latitude: 0, longitude: 0, latitudeDelta: 60, longitudeDelta: 95 }, {}, true],
+  ['across the 180° meridian, no list', { latitude: -16, longitude: -176.7, latitudeDelta: 6, longitudeDelta: 13.7 }, {}, true],
+  ['as wide as one request takes', { latitude: 0, longitude: 0, latitudeDelta: 89, longitudeDelta: 89 }, {}, false],
+  ['a city', REGION, {}, false],
+  ['a list, however wide', { latitude: 12.2, longitude: -170, latitudeDelta: 170, longitudeDelta: 98 }, { list: { id: '5', name: 'Lejos' } }, false],
+])('says whether the answer covers the screen: %s', async (_name, region, filters, partial) => {
+  const { result } = renderHook(() => useMapPlaces(region, filters), { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.partial).toBe(partial);
 });
 
 it('reuses the cache for a tiny pan (same quantized key → no new request)', async () => {
@@ -208,4 +266,28 @@ it('reports the age of the rows ON SCREEN, not 0, while a new viewport loads', a
   rerender({ r: { ...REGION, latitude: REGION.latitude + 0.5 } });
 
   expect(result.current.fetchedAt).toBe(settled);
+});
+
+it('lets go of a list that is gone, and keeps one that merely failed to load', async () => {
+  const list = { id: '5', name: 'Trip', isGroup: true };
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  useMapStore.getState().setList(list);
+  mock.onGet('/map/places').reply(500);
+  const failed = renderHook(() => useMapPlaces(REGION, { list }), { wrapper });
+  await waitFor(() => expect(failed.result.current.isError).toBe(true));
+  expect(useMapStore.getState().filters.list).toEqual(list);
+  failed.unmount();
+
+  // Its own screen, underneath the map, and still showing it.
+  mock.onGet('/me/lists/5').replyOnce(200, { data: { id: '5', name: 'Trip' } }).onGet('/me/lists/5').reply(404);
+  const below = renderHook(() => useList('5'), { wrapper });
+  await waitFor(() => expect(below.result.current.isSuccess).toBe(true));
+
+  mock.onGet('/map/places').reply(404);
+  renderHook(() => useMapPlaces({ ...REGION, latitude: 10 }, { list }), { wrapper });
+  await waitFor(() => expect(useMapStore.getState().filters.list).toBeNull());
+  await waitFor(() => expect(below.result.current.isError).toBe(true));
+  // Said once: the pins are about to change under the person looking at them.
+  expect(alertSpy.mock.calls.map((c) => c[0])).toEqual(['No longer available']);
+  alertSpy.mockRestore();
 });

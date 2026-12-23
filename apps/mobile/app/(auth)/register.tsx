@@ -8,6 +8,7 @@ import { AuthScreenLayout, useAuthFormStyles } from '@/components/auth-screen-la
 import { Button } from '@/components/button';
 import { TextField } from '@/components/text-field';
 import { useT } from '@/i18n';
+import { postAuthRoute } from '@/lib/post-auth';
 import { dateProblem, displayToIso, maskDate } from '@/lib/date-input';
 import { formErrors } from '@/lib/form-errors';
 import { legalUrl } from '@/lib/legal';
@@ -63,7 +64,7 @@ export default function RegisterScreen() {
         date_of_birth: isoDate,
       },
       {
-        onSuccess: () => router.dismissTo(pendingShare ? '/(main)/share' : '/(main)/map'),
+        onSuccess: () => router.dismissTo(postAuthRoute()),
         // The date survives a failed attempt on purpose: it is the one field
         // here that is tedious to retype, and clearing it alongside the password
         // would punish someone whose username was merely taken.

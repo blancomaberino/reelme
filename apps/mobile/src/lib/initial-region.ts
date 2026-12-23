@@ -43,13 +43,34 @@ export type InitialRegion = {
  * Both params must be present AND finite: `Number('')` is 0, which would
  * otherwise centre a lat-only push on longitude 0 (the Gulf of Guinea).
  */
-export function regionFromParams(lat: string | undefined, lng: string | undefined): Region | null {
+export function regionFromParams(
+  lat: string | undefined,
+  lng: string | undefined,
+  latDelta?: string,
+  lngDelta?: string,
+): Region | null {
   if ((lat ?? '') === '' || (lng ?? '') === '') return null;
   const latitude = Number(lat);
   const longitude = Number(lng);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
-  return { latitude, longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 };
+  return { latitude, longitude, latitudeDelta: delta(latDelta, 180), longitudeDelta: delta(lngDelta, 360) };
+}
+
+/** A span from a param; the close-up of one place when absent or unusable. */
+function delta(value: string | undefined, max: number): number {
+  const n = Number(value ?? '');
+  return Number.isFinite(n) && n > 0 && n <= max ? n : 0.02;
+}
+
+/** The other way round, for a screen that opens the map on a region. */
+export function regionToParams(region: Region) {
+  return {
+    lat: String(region.latitude),
+    lng: String(region.longitude),
+    latDelta: String(region.latitudeDelta),
+    lngDelta: String(region.longitudeDelta),
+  };
 }
 
 /**
@@ -60,10 +81,12 @@ export function regionFromParams(lat: string | undefined, lng: string | undefine
 export function syncInitialRegion(input: {
   lat?: string;
   lng?: string;
+  latDelta?: string;
+  lngDelta?: string;
   saved: Region | null;
   hydrated: boolean;
 }): InitialRegion | null {
-  const fromParams = regionFromParams(input.lat, input.lng);
+  const fromParams = regionFromParams(input.lat, input.lng, input.latDelta, input.lngDelta);
   if (fromParams) return { region: fromParams, source: 'param', permissionBlocked: false };
 
   // Only trust `saved` once hydration has actually run — before that, null means

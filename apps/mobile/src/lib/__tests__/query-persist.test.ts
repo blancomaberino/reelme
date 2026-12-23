@@ -63,6 +63,8 @@ describe('isPersistableKey', () => {
     // Sits under the allowlisted `me` head, so it needs its own carve-out —
     // see the dehydrate test below for what happens without one.
     ['the quota snapshot', queryKeys.quotas()],
+    // The key itself holds a working invite.
+    ['a group invite', queryKeys.groupInvite('tok')],
   ])('does not persist %s', (_label, key) => {
     expect(isPersistableKey(key)).toBe(false);
   });
@@ -113,6 +115,19 @@ describe('shouldDehydrateQuery', () => {
     // Offline (the case persistence exists for) the refetch never resolves, so
     // it stays disabled all session: a guard meant to fail OPEN, failing closed.
     expect(persisted).toEqual(['me']);
+  });
+
+  it('keeps a personal list on disk but not a group, which names the others in it', async () => {
+    const client = new QueryClient();
+    await client.prefetchQuery({ queryKey: queryKeys.list('1'), queryFn: async () => ({ id: '1', items: [] }) });
+    await client.prefetchQuery({
+      queryKey: queryKeys.list('2'),
+      queryFn: async () => ({ id: '2', items: [], members: [{ id: '9', username: 'ana' }] }),
+    });
+
+    const persisted = client.getQueryCache().getAll().filter(shouldDehydrateQuery).map((q) => q.queryKey);
+
+    expect(persisted).toEqual([queryKeys.list('1')]);
   });
 
   it('refuses a successful query on a non-allowlisted key', async () => {

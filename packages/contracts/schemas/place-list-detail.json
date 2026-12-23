@@ -5,13 +5,26 @@
   "description": "A saved collection with its places (T-062) — GET /api/v1/me/lists/{id}, the add/remove responses, and the public read GET /api/v1/lists/{public_slug} (T-063). Each item carries the owner's note + position plus a map-ready place summary, so a client can render the list and drop its pins without a second query.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "slug", "public_slug", "is_public", "items_count", "items", "created_at", "updated_at"],
+  "required": ["id", "name", "slug", "public_slug", "is_public", "is_group", "role", "items_count", "items", "created_at", "updated_at"],
   "properties": {
     "id": { "type": "string" },
     "name": { "type": "string" },
     "slug": { "type": "string" },
     "public_slug": { "type": ["string", "null"] },
     "is_public": { "type": "boolean" },
+    "is_group": {
+      "description": "Shared by several people who all add places to it. Fixed at creation, and never public.",
+      "type": "boolean"
+    },
+    "role": {
+      "description": "What the viewer is to this list. Null for a stranger reading a public one.",
+      "enum": ["owner", "member", null]
+    },
+    "members": {
+      "description": "Groups only, and only to somebody in it: the people the viewer can see, owner first.",
+      "type": "array",
+      "items": { "$ref": "group-member.json" }
+    },
     "owner": {
       "description": "Present only when the owner was eager-loaded (the public read); null when their profile is private — a private user sharing a list must not leak their identity.",
       "anyOf": [{ "type": "null" }, { "$ref": "user-summary.json" }]
@@ -25,6 +38,10 @@
         "required": ["note", "position", "place"],
         "properties": {
           "note": { "type": ["string", "null"] },
+          "added_by": {
+            "description": "Groups only: who added the place. Null once they leave, or if the viewer cannot see them.",
+            "anyOf": [{ "type": "null" }, { "$ref": "group-member.json" }]
+          },
           "position": { "type": "integer" },
           "place": { "$ref": "place-summary.json" }
         }

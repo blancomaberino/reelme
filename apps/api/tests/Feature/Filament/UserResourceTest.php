@@ -3,6 +3,7 @@
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Models\PlaceList;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\Hash;
@@ -115,12 +116,16 @@ it('bans a user: revokes tokens, soft-deletes, and blocks API login', function (
         'password' => 'secret123!',
     ]);
     $token = $user->createToken('phone')->plainTextToken;
+    $group = PlaceList::factory()->create(['user_id' => $user->id, 'is_group' => true]);
+    $group->members()->create(['user_id' => ($friend = User::factory()->create())->id]);
 
     Livewire::test(ListUsers::class)->callAction(TestAction::make('ban')->table($user));
 
     // Soft-deleted + tokens revoked.
     expect($user->fresh()->trashed())->toBeTrue()
-        ->and($user->tokens()->count())->toBe(0);
+        ->and($user->tokens()->count())->toBe(0)
+        // Not left with somebody who is gone for good.
+        ->and($group->fresh()->user_id)->toBe($friend->id);
 
     // The old bearer token no longer authenticates.
     $this->app['auth']->forgetGuards();

@@ -1,5 +1,8 @@
 import { QueryClient } from '@tanstack/react-query';
 
+/** How long an answer counts as fresh, unless a query says otherwise. */
+export const DEFAULT_STALE_MS = 60_000;
+
 /**
  * The app's one QueryClient.
  *
@@ -10,7 +13,7 @@ import { QueryClient } from '@tanstack/react-query';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 60_000,
+      staleTime: DEFAULT_STALE_MS,
       retry: 2,
       // Default `networkMode: 'online'`: with onlineManager wired to NetInfo
       // (lib/network.ts), a query with no cached data PARKS

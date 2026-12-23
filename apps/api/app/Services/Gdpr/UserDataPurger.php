@@ -9,6 +9,8 @@ use App\Models\Payout;
 use App\Models\Share;
 use App\Models\SourcePost;
 use App\Models\User;
+use App\Services\Lists\GroupMembership;
+use App\Services\Places\PlaceMerger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -34,6 +36,11 @@ use Illuminate\Support\Str;
  */
 class UserDataPurger
 {
+    public function __construct(
+        private readonly GroupMembership $groups,
+        private readonly PlaceMerger $merges,
+    ) {}
+
     /** What a purged account is called wherever its name still has to render. */
     public const DELETED_NAME = 'Deleted user';
 
@@ -55,10 +62,18 @@ class UserDataPurger
         $doomedObjects = [];
 
         DB::transaction(function () use ($user, &$counts, &$doomedObjects): void {
+            // Before anything below takes a lock ({@see GroupMembership::awaitTurn}).
+            $this->groups->awaitTurn();
             [$shares, $doomedObjects] = $this->deleteUnpublishedShares($user);
             $counts['shares'] = $shares;
             $counts['identity'] = $this->releaseInfluencerIdentity($user);
+            // Twice, for what an admin may be doing right now. Before: an undo in
+            // flight puts its rows back first, where the wipe below finds them.
+            // After: a merge in flight has written its snapshot, and the lists that
+            // held this person's own notes are gone.
+            $this->merges->eraseNotesBy($user);
             $counts = array_merge($counts, $this->deletePersonalRows($user));
+            $this->merges->eraseNotesBy($user);
             // Strictly before `anonymiseRetainedRows()`, which nulls `user_id`
             // on this very table and would leave these rows unfindable.
             // Named for what the number IS: rows deleted. The notes cleared on
@@ -279,6 +294,13 @@ class UserDataPurger
         // people's profiles, with nothing that ever recomputes it.
         $this->decrementFollowCounters($user, $morph);
 
+        // Groups first, and in this order: hand over what other people share, then
+        // wipe this person's words from every group (the ones just handed over
+        // included), then let the `lists` delete below take what is left.
+        $handedOver = $this->groups->handOver($user, erasing: true);
+        DB::table('place_list_items')->where('added_by_user_id', $id)
+            ->update(['added_by_user_id' => null, 'note' => null]);
+
         return [
             // OAuth tokens for their linked platform accounts — the single most
             // sensitive thing we hold about them, and live credentials at that.
@@ -303,6 +325,8 @@ class UserDataPurger
             // anonymised rather than deleted.
             'reports' => DB::table('reports')->where('reporter_user_id', $id)->delete()
                 + DB::table('reports')->where('reportable_type', $morph)->where('reportable_id', $id)->delete(),
+            'groups_handed_over' => $handedOver,
+            'group_memberships' => $this->groups->withdraw($user),
             'lists' => DB::table('place_lists')->where('user_id', $id)->delete(),
             'place_tags' => DB::table('user_place_tags')->where('user_id', $id)->delete(),
             'hidden_places' => DB::table('hidden_places')->where('user_id', $id)->delete(),

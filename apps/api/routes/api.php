@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\FeedController;
 use App\Http\Controllers\Api\V1\FeedDismissalController;
 use App\Http\Controllers\Api\V1\FollowController;
 use App\Http\Controllers\Api\V1\GdprController;
+use App\Http\Controllers\Api\V1\GroupController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\InfluencerClaimController;
 use App\Http\Controllers\Api\V1\InfluencerController;
@@ -384,6 +385,14 @@ Route::prefix('v1')->group(function () {
             Route::delete('/me/lists/{list}', [PlaceListController::class, 'destroy']);
             Route::post('/me/lists/{list}/places/{place}', [PlaceListController::class, 'addPlace']);
             Route::delete('/me/lists/{list}/places/{place}', [PlaceListController::class, 'removePlace']);
+            // Groups: the link in, and the way out. `{userId}` is a plain id, not
+            // a bound model — binding would 404 differently for an unknown user.
+            Route::post('/me/lists/{list}/invite', [GroupController::class, 'invite']);
+            Route::delete('/me/lists/{list}/invite', [GroupController::class, 'revokeInvite']);
+            Route::delete('/me/lists/{list}/members/{userId}', [GroupController::class, 'removeMember'])
+                ->where('userId', '[0-9]{1,18}');
+            Route::post('/group-invites/preview', [GroupController::class, 'preview']);
+            Route::post('/group-invites/accept', [GroupController::class, 'accept']);
             // Save-a-copy of a shared list into the caller's own lists (T-063);
             // {slug} is the SOURCE list's public_slug, not an owned list.
             Route::post('/me/lists/{slug}/copy', [PlaceListController::class, 'copy']);

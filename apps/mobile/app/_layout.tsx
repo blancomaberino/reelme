@@ -74,6 +74,8 @@ export default function RootLayout() {
                   <Stack.Screen name="profile/edit" />
                   <Stack.Screen name="lists/index" />
                   <Stack.Screen name="lists/[id]" />
+                  <Stack.Screen name="groups/index" />
+                  <Stack.Screen name="group/[token]" />
                   <Stack.Screen name="list/[slug]" />
                   <Stack.Screen name="users/[username]/index" />
                   <Stack.Screen name="users/[username]/followers" />

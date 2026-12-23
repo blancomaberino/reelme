@@ -12,12 +12,14 @@ export type LoadFailure = 'notFound' | 'offline' | 'error';
 
 /**
  * @param isPaused React Query parked the request because the device is offline —
- *   it never ran, so there is no error to inspect.
+ *   it never ran, so any error is from the one before.
  */
 export function loadFailure(error: unknown, isPaused: boolean): LoadFailure {
+  // First: it was answered. Losing signal afterwards parks the next request, and
+  // does not bring the thing back.
+  const status = isAxiosError(error) ? error.response?.status : undefined;
+  if (status === 404 || status === 410) return 'notFound';
   if (isPaused || error instanceof NetworkError) return 'offline';
   // No error and no data: the request was never enabled (a link with no id).
-  if (error == null) return 'notFound';
-  const status = isAxiosError(error) ? error.response?.status : undefined;
-  return status === 404 || status === 410 ? 'notFound' : 'error';
+  return error == null ? 'notFound' : 'error';
 }

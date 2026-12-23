@@ -41,6 +41,20 @@ export function listWebUrl(publicSlug: string, base = process.env.EXPO_PUBLIC_AP
   return apiWebUrl(`/l/${publicSlug}`, base);
 }
 
+/** Opens a group invite in the app. */
+export function groupInviteDeepLink(token: string): string {
+  return `reelmap://group/${token}`;
+}
+
+/**
+ * The link to send a friend. The token sits after the `#`, which a browser never
+ * sends, so no server or proxy log ever holds a working invite. Null when the API
+ * origin is unset (dev without a host).
+ */
+export function groupInviteWebUrl(token: string, base = process.env.EXPO_PUBLIC_API_URL): string | null {
+  return apiWebUrl(`/g#${token}`, base);
+}
+
 /**
  * A link to the place's Google Maps page. `query_place_id` pins the exact
  * place; `query` (the name) is the required human-readable fallback per the

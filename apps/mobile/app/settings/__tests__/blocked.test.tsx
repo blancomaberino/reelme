@@ -59,7 +59,7 @@ it('unblocks after a confirmation, and drops the row', async () => {
   // Take the confirm branch — `Alert.alert` renders nothing in jest, so without
   // this the destructive button is untestable and the test would only prove the
   // dialog was requested.
-  jest.spyOn(Alert, 'alert').mockImplementation((_title, _body, buttons) => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _body, buttons) => {
     buttons?.find((b) => b.style !== 'cancel')?.onPress?.();
   });
 
@@ -67,6 +67,7 @@ it('unblocks after a confirmation, and drops the row', async () => {
   fireEvent.press(await screen.findByText('Unblock'));
 
   await waitFor(() => expect(mock.history.delete).toHaveLength(1));
+  expect(alert.mock.calls[0][1]).toContain('neither of you goes back into the other’s groups');
   // Refetched, not just locally spliced: the list has to agree with the server.
   await waitFor(() => expect(screen.queryByText('@noisy')).toBeNull());
 });

@@ -1,12 +1,18 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
+import { Alert } from 'react-native';
 
-import { bboxParam, mapQueryFor, nearParam, type Region } from '@/lib/geo';
+import { useT } from '@/i18n';
+import { bboxParam, mapQueryFor, type MapQuery, nearParam, type Region } from '@/lib/geo';
+import { loadFailure } from '@/lib/load-failure';
 import type { ViewerPoint } from '@/lib/use-viewer-position';
+import { useMapStore } from '@/stores/map';
 
 import { api } from '../client';
 import { type MapFilters, queryKeys } from '../keys';
 import type { MapResponse } from '../places';
+
+import { releaseList } from './useLists';
 
 export type MapData = {
   pins: MapResponse['data']['pins'];
@@ -28,8 +34,7 @@ export type MapData = {
   fetchedAt: number;
 };
 
-async function fetchMapPlaces(region: Region, filters: MapFilters, near: string | null): Promise<MapData> {
-  const { bbox, zoom } = mapQueryFor(region);
+async function fetchMapPlaces({ bbox, zoom }: MapQuery, filters: MapFilters, near: string | null): Promise<MapData> {
   const params: Record<string, string | number | string[]> = { bbox: bboxParam(bbox), zoom };
   // Omitted rather than sent empty: the API 422s a malformed `near` instead of
   // ignoring it, which is what stops a caller believing it asked for distances
@@ -68,11 +73,11 @@ async function fetchMapPlaces(region: Region, filters: MapFilters, near: string 
  * omits the parameter, and `distance_m` with it.
  */
 export function useMapPlaces(region: Region | null, filters: MapFilters, viewer: ViewerPoint | null = null) {
-  const meta = region ? mapQueryFor(region) : null;
+  const meta = region ? mapQueryFor(region, Boolean(filters.list)) : null;
   const near = nearParam(viewer);
   const query = useQuery({
     queryKey: meta ? queryKeys.mapPlaces(meta.quantized, meta.band, filters) : ['places', 'map', 'idle'],
-    queryFn: () => fetchMapPlaces(region!, filters, near),
+    queryFn: () => fetchMapPlaces(meta!, filters, near),
     enabled: region !== null,
     staleTime: 120_000,
     placeholderData: keepPreviousData,
@@ -91,8 +96,26 @@ export function useMapPlaces(region: Region | null, filters: MapFilters, viewer:
     if (!first && changed) void refetch();
   }, [near, refetch]);
 
+  // Scoped to a list that is gone (deleted, or a group I was put out of): every
+  // retry would 404 again, so go back to the personal map.
+  const qc = useQueryClient();
+  const t = useT();
+  const goneListId = filters.list && query.isError && loadFailure(query.error, false) === 'notFound' ? filters.list.id : null;
+  useEffect(() => {
+    // Only while the map still is on it: releasing asks for the map again, and a
+    // caller holding on to the old filter would 404 round and round.
+    if (goneListId && useMapStore.getState().filters.list?.id === goneListId) {
+      releaseList(qc, goneListId);
+      // Its own screen may be underneath, still showing it: let it find out too.
+      const detail = queryKeys.list(goneListId);
+      qc.removeQueries({ queryKey: detail, exact: true, type: 'inactive' });
+      void qc.invalidateQueries({ queryKey: detail, exact: true });
+      Alert.alert(t('lists.gone.title'), t('lists.gone.body'));
+    }
+  }, [goneListId, qc, t]);
+
   // The age of the rows ON SCREEN — see `MapData.fetchedAt` for why this is not
   // `dataUpdatedAt`. Zero when there is nothing yet, which the sheet reads as
   // "age unknown" and therefore shows no cue: the honest direction.
-  return { ...query, fetchedAt: query.data?.fetchedAt ?? 0 };
+  return { ...query, fetchedAt: query.data?.fetchedAt ?? 0, partial: meta?.partial ?? false };
 }

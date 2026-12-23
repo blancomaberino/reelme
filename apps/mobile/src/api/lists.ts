@@ -5,6 +5,8 @@
 // with PlaceListResource / PlaceListDetailResource, so a renamed or removed API
 // field breaks `tsc`, not the device.
 import type {
+  GroupInvite as ContractGroupInvite,
+  GroupMember as ContractGroupMember,
   PlaceListDetail as ContractPlaceListDetail,
   PlaceListSummary as ContractPlaceListSummary,
   UserSummary,
@@ -16,6 +18,15 @@ import type {
  * share token, non-null once the list has been made public (T-063).
  */
 export type PlaceListSummary = ContractPlaceListSummary;
+
+/** A list somebody keeps alone, or a group: a list several people add to. */
+export type ListKind = 'personal' | 'group';
+
+/** A person in a group, as the others in it see them. */
+export type GroupMember = ContractGroupMember;
+
+/** What an invite link shows before joining. */
+export type GroupInvite = ContractGroupInvite;
 
 /** One place in a list, with the owner's note. */
 export type PlaceListItem = ContractPlaceListDetail['items'][number];

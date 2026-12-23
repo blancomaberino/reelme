@@ -10,8 +10,10 @@ to the TS type generated from it (`src/generated/`, re-exported from `src/index.
 | `place.json` | `PlaceResource` | `GET /places/{slug}` |
 | `place-summary.json` | `PlaceSummaryResource` | `GET /places`, map, feed, list items |
 | `place-source.json` | `PlaceSourceResource` | `GET /places/{slug}/sources` |
-| `place-list.json` | `PlaceListResource` | `GET /me/lists` |
+| `place-list.json` | `PlaceListResource` | `GET /me/lists`, `POST /group-invites/accept` |
 | `place-list-detail.json` | `PlaceListDetailResource` | `GET /me/lists/{id}`, `GET /lists/{public_slug}` |
+| `group-member.json` | `GroupRoster` | embedded in a group's detail |
+| `group-invite.json` | `GroupInviteResource` | `POST /group-invites/preview` |
 | `share.json` | `ShareResource` | `GET /shares/{id}` |
 | `feed-item.json` | `FeedItemResource` | `GET /feed` |
 | `user-profile.json` | `PublicUserResource` | `GET /users/{username}` |
