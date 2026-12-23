@@ -8,8 +8,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A place list in index form (T-062): metadata + item count. The places
- * themselves are in {@see PlaceListDetailResource}. Expects the
- * counts that the lists `PlaceListRepository` returns already carry.
+ * themselves are in {@see PlaceListDetailResource}. Expects a list from
+ * `PlaceListRepository`'s `publicOf`, `openTo`, `countedFor` or `countedWithOwner`:
+ * any other has no counts, and would say 0.
  *
  * @mixin PlaceList
  */

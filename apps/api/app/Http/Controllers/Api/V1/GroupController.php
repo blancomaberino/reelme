@@ -48,7 +48,7 @@ class GroupController extends Controller
         $group = $this->membership->resolve($request->validated('token'), $me);
 
         return ApiResponse::item(new GroupInviteResource(
-            $this->lists->countedFor($group, $me)->load('user'),
+            $this->lists->countedWithOwner($group, $me),
             joined: $this->lists->isOpenTo($group, $me),
         ));
     }
@@ -58,7 +58,7 @@ class GroupController extends Controller
         $me = $this->me($request);
         $group = $this->membership->accept($request->validated('token'), $me);
 
-        return ApiResponse::item(new PlaceListResource($this->lists->countedFor($group, $me)->load('user')));
+        return ApiResponse::item(new PlaceListResource($this->lists->countedWithOwner($group, $me)));
     }
 
     /**

@@ -41,6 +41,9 @@ interface PlaceListRepository
     /** The list read again, with the counts this viewer would see in the index. */
     public function countedFor(PlaceList $list, User $viewer): PlaceList;
 
+    /** The same with its owner loaded, for an answer that says whose it is. */
+    public function countedWithOwner(PlaceList $list, User $viewer): PlaceList;
+
     public function start(User $owner, string $name, bool $isPublic = false, bool $isGroup = false): PlaceList;
 
     /** @param  array{name?: string, is_public?: bool}  $changes */

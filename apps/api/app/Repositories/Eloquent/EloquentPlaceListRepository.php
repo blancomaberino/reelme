@@ -58,9 +58,15 @@ final class EloquentPlaceListRepository implements PlaceListRepository
 
     public function countedFor(PlaceList $list, User $viewer): PlaceList
     {
-        return PlaceList::query()
-            ->withIndexCounts($this->blocks->idsBlockedEitherWay($viewer->id))
-            ->findOrFail($list->id);
+        // Only a group has other people to count.
+        $invisible = $list->is_group ? $this->blocks->idsBlockedEitherWay($viewer->id) : [];
+
+        return PlaceList::query()->withIndexCounts($invisible)->findOrFail($list->id);
+    }
+
+    public function countedWithOwner(PlaceList $list, User $viewer): PlaceList
+    {
+        return $this->countedFor($list, $viewer)->load('user');
     }
 
     public function start(User $owner, string $name, bool $isPublic = false, bool $isGroup = false): PlaceList
@@ -127,24 +133,23 @@ final class EloquentPlaceListRepository implements PlaceListRepository
 
     public function loadForOwner(PlaceList $list): PlaceList
     {
-        return $this->loadWith($list, fn (PlaceQueryBuilder $places) => $places);
+        return $this->loadPlaces($list, onlyVisible: false);
     }
 
     public function loadForSharing(PlaceList $list): PlaceList
     {
-        $this->loadWith($list, fn (PlaceQueryBuilder $places) => $places->publiclyVisible());
+        $this->loadPlaces($list, onlyVisible: true);
 
         // A place left out above came back as null.
         return $list->setRelation('items', $list->items->filter(fn (PlaceListItem $item) => $item->place !== null)->values());
     }
 
-    /** @param  callable(PlaceQueryBuilder): PlaceQueryBuilder  $only */
-    private function loadWith(PlaceList $list, callable $only): PlaceList
+    private function loadPlaces(PlaceList $list, bool $onlyVisible): PlaceList
     {
         return $list->load([
             'user',
             'items' => fn ($q) => $q->orderBy('position')->orderBy('id'),
-            'items.place' => fn ($q) => $only($q->getQuery())->selectSummary(),
+            'items.place' => fn ($q) => $q->when($onlyVisible, fn ($places) => $places->publiclyVisible())->selectSummary(),
         ]);
     }
 }

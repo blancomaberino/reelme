@@ -6,6 +6,7 @@ use App\Jobs\Gdpr\PurgeUserData;
 use App\Models\Builders\UserQueryBuilder;
 use App\Models\User;
 use App\Services\Lists\GroupMembership;
+use App\Support\DeletionGrace;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -151,12 +152,6 @@ class AccountDeletion
     /** When the purge for this account becomes due. */
     public function purgeAt(User $user): Carbon
     {
-        // Rebuilt through Carbon::parse rather than ->copy(): the model's
-        // timestamps are typed as the base Carbon\Carbon, and returning that
-        // where callers expect Illuminate's subclass is exactly the kind of
-        // near-miss PHPStan is for.
-        $from = Carbon::parse($user->deletion_requested_at ?? now());
-
-        return $from->addDays((int) config('gdpr.purge_grace_days'));
+        return DeletionGrace::endsAt($user->deletion_requested_at ?? now());
     }
 }

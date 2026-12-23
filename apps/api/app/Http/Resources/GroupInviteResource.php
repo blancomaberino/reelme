@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * What an invite shows before joining (`group-invite.json`): enough to know whose
  * group this is, and none of its places or its other members. Expects a list from
- * `PlaceListRepository::countedFor`.
+ * `PlaceListRepository::countedWithOwner`.
  *
  * @mixin PlaceList
  */

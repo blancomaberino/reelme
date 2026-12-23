@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
  */
 interface GroupRepository
 {
-    /** Until the transaction ends, nobody else can be past this same line. */
+    /** Wait until no other account is leaving, and keep others waiting until this transaction ends. */
     public function lockDepartures(): void;
 
     /** The group as it is now, its row locked. Null when it is gone. */
@@ -70,12 +70,14 @@ interface GroupRepository
 
     public function dropInvite(PlaceList $group): void;
 
-    /**
-     * Who should own the group next, by who joined first: somebody active, or else
-     * somebody who can still cancel their own deletion. With `$orBanned`, a banned
-     * member comes after them.
-     */
-    public function heirOf(PlaceList $group, bool $orBanned): ?PlaceListMember;
+    /** Who joined first, of those whose account is active. */
+    public function oldestActiveMember(PlaceList $group): ?PlaceListMember;
+
+    /** Who joined first, of those on their way out who can still change their mind. */
+    public function oldestReturningMember(PlaceList $group): ?PlaceListMember;
+
+    /** Who joined first, of those an admin banned. */
+    public function oldestBannedMember(PlaceList $group): ?PlaceListMember;
 
     /** The heir becomes the owner, the owner a member, and the link stops working. */
     public function passTo(PlaceList $group, PlaceListMember $heir): void;

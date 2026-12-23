@@ -30,8 +30,9 @@ final class EloquentGroupRepository implements GroupRepository
     public function lockThoseOf(array $userIds): Collection
     {
         return $this->groups()
-            ->where(fn ($q) => $q->whereIn('user_id', $userIds)
-                ->orWhereHas('members', fn ($m) => $m->whereIn('user_id', $userIds)))
+            // One id set, not an OR over an EXISTS: that reads every list there is.
+            ->whereIn('id', PlaceList::query()->select('id')->whereIn('user_id', $userIds)
+                ->union(PlaceListMember::query()->select('place_list_id')->whereIn('user_id', $userIds)))
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
@@ -80,7 +81,7 @@ final class EloquentGroupRepository implements GroupRepository
             ->whereIn('user_id', $userIds)
             ->get(['place_list_id', 'user_id'])
             ->groupBy('place_list_id')
-            ->map(fn (Collection $members) => $members->pluck('user_id')->values()->all())
+            ->map(fn (Collection $members) => $members->pluck('user_id')->all())
             ->all();
     }
 
@@ -94,14 +95,19 @@ final class EloquentGroupRepository implements GroupRepository
         $group->forceFill(['invite_token' => null, 'invite_expires_at' => null])->save();
     }
 
-    public function heirOf(PlaceList $group, bool $orBanned): ?PlaceListMember
+    public function oldestActiveMember(PlaceList $group): ?PlaceListMember
     {
-        $oldest = fn (UserQueryBuilder $among): ?PlaceListMember => $group->members()
-            ->whereIn('user_id', $among->select('id'))->orderBy('id')->first();
+        return $this->oldestMember($group, User::query());
+    }
 
-        return $oldest(User::query())
-            ?? $oldest(User::query()->deletionCancellable())
-            ?? ($orBanned ? $oldest(User::query()->banned()) : null);
+    public function oldestReturningMember(PlaceList $group): ?PlaceListMember
+    {
+        return $this->oldestMember($group, User::query()->deletionCancellable());
+    }
+
+    public function oldestBannedMember(PlaceList $group): ?PlaceListMember
+    {
+        return $this->oldestMember($group, User::query()->banned());
     }
 
     public function passTo(PlaceList $group, PlaceListMember $heir): void
@@ -124,7 +130,7 @@ final class EloquentGroupRepository implements GroupRepository
     {
         $group->loadMissing(['user', 'members' => fn ($q) => $q->orderBy('id'), 'members.user']);
 
-        return collect([$group->user, ...$group->members->pluck('user')])->filter()->values();
+        return collect([$group->user, ...$group->members->pluck('user')])->filter();
     }
 
     public function departedContributors(PlaceList $group): array
@@ -133,6 +139,11 @@ final class EloquentGroupRepository implements GroupRepository
             ->whereIn('id', $group->items()->select('added_by_user_id'))
             ->pluck('id')
             ->all();
+    }
+
+    private function oldestMember(PlaceList $group, UserQueryBuilder $among): ?PlaceListMember
+    {
+        return $group->members()->whereIn('user_id', $among->select('id'))->orderBy('id')->first();
     }
 
     private function groups(): PlaceListQueryBuilder

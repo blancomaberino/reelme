@@ -8,6 +8,7 @@ use Illuminate\Support\Collection;
 /**
  * The block rows. "Can these two see each other?" is asked through
  * the BlockUsers service, which also holds the guest and same-account answers.
+ * Groups ask here, for signed-in people only: BlockUsers is built on top of them.
  */
 interface UserBlockRepository
 {

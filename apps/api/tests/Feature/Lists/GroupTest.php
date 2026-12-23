@@ -6,8 +6,8 @@ use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\PlaceMerge;
 use App\Models\User;
-use App\Models\UserBlock;
 use App\Repositories\Contracts\PlaceListRepository;
+use App\Repositories\Contracts\UserBlockRepository;
 use App\Services\Gdpr\AccountDeletion;
 use App\Services\Gdpr\UserDataExporter;
 use App\Services\Gdpr\UserDataPurger;
@@ -890,7 +890,27 @@ it('counts in the index only the people the viewer would find inside', function 
     $this->eva->delete();
     expect($count())->toBe(2);
 
-    // Written by hand: blocking would have taken Beto out of her group.
-    UserBlock::query()->forceCreate(['blocker_id' => $this->ana->id, 'blocked_id' => $this->beto->id]);
+    // The row alone: blocking would have taken Beto out of her group.
+    app(UserBlockRepository::class)->record($this->ana, $this->beto);
     expect($count())->toBe(1);
 });
+
+it('locks the groups of two people it separates even when neither is in the other’s', function () {
+    // Somebody may be joining one of them right now, and only its lock can tell.
+    $groups = [groupOf($this->ana), groupOf($this->beto)];
+    groupOf($this->eva);
+
+    expect(listsLockedBy(fn () => app(BlockUsers::class)->block($this->ana, $this->beto)))
+        ->toBe([$groups[0]->id, $groups[1]->id]);
+});
+
+it('says whose group it is on joining, if they are public about it', function (bool $public) {
+    $this->ana->update(['is_public' => $public]);
+    $token = liveToken(groupOf($this->ana));
+    Sanctum::actingAs($this->beto);
+
+    $data = $this->postJson('/api/v1/group-invites/accept', ['token' => $token])->assertOk()->json('data');
+
+    expect($data)->toHaveKey('owner')
+        ->and($data['owner']['username'] ?? null)->toBe($public ? $this->ana->username : null);
+})->with([true, false]);

@@ -216,14 +216,16 @@ class GroupMembership
     }
 
     /**
-     * To its oldest member still here or, failing that, the oldest who can still take
-     * back their own deletion. With no heir an erasure deletes the group, so there
-     * a banned member comes last: it waits, with nobody in charge, for the ban to
-     * be lifted. In a ban it simply stays with the owner it has.
+     * Give the group to its oldest member still here or, failing that, the oldest who
+     * can still take back their own deletion. False when nobody can have it: an
+     * erasure then deletes the group, so only there may a banned member take it. It
+     * waits, with nobody in charge, for the ban to be lifted.
      */
     private function passOn(PlaceList $group, bool $erasing): bool
     {
-        $heir = $this->groups->heirOf($group, orBanned: $erasing);
+        $heir = $this->groups->oldestActiveMember($group)
+            ?? $this->groups->oldestReturningMember($group)
+            ?? ($erasing ? $this->groups->oldestBannedMember($group) : null);
         if ($heir === null) {
             return false;
         }

@@ -4,8 +4,8 @@ namespace App\Models\Builders;
 
 use App\Models\User;
 use App\Services\Gdpr\AccountDeletion;
+use App\Support\DeletionGrace;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 
 /**
  * The states of an account that is gone. A ban and a deletion share `deleted_at`;
@@ -21,13 +21,13 @@ class UserQueryBuilder extends Builder
      */
     public function deletionCancellable(): self
     {
-        return $this->onlyTrashed()->where('deletion_requested_at', '>', $this->graceCutoff());
+        return $this->onlyTrashed()->where('deletion_requested_at', '>', DeletionGrace::cutoff());
     }
 
-    /** The rest of those who asked: their time is up, whether purged yet or not. */
+    /** Asked for, and past the time to take it back, whether purged yet or not. */
     public function deletionLapsed(): self
     {
-        return $this->onlyTrashed()->where('deletion_requested_at', '<=', $this->graceCutoff());
+        return $this->onlyTrashed()->where('deletion_requested_at', '<=', DeletionGrace::cutoff());
     }
 
     /**
@@ -37,11 +37,5 @@ class UserQueryBuilder extends Builder
     public function banned(): self
     {
         return $this->onlyTrashed()->whereNull('deletion_requested_at')->whereNull('purged_at');
-    }
-
-    /** Asked for before this, a deletion can no longer be cancelled. */
-    private function graceCutoff(): Carbon
-    {
-        return now()->subDays((int) config('gdpr.purge_grace_days'));
     }
 }
