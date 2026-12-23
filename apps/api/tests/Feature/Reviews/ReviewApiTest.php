@@ -240,3 +240,22 @@ it('429s the 11th review write in a minute with the rate_limited envelope', func
         ->assertStatus(429)
         ->assertJsonPath('error.code', 'rate_limited');
 });
+
+it('keeps the reviews of one place out of another, in the list, the rating and the delete', function () {
+    [$here, $there] = [reviewPlace(), reviewPlace()];
+    $me = User::factory()->create();
+    $mine = Review::factory()->create(['place_id' => $here->id, 'user_id' => $me->id, 'rating' => 4]);
+    $elsewhere = Review::factory()->create(['place_id' => $there->id, 'user_id' => $me->id, 'rating' => 1]);
+
+    expect(array_column($this->getJson("/api/v1/places/{$here->id}/reviews")->assertOk()->json('data'), 'id'))
+        ->toBe([(string) $mine->id]);
+
+    Sanctum::actingAs($me);
+    $rating = $this->putJson("/api/v1/places/{$here->id}/reviews", ['rating' => 5])->assertOk()->json('meta.rating.app');
+    expect($rating['count'])->toBe(1)->and((float) $rating['value'])->toBe(5.0);
+
+    $this->deleteJson("/api/v1/places/{$here->id}/reviews")
+        ->assertOk()
+        ->assertJsonPath('meta.rating.app', ['value' => null, 'count' => 0]);
+    expect(Review::sole()->is($elsewhere))->toBeTrue();
+});

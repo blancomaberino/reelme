@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\ClaimStatus;
 use App\Enums\PlaceStatus;
 use App\Enums\SuggestionStatus;
 use App\Models\Place;
@@ -851,6 +852,18 @@ describe('an operator\'s pending list', function () {
             ->assertOk()
             ->assertJsonCount(0, 'data');
     });
+
+    it('shows nothing on a claim that is not verified', function (ClaimStatus $status) {
+        $place = Place::factory()->create();
+        $owner = operatorOfPlace($place);
+        PlaceEditSuggestion::factory()->create(['place_id' => $place->id]);
+        PlaceClaim::query()->where('user_id', $owner->id)->update(['status' => $status]);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/me/venues/suggestions')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    })->with(array_filter(ClaimStatus::cases(), fn (ClaimStatus $status) => $status !== ClaimStatus::Verified));
 
     it('hides settled rows — the list is what still needs a decision', function () {
         $place = Place::factory()->create();

@@ -1,8 +1,10 @@
 <?php
 
+use App\Enums\PlaceStatus;
 use App\Enums\TagKind;
 use App\Models\Place;
 use App\Models\Tag;
+use App\Support\KeysetCursor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -103,3 +105,66 @@ it('treats LIKE metacharacters in ?q= as literals', function () {
     expect(collect($this->getJson('/api/v1/tags?q='.urlencode('a_'))->assertOk()->json('data'))->pluck('slug')->all())
         ->toBe(['ab-lit']);
 });
+
+it('counts only places people can see, and pages the popular list by that same count', function () {
+    // Seen by id alone, or by every place, these come out in another order.
+    [$one, $none, $two] = array_map(
+        fn (string $slug) => Tag::factory()->create(['slug' => $slug]),
+        ['one-visible', 'only-hidden', 'two-visible'],
+    );
+    $visible = Place::factory()->active()->atPoint(51.5, -0.13)->count(2)->create();
+    $unseen = [
+        Place::factory()->atPoint(51.5, -0.13)->create(['status' => PlaceStatus::Hidden])->id,
+        Place::factory()->active()->atPoint(51.5, -0.13)->create(['merged_into_place_id' => $visible[0]->id])->id,
+    ];
+    $one->places()->attach([$visible[0]->id, ...$unseen]);
+    $none->places()->attach($unseen);
+    $two->places()->attach($visible->pluck('id'));
+
+    $rows = [];
+    $cursor = '';
+    do {
+        $page = $this->getJson('/api/v1/tags?popular=1&limit=1&cursor='.urlencode($cursor))->assertOk();
+        array_push($rows, ...$page->json('data'));
+        $cursor = $page->json('meta.pagination.next_cursor');
+    } while ($cursor !== null && count($rows) < 10);
+
+    expect(array_column($rows, 'places_count', 'slug'))
+        ->toBe(['two-visible' => 2, 'one-visible' => 1, 'only-hidden' => 0])
+        ->and($rows)->toHaveCount(3);
+});
+
+it('keeps the search on every page of it', function (string $popular) {
+    foreach (['pasta', 'pasta-seca', 'pastel', 'sushi', 'zumo'] as $slug) {
+        Tag::factory()->create(['slug' => $slug, 'name' => ucfirst($slug)]);
+    }
+
+    $slugs = [];
+    $cursor = '';
+    do {
+        $page = $this->getJson("/api/v1/tags?q=past&limit=1{$popular}&cursor=".urlencode($cursor))->assertOk();
+        array_push($slugs, ...array_column($page->json('data'), 'slug'));
+        $cursor = $page->json('meta.pagination.next_cursor');
+    } while ($cursor !== null && count($slugs) < 10);
+
+    sort($slugs);
+    expect($slugs)->toBe(['pasta', 'pasta-seca', 'pastel']);
+})->with(['by name' => [''], 'most used' => ['&popular=1']]);
+
+it('takes a backslash in ?q= literally', function () {
+    Tag::factory()->create(['name' => 'a\\b', 'slug' => 'with-backslash']);
+    Tag::factory()->create(['name' => 'ab', 'slug' => 'without']);
+
+    expect(array_column($this->getJson('/api/v1/tags?q='.urlencode('a\\'))->assertOk()->json('data'), 'slug'))
+        ->toBe(['with-backslash']);
+});
+
+it('answers 422 to a cursor with an impossible number', function (string $sort, array $keys, string $query) {
+    $this->getJson("/api/v1/tags?limit=1{$query}&cursor=".KeysetCursor::encode($sort, $keys))
+        ->assertStatus(422)
+        ->assertJsonPath('error.code', 'validation_failed');
+})->with([
+    'alphabetical, the id' => ['tags-alpha', ['a', 1e300], ''],
+    'popular, the count' => ['tags-popular', [1e300, 1], '&popular=1'],
+    'popular, the id' => ['tags-popular', [1, 1e300], '&popular=1'],
+]);

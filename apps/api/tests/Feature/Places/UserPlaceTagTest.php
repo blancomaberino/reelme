@@ -3,6 +3,7 @@
 use App\Models\Place;
 use App\Models\User;
 use App\Models\UserPlaceTag;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 
 it('adds, lists, and removes a private tag for a place', function () {
@@ -134,4 +135,45 @@ it('requires authentication', function () {
 
     $this->getJson("/api/v1/me/places/{$place->slug}/tags")->assertUnauthorized();
     $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'x'])->assertUnauthorized();
+});
+
+it('lets two people pin the same label to the same place', function () {
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    UserPlaceTag::factory()->create(['place_id' => $place->id, 'label' => 'favorito']);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'favorito'])
+        ->assertCreated()
+        ->assertJsonCount(1, 'data');
+});
+
+it('keeps the tags of one place out of another, listed, pinned or removed', function () {
+    [$here, $there] = Place::factory()->active()->atPoint(0, 0)->count(2)->create();
+    $me = User::factory()->create();
+    $tag = UserPlaceTag::factory()->create(['user_id' => $me->id, 'place_id' => $there->id, 'label' => 'favorito']);
+
+    Sanctum::actingAs($me);
+    $this->getJson("/api/v1/me/places/{$here->slug}/tags")->assertOk()->assertJsonCount(0, 'data');
+    $this->deleteJson("/api/v1/me/places/{$here->slug}/tags/{$tag->id}")->assertNotFound();
+    $this->postJson("/api/v1/me/places/{$here->slug}/tags", ['label' => 'favorito'])->assertCreated();
+    expect(UserPlaceTag::count())->toBe(2);
+});
+
+it('answers as already pinned when the same label lands between the check and the insert', function () {
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    $me = User::factory()->create();
+
+    $raced = false;
+    DB::listen(function ($query) use (&$raced, $me, $place): void {
+        if (! $raced && str_contains($query->sql, 'lower(label)')) {
+            $raced = true;
+            UserPlaceTag::factory()->create(['user_id' => $me->id, 'place_id' => $place->id, 'label' => 'favorito']);
+        }
+    });
+
+    Sanctum::actingAs($me);
+    $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'favorito'])
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
+    expect($raced)->toBeTrue();
 });

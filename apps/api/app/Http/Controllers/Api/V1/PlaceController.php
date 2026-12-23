@@ -15,6 +15,7 @@ use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Place;
 use App\Models\PlaceSource;
 use App\Repositories\Contracts\CardDiscountRepository;
+use App\Repositories\Contracts\UserPlaceTagRepository;
 use App\Services\Moderation\BlockUsers;
 use App\Support\KeysetCursor;
 use App\Support\KeysetPage;
@@ -142,8 +143,12 @@ class PlaceController extends Controller
         return ApiResponse::collection($data);
     }
 
-    public function show(PlaceShowRequest $request, Place $place, CardDiscountRepository $discounts): JsonResponse
-    {
+    public function show(
+        PlaceShowRequest $request,
+        Place $place,
+        CardDiscountRepository $discounts,
+        UserPlaceTagRepository $privateTags,
+    ): JsonResponse {
         $meta = [];
 
         // A merged place is a tombstone: follow the (single-hop, per 02 §3.8)
@@ -212,9 +217,7 @@ class PlaceController extends Controller
         // one user's annotations can never leak to another. Optional auth is
         // resolved via the sanctum guard (the route itself is public).
         $viewer = $request->user('sanctum');
-        $myTags = $viewer !== null
-            ? $place->userPlaceTags()->where('user_id', $viewer->id)->orderByDesc('id')->get()
-            : null;
+        $myTags = $viewer !== null ? $privateTags->of($viewer, $place) : null;
 
         return ApiResponse::item((new PlaceResource($place))->withIncludes($includes)->withMyTags($myTags), $meta);
     }
