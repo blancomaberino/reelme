@@ -45,12 +45,10 @@ class GroupController extends Controller
     public function preview(GroupInviteRequest $request): JsonResponse
     {
         $me = $this->me($request);
-        $group = $this->membership->resolve($request->validated('token'), $me);
+        $group = $this->lists->countedWithOwner($this->membership->resolve($request->validated('token'), $me), $me);
 
-        return ApiResponse::item(new GroupInviteResource(
-            $this->lists->countedWithOwner($group, $me),
-            joined: $this->lists->isOpenTo($group, $me),
-        ));
+        // Asked of the group as it is shown: it may have changed hands since the invite was found.
+        return ApiResponse::item(new GroupInviteResource($group, joined: $this->lists->isOpenTo($group, $me)));
     }
 
     public function accept(GroupInviteRequest $request): JsonResponse
