@@ -11,9 +11,9 @@ use Illuminate\Support\Collection;
 
 final class EloquentUserPlaceTagRepository implements UserPlaceTagRepository
 {
-    public function of(User $owner, Place $place): Collection
+    public function pinnedBy(User $owner, Place $place): Collection
     {
-        return $this->pinned($owner, $place)->orderByDesc('id')->get();
+        return $this->ownedAt($owner, $place)->orderByDesc('id')->get();
     }
 
     public function pin(User $owner, Place $place, string $label): bool
@@ -31,11 +31,11 @@ final class EloquentUserPlaceTagRepository implements UserPlaceTagRepository
 
     public function unpin(User $owner, Place $place, UserPlaceTag $tag): bool
     {
-        return $this->pinned($owner, $place)->whereKey($tag->id)->delete() > 0;
+        return $this->ownedAt($owner, $place)->whereKey($tag->id)->delete() > 0;
     }
 
     /** @return HasMany<UserPlaceTag, Place> */
-    private function pinned(User $owner, Place $place): HasMany
+    private function ownedAt(User $owner, Place $place): HasMany
     {
         return $place->userPlaceTags()->where('user_id', $owner->id);
     }

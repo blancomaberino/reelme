@@ -2,46 +2,63 @@
 
 namespace App\Repositories\Eloquent;
 
+use App\Models\Place;
 use App\Models\Tag;
 use App\Repositories\Contracts\TagRepository;
+use App\Support\AfterSlug;
+use App\Support\BelowCount;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 final class EloquentTagRepository implements TagRepository
 {
-    public function alphabetical(string $prefix, int $take, ?array $after = null): Collection
+    public function alphabetical(string $prefix, int $take, ?AfterSlug $after = null): Collection
     {
-        return $this->matching($prefix)
-            ->when($after !== null, fn ($q) => $q->whereRaw('(slug, id) > (?, ?)', $after))
+        return $this->startingWith($prefix)
+            ->withCount(['places' => fn ($q) => $q->publiclyVisible()])
+            ->when($after !== null, fn ($q) => $q->whereRaw('(slug, id) > (?, ?)', [$after->slug, $after->id]))
             ->orderBy('slug')
             ->orderBy('id')
             ->limit($take)
             ->get();
     }
 
-    public function mostUsed(string $prefix, int $take, ?array $after = null): Collection
+    public function mostUsed(string $prefix, int $take, ?BelowCount $below = null): Collection
     {
-        // Wrapped, so the count is a column the WHERE can use as well.
-        return Tag::query()
-            ->fromSub($this->matching($prefix), 'tags')
-            ->when($after !== null, fn ($q) => $q->whereRaw('(places_count, id) < (?, ?)', $after))
+        // The order needs every matching tag's count, so they are counted together
+        // in one pass instead of once per tag.
+        $used = Place::query()
+            ->publiclyVisible()
+            ->join('place_tag', 'place_tag.place_id', '=', 'places.id')
+            ->when($prefix !== '', fn ($q) => $q->whereIn('place_tag.tag_id', $this->startingWith($prefix)->select('id')))
+            ->groupBy('place_tag.tag_id')
+            ->select('place_tag.tag_id')
+            ->selectRaw('count(*) as places');
+
+        return $this->startingWith($prefix)
+            ->leftJoinSub($used, 'used', 'used.tag_id', '=', 'tags.id')
+            ->select('tags.*')
+            ->selectRaw('coalesce(used.places, 0) as places_count')
+            ->when($below !== null, fn ($q) => $q->whereRaw(
+                '(coalesce(used.places, 0), tags.id) < (?, ?)',
+                [$below->count, $below->id],
+            ))
             ->orderByDesc('places_count')
-            ->orderByDesc('id')
+            ->orderByDesc('tags.id')
             ->limit($take)
             ->get();
     }
 
     /** @return Builder<Tag> */
-    private function matching(string $prefix): Builder
+    private function startingWith(string $prefix): Builder
     {
-        $query = Tag::query()->withCount(['places' => fn ($q) => $q->publiclyVisible()]);
         if ($prefix === '') {
-            return $query;
+            return Tag::query();
         }
 
         $like = addcslashes(mb_strtolower($prefix), '%_\\').'%';
 
-        return $query->where(fn ($w) => $w
+        return Tag::query()->where(fn ($w) => $w
             ->whereRaw("slug like ? escape '\\'", [$like])
             ->orWhereRaw("lower(name) like ? escape '\\'", [$like])
             // Translations too (ADR-084 #3): "informal" finds the tag stored as

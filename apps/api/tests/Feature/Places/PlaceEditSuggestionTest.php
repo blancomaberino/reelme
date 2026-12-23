@@ -8,6 +8,7 @@ use App\Models\PlaceClaim;
 use App\Models\PlaceEdit;
 use App\Models\PlaceEditSuggestion;
 use App\Models\User;
+use App\Repositories\Contracts\PlaceEditSuggestionRepository;
 use App\Services\Places\PlaceSuggestionService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -851,6 +852,23 @@ describe('an operator\'s pending list', function () {
             ->getJson('/api/v1/me/venues/suggestions')
             ->assertOk()
             ->assertJsonCount(0, 'data');
+    });
+
+    it('lists every venue they run, newest first, up to the limit', function () {
+        $owner = operatorOfPlace($first = Place::factory()->create());
+        $second = Place::factory()->create();
+        PlaceClaim::factory()->verified()->create(['place_id' => $second->id, 'user_id' => $owner->id]);
+        $ids = array_map(
+            fn (Place $place) => PlaceEditSuggestion::factory()->create(['place_id' => $place->id])->id,
+            [$first, $second, $first],
+        );
+        $newest = array_reverse($ids);
+
+        $listed = $this->actingAs($owner)->getJson('/api/v1/me/venues/suggestions')->assertOk()->json('data');
+        expect(array_column($listed, 'id'))->toBe(array_map(strval(...), $newest));
+
+        $two = app(PlaceEditSuggestionRepository::class)->pendingAtVenuesOf($owner, 2);
+        expect($two->pluck('id')->all())->toBe(array_slice($newest, 0, 2));
     });
 
     it('shows nothing on a claim that is not verified', function (ClaimStatus $status) {

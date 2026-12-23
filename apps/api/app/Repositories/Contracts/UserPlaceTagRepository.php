@@ -15,7 +15,7 @@ interface UserPlaceTagRepository
      *
      * @return Collection<int, UserPlaceTag>
      */
-    public function of(User $owner, Place $place): Collection;
+    public function pinnedBy(User $owner, Place $place): Collection;
 
     /**
      * False when they had it already. Upper and lower case are the same label, and

@@ -157,3 +157,14 @@ it('keeps the tags of one place out of another, listed, pinned or removed', func
     $this->postJson("/api/v1/me/places/{$here->slug}/tags", ['label' => 'favorito'])->assertCreated();
     expect(UserPlaceTag::count())->toBe(2);
 });
+
+it('lists the newest private tag first, with when it was pinned', function () {
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    Sanctum::actingAs(User::factory()->create());
+
+    $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'primero'])->assertCreated();
+    $tags = $this->postJson("/api/v1/me/places/{$place->slug}/tags", ['label' => 'segundo'])->assertCreated()->json('data');
+
+    expect(array_column($tags, 'label'))->toBe(['segundo', 'primero'])
+        ->and(array_filter(array_column($tags, 'created_at')))->toHaveCount(2);
+});

@@ -77,7 +77,7 @@ final class KeysetCursor
             return (int) $key;
         }
         if (is_float($key) && is_finite($key) && floor($key) === $key
-            && $key >= (float) PHP_INT_MIN && $key <= (float) PHP_INT_MAX) {
+            && $key >= (float) PHP_INT_MIN && $key < (float) PHP_INT_MAX) { // that float is 2^63, one too many
             return (int) $key;
         }
 

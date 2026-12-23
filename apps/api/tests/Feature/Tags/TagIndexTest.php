@@ -4,14 +4,15 @@ use App\Enums\PlaceStatus;
 use App\Enums\TagKind;
 use App\Models\Place;
 use App\Models\Tag;
+use App\Repositories\Contracts\TagRepository;
 use App\Support\KeysetCursor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
 /**
- * Every row of a tag list, walked one per page. Stops well past the few tags a
- * test makes, so a cursor that never ends fails instead of hanging.
+ * Every row of a tag list, walked one per page. Stops after ten pages, more than
+ * any test here makes, so a cursor that never ends fails instead of hanging.
  *
  * @return list<array<string, mixed>>
  */
@@ -19,11 +20,12 @@ function tagsOneByOne(string $query): array
 {
     $rows = [];
     $cursor = '';
+    $pages = 0;
     do {
         $page = test()->getJson("/api/v1/tags?limit=1&{$query}&cursor=".urlencode($cursor))->assertOk();
         array_push($rows, ...$page->json('data'));
         $cursor = $page->json('meta.pagination.next_cursor');
-    } while ($cursor !== null && count($rows) < 10);
+    } while ($cursor !== null && ++$pages < 10);
 
     return $rows;
 }
@@ -148,7 +150,8 @@ it('counts only places people can see, and pages the popular list by that same c
 });
 
 it('keeps the search on every page of it', function (string $popular) {
-    foreach (['pasta', 'pasta-seca', 'pastel', 'sushi', 'zumo'] as $slug) {
+    // One that does not match on each side of the others, by name and by id.
+    foreach (['arroz', 'pasta', 'pasta-seca', 'pastel', 'zumo'] as $slug) {
         Tag::factory()->create(['slug' => $slug, 'name' => ucfirst($slug)]);
     }
 
@@ -171,6 +174,41 @@ it('answers 422 to a cursor with an impossible number', function (string $sort, 
         ->assertJsonPath('error.code', 'validation_failed');
 })->with([
     'alphabetical, the id' => ['tags-alpha', ['a', 1e300], ''],
+    'the first integer too big' => ['tags-alpha', ['a', 9223372036854775808], ''],
     'popular, the count' => ['tags-popular', [1e300, 1], '&popular=1'],
     'popular, the id' => ['tags-popular', [1, 1e300], '&popular=1'],
 ]);
+
+it('finds a tag by its slug alone, whatever the case', function (string $popular) {
+    Tag::factory()->create(['slug' => 'bbq', 'name' => 'Parrilla']);
+    Tag::factory()->create(['slug' => 'sushi', 'name' => 'Sushi']);
+
+    expect(array_column($this->getJson("/api/v1/tags?q=BB{$popular}")->assertOk()->json('data'), 'slug'))
+        ->toBe(['bbq']);
+})->with(['by name' => [''], 'most used' => ['&popular=1']]);
+
+it('does not skip a tag that shares its slug with the last one of a page', function () {
+    $twins = [
+        Tag::factory()->ofKind(TagKind::Cuisine)->create(['slug' => 'casual']),
+        Tag::factory()->ofKind(TagKind::Vibe)->create(['slug' => 'casual']),
+    ];
+
+    expect(array_column(tagsOneByOne(''), 'id'))->toBe(array_map(fn (Tag $tag) => (string) $tag->id, $twins));
+});
+
+it('counts a search by the places people can see too', function () {
+    $tag = Tag::factory()->create(['slug' => 'pasta']);
+    $tag->places()->attach([
+        Place::factory()->active()->atPoint(51.5, -0.13)->create()->id,
+        Place::factory()->atPoint(51.5, -0.13)->create(['status' => PlaceStatus::Hidden])->id,
+    ]);
+
+    $this->getJson('/api/v1/tags?q=pas&popular=1')->assertOk()->assertJsonPath('data.0.places_count', 1);
+});
+
+it('reads no more tags than asked for', function () {
+    Tag::factory()->count(3)->create();
+    $tags = app(TagRepository::class);
+
+    expect($tags->alphabetical('', 2))->toHaveCount(2)->and($tags->mostUsed('', 2))->toHaveCount(2);
+});

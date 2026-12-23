@@ -10,7 +10,7 @@ interface PlaceEditSuggestionRepository
 {
     /**
      * Suggestions awaiting a decision at the places this person runs, newest
-     * first, each with its place. Running a place means a verified claim, asked
+     * first, each with its place's id, name and slug. Running a place means a verified claim, asked
      * every time: a revoked one stops showing them at once.
      *
      * @return Collection<int, PlaceEditSuggestion>

@@ -47,7 +47,7 @@ class ReviewController extends Controller
     {
         $this->assertVisible($place);
 
-        $review = $this->reviews->createOnce($place, $request->user(), ...$this->content($request));
+        $review = $this->reviews->createOnce($place, $request->user(), (int) $request->validated('rating'), $request->validated('body'));
 
         if (! $review->wasRecentlyCreated) {
             abort(409, 'You have already reviewed this place — use PUT to update it.');
@@ -68,7 +68,7 @@ class ReviewController extends Controller
     {
         $this->assertVisible($place);
 
-        $review = $this->reviews->write($place, $request->user(), ...$this->content($request));
+        $review = $this->reviews->write($place, $request->user(), (int) $request->validated('rating'), $request->validated('body'));
 
         return $this->reviewResponse($request, $place, $review, 200);
     }
@@ -102,12 +102,6 @@ class ReviewController extends Controller
         }
 
         return ApiResponse::item(['reported' => true]);
-    }
-
-    /** @return array{rating: int, body: string|null} */
-    private function content(ReviewUpsertRequest $request): array
-    {
-        return ['rating' => (int) $request->validated('rating'), 'body' => $request->validated('body')];
     }
 
     private function reviewResponse(Request $request, Place $place, Review $review, int $status): JsonResponse

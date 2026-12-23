@@ -217,7 +217,7 @@ class PlaceController extends Controller
         // one user's annotations can never leak to another. Optional auth is
         // resolved via the sanctum guard (the route itself is public).
         $viewer = $request->user('sanctum');
-        $myTags = $viewer !== null ? $privateTags->of($viewer, $place) : null;
+        $myTags = $viewer !== null ? $privateTags->pinnedBy($viewer, $place) : null;
 
         return ApiResponse::item((new PlaceResource($place))->withIncludes($includes)->withMyTags($myTags), $meta);
     }

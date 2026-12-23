@@ -50,7 +50,7 @@ class UserPlaceTagController extends Controller
     /** Echo back the caller's full, current tag list for the place. */
     private function respond(Request $request, Place $place, int $status = 200): JsonResponse
     {
-        $tags = $this->tags->of($request->user(), $place);
+        $tags = $this->tags->pinnedBy($request->user(), $place);
 
         return ApiResponse::item(UserPlaceTagResource::collection($tags), [], $status);
     }

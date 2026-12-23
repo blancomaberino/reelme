@@ -8,6 +8,8 @@ use App\Http\Requests\TagIndexRequest;
 use App\Http\Resources\TagResource;
 use App\Models\Tag;
 use App\Repositories\Contracts\TagRepository;
+use App\Support\AfterSlug;
+use App\Support\BelowCount;
 use App\Support\KeysetCursor;
 use App\Support\KeysetPage;
 use Illuminate\Http\JsonResponse;
@@ -27,12 +29,8 @@ class TagController extends Controller
         $cursor = KeysetCursor::decode($request->validated('cursor'), $sort, 2);
 
         $rows = $popular
-            ? fn (int $take) => $tags->mostUsed($prefix, $take, $cursor === null
-                ? null
-                : [KeysetCursor::intKey($cursor[0]), KeysetCursor::intKey($cursor[1])])
-            : fn (int $take) => $tags->alphabetical($prefix, $take, $cursor === null
-                ? null
-                : [(string) $cursor[0], KeysetCursor::intKey($cursor[1])]);
+            ? fn (int $take) => $tags->mostUsed($prefix, $take, BelowCount::fromKeys($cursor))
+            : fn (int $take) => $tags->alphabetical($prefix, $take, AfterSlug::fromKeys($cursor));
 
         $page = KeysetPage::fetch(
             $request->limit(),
