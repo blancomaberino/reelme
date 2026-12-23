@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
 /**
  * A valid registration payload, in one place.
  *
@@ -27,4 +30,25 @@ function registerPayload(array $overrides = []): array
         // stays null, which RegisterAgeGateTest asserts.
         'date_of_birth' => '1990-01-01',
     ], $overrides);
+}
+
+/**
+ * A ban of an account on its way out commits just as the next request gets its turn
+ * (`GroupMembership::awaitTurn`). Returns whether it did.
+ *
+ * @return Closure(): bool
+ */
+function banLandsDuringTurn(User $user): Closure
+{
+    $banned = false;
+    DB::listen(function ($query) use (&$banned, $user): void {
+        if (! $banned && str_contains($query->sql, 'pg_advisory_xact_lock')) {
+            $banned = true;
+            DB::table('users')->where('id', $user->id)->update(['deletion_requested_at' => null]);
+        }
+    });
+
+    return function () use (&$banned): bool {
+        return $banned;
+    };
 }

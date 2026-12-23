@@ -140,3 +140,13 @@ it('no longer tells the user their profile is unfinished', () => {
   // The T-039 placeholder shipped to users for months. It must not come back.
   expect(screen.queryByText(/T-039/)).toBeNull();
 });
+
+it('opens my groups', async () => {
+  useSessionStore.setState({ user: me(), status: 'authed' });
+  mock.onGet('/users/ana').reply(200, profileBody({ followers: 0, following: 0, published_shares: 0 }));
+
+  render(<ProfileScreen />, { wrapper });
+  fireEvent.press(await screen.findByTestId('profile-groups'));
+
+  expect(mockRouter.push).toHaveBeenCalledWith('/groups');
+});

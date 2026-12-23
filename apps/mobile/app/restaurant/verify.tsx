@@ -9,6 +9,7 @@ import { useVenues } from '@/api/hooks/useOffers';
 import { useVerifyRedemption } from '@/api/hooks/useRedemptions';
 import type { VerifyOutcome } from '@/api/redemptions';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
 import { positionIfGranted } from '@/lib/location';
@@ -235,12 +236,14 @@ function Shell({
   title: string;
 }) {
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={title} divided />
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }

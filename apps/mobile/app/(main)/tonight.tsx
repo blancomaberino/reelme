@@ -88,7 +88,7 @@ export default function TonightScreen() {
   // Debounced so typing "milanesa" is one request at the end, not eight.
   const debouncedDish = useDebounced(dish, 300);
 
-  const { fix, at, blocked } = useDeviceLocation();
+  const { retry, at, blocked } = useDeviceLocation();
 
   const list = useTonight({ at, radiusM: zone, dish: debouncedDish, openNow, cards: byCard ? myCards : [] });
   // Each row keeps the age of the PAGE it came from: the query's own timestamp
@@ -204,7 +204,7 @@ export default function TonightScreen() {
         list={list}
         places={places}
         relax={relax}
-        onRetryLocation={() => void fix.refetch()}
+        onRetryLocation={retry}
         onOpenSettings={() => void openLocationSettings()}
         styles={styles}
         c={c}
@@ -303,6 +303,8 @@ function TonightBody({
       data={places}
       keyExtractor={({ place }) => place.id}
       contentContainerStyle={styles.list}
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
       renderItem={renderCard}
       onEndReachedThreshold={0.5}
       onEndReached={() => {

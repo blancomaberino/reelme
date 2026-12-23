@@ -58,7 +58,7 @@ class MePlacesController extends Controller
                 [
                     'exists (select 1 from place_list_items pli '
                     .'join place_lists pl on pl.id = pli.place_list_id '
-                    .'where pli.place_id = places.id and pl.user_id = ?) as mine_saved',
+                    .'where pli.place_id = places.id and pl.user_id = ? and not pl.is_group) as mine_saved',
                     [$uid],
                 ],
             ],
@@ -187,7 +187,7 @@ class MePlacesController extends Controller
      * Permanently drop the caller's connection to a place: delete their
      * place_sources to it (per-place, so a multi-place post's siblings stay),
      * delete any of their shares left with no places, un-save from all their
-     * lists, and clear any hide. Then recompute the (canonical) place's counters.
+     * lists (not from groups, which are other people's too), and clear any hide. Then recompute the (canonical) place's counters.
      */
     private function fullyRemove(User $user, Place $place): void
     {
@@ -224,7 +224,7 @@ class MePlacesController extends Controller
                 });
 
             PlaceListItem::query()->where('place_id', $place->id)
-                ->whereHas('list', fn ($q) => $q->where('user_id', $user->id))->delete();
+                ->whereHas('list', fn ($q) => $q->where('user_id', $user->id)->where('is_group', false))->delete();
 
             HiddenPlace::where('user_id', $user->id)->where('place_id', $place->id)->delete();
         });

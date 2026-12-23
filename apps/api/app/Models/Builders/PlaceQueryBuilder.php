@@ -553,10 +553,12 @@ class PlaceQueryBuilder extends Builder
             ->whereIn('places.id', $this->publishedSources()
                 // Shared by me through a published share.
                 ->where('shares.user_id', $user->id)
-                // OR saved to one of my lists.
+                // OR saved to one of my lists. Not a group: that is its own map,
+                // and what friends add to it is not my collection.
                 ->union(DB::table('place_list_items')
                     ->select('place_list_items.place_id')
                     ->join('place_lists', 'place_lists.id', '=', 'place_list_items.place_list_id')
+                    ->where('place_lists.is_group', false)
                     ->where('place_lists.user_id', $user->id)));
 
         return $this;

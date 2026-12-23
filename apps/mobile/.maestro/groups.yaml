@@ -1,0 +1,96 @@
+# Groups with friends (E2E, iOS simulator and Android emulator).
+#
+# What jest cannot prove here: that the row in Profile leads somewhere on a real
+# navigator, and that creating a group lands on its own screen with its people
+# and its Invite button.
+#
+# It goes by text and testID, never a swipe or a hardware key, so the same file
+# drives both platforms. The share
+# sheet belongs to the OS and differs on each, so the flow stops at the button;
+# the link inside the message is covered in group-detail.test.tsx.
+#
+# Preconditions: API stack + Metro up (`./scripts/dev.sh start`), app logged in,
+# running in Spanish (default locale).
+#
+# On Android, Maestro 2.6.1 types a character every 10 seconds and gives up on a
+# text after 120, hence the short name in two halves. Location is denied because
+# Google's "Location Accuracy" dialog otherwise covers the app; the flow has no
+# use for it.
+#
+# TEARDOWN: it deletes the group it creates. The name is new on every run, so a
+# group left behind by a run that was cut short cannot fail the next one.
+#
+# Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/groups.yaml
+appId: pet.one.reelmap
+---
+- evalScript: ${output.group = 'E2E ' + String(Date.now()).slice(-10)}
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          permissions:
+            all: allow
+            location: deny
+- extendedWaitUntil:
+    visible: ".*Perfil.*"
+    timeout: 60000
+# iOS reads "Perfil, tab, 7 of 7", Android ", Perfil".
+- tapOn: ".*Perfil(, tab.*)?"
+# The rows move down when the counters arrive, and a tap aimed before that opens
+# "Mis listas", the row above (see legal-links.yaml).
+- extendedWaitUntil:
+    visible:
+      id: "profile-counter-followers"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "profile-groups"
+    direction: DOWN
+- tapOn:
+    id: "profile-groups"
+
+- tapOn: "Nuevo grupo"
+- tapOn: "Nombre del grupo.*"
+- inputText: ${output.group.slice(0, 7)}
+- inputText: ${output.group.slice(7)}
+- tapOn: "Crear"
+
+- extendedWaitUntil:
+    visible: "Todavía no hay lugares. Sumá el primero."
+    timeout: 20000
+# The name is on screen, by the same selector that later says it is gone...
+- assertVisible: ".*${output.group}.*"
+# ...and it is a real name, not the template typed as it was written.
+- assertVisible: "E2E [0-9]{10}"
+# iOS reads a button's icon before its title.
+- assertVisible: ".*Invitar"
+- takeScreenshot: build/maestro/group-created
+
+- tapOn:
+    id: "group-people"
+- assertVisible: "Personas"
+- tapOn:
+    id: "sheet-close"
+
+- tapOn: "Eliminar grupo"
+- extendedWaitUntil:
+    visible: "¿Eliminar este grupo?"
+    timeout: 10000
+- tapOn: "Eliminar"
+- extendedWaitUntil:
+    notVisible: "¿Eliminar este grupo?"
+    timeout: 10000
+# Back on the list of groups first: a blank screen shows no name either. On iOS
+# a row is read as "name, places, people", so the bare name would never match one.
+- extendedWaitUntil:
+    visible: "Grupos"
+    timeout: 10000
+- assertNotVisible: ".*${output.group}.*"

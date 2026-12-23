@@ -3,7 +3,7 @@ import { FlashList } from '@shopify/flash-list';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 
 import { useDeviceLocation } from '@/api/hooks/useDeviceLocation';
@@ -23,6 +23,7 @@ import {
   type RefusalPresentation,
   USER_REGION_DELTA,
 } from '@/lib/location';
+import { useBackToClose } from '@/lib/use-back-to-close';
 import { useSettingsStore } from '@/stores/settings';
 import { useViewportStore } from '@/stores/viewport';
 import { type Palette, useColors } from '@/theme/colors';
@@ -62,6 +63,7 @@ export default function OffersBrowseScreen() {
   const c = useColors();
   const t = useT();
   const styles = useMemo(() => makeStyles(c), [c]);
+  const insets = useSafeAreaInsets();
 
   const currency = useSettingsStore((s) => s.currency);
 
@@ -69,15 +71,15 @@ export default function OffersBrowseScreen() {
   // Not a plain useState: the background handler below has to ignore the map
   // press that some builds fire alongside a marker press, or every pin tap
   // selects and instantly deselects — which looks like a dead pin.
-  const { selected, selectFromMarker, onBackgroundPress } = useMapSelection<string>();
+  const { selected, setSelected, selectFromMarker, onBackgroundPress } = useMapSelection<string>();
 
   /*
    * The device fix is a QUERY, not an effect writing state. `locateUser` never
    * throws — it answers with a reason — so the refusal is data, and the retry
-   * button is `refetch()` rather than a second copy of the same logic. It also
+   * button is `retry()` rather than a second copy of the same logic. It also
    * means a fix is not re-requested every time this screen is revisited.
    */
-  const { fix, at, blocked } = useDeviceLocation();
+  const { fix, retry, at, blocked } = useDeviceLocation();
 
   /*
    * Where the MAP opens, which is a different question from where the LIST
@@ -116,8 +118,8 @@ export default function OffersBrowseScreen() {
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const onRegionSettled = useCallback(
-    (region: Region) => {
-      camera.rememberRegion(region);
+    (reported: Region) => {
+      const region = camera.rememberRegion(reported);
       if (settle.current) clearTimeout(settle.current);
       settle.current = setTimeout(() => setPannedTo(region), 400);
     },
@@ -138,6 +140,10 @@ export default function OffersBrowseScreen() {
     [offers],
   );
   const selectedOffer = useMemo(() => mappable.find((o) => o.id === selected) ?? null, [mappable, selected]);
+
+  const closeOffer = useCallback(() => setSelected(null), [setSelected]);
+  // The list has no card to close, even if a pin is still selected behind it.
+  useBackToClose(mode === 'map' && selectedOffer !== null, closeOffer);
 
   const open = useCallback((offer: Offer) => {
     if (offer.place?.slug) router.push({ pathname: '/place/[slug]', params: { slug: offer.place.slug } });
@@ -162,6 +168,8 @@ export default function OffersBrowseScreen() {
         provider={PROVIDER_DEFAULT}
         style={StyleSheet.absoluteFill}
         initialRegion={mapRegion}
+        // Keeps the map's logo, which has to stay visible, off the navigation bar.
+        mapPadding={{ top: 0, right: 0, bottom: insets.bottom, left: 0 }}
         /*
          * Remounted once, when the first fix arrives, because an uncontrolled
          * MapView reads `initialRegion` exactly once. Without this a map opened
@@ -212,14 +220,14 @@ export default function OffersBrowseScreen() {
       <MapControls camera={camera} />
 
       {selectedOffer ? (
-        <View style={styles.sheet} testID="offers-map-sheet">
+        <SafeAreaView edges={['bottom']} style={styles.sheet} testID="offers-map-sheet">
           <OfferCard
             offer={selectedOffer}
             venueName={selectedOffer.place?.name}
             onPress={() => open(selectedOffer)}
             actions={<Button title={t('offers.browse.getCode')} size="sm" onPress={() => redeem(selectedOffer)} />}
           />
-        </View>
+        </SafeAreaView>
       ) : null}
     </View>
   );
@@ -247,7 +255,7 @@ export default function OffersBrowseScreen() {
             variant="secondary"
             onPress={() => {
               if (refusal.openSettings) void openLocationSettings();
-              else void fix.refetch();
+              else retry();
             }}
             testID="offers-location-cta"
           />
@@ -301,7 +309,7 @@ export default function OffersBrowseScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={mode === 'map' ? ['top'] : ['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('offers.browse.title')} />
 
@@ -353,7 +361,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
     loading: { paddingVertical: space.xxl },
-    list: { paddingBottom: space.xxl },
+    list: { paddingBottom: space.lg },
     row: { paddingHorizontal: space.md, paddingTop: space.sm },
     centered: { alignItems: 'center', gap: space.sm, paddingTop: space.xl, paddingHorizontal: space.xl },
     emptyText: { ...type.body, color: c.muted, textAlign: 'center' },

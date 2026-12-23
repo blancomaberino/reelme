@@ -4,6 +4,7 @@ import { clearPersistedQueryCache } from '@/lib/query-persist';
 import { useMapStore } from '@/stores/map';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
+import { useUiStore } from '@/stores/ui';
 import { useViewportStore } from '@/stores/viewport';
 
 import { clearToken } from './token';
@@ -24,6 +25,8 @@ export async function clearLocalSession(qc: QueryClient): Promise<void> {
   // Drop any authed-only map scope (following/mine) so the now-guest map
   // doesn't send a filter that 401s (T-039).
   useMapStore.getState().clearFilters();
+  // An invite this account opened is not the next one's to answer.
+  useUiStore.getState().setPendingGroupInvite(null);
   qc.clear();
 
   // Each remaining step reaches a DIFFERENT persistent store (Keychain,

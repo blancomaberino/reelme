@@ -30,6 +30,7 @@ class ReportActions
     public function __construct(
         private readonly ShareModerator $shares,
         private readonly PlaceModerator $places,
+        private readonly BanUser $ban,
     ) {}
 
     /**
@@ -70,10 +71,9 @@ class ReportActions
      * single worst one available here: the next caller reads it as "ban the
      * person who filed this" and ships the exact opposite of moderation.
      *
-     * Reuses the T-008 mechanism exactly — revoke every token, then soft-delete
-     * — rather than inventing a second one. `deletion_requested_at` is left
-     * alone: a ban is not a deletion request, and conflating the two is what
-     * ADR-050 exists to prevent.
+     * Reuses the T-008 mechanism ({@see BanUser}) rather than inventing a second
+     * one. It never leaves a `deletion_requested_at` behind: a ban is not a
+     * deletion request, and conflating the two is what ADR-050 exists to prevent.
      */
     public function banReported(Report $report, User $admin, string $note): bool
     {
@@ -84,8 +84,7 @@ class ReportActions
         }
 
         DB::transaction(function () use ($report, $target, $admin): void {
-            $target->tokens()->delete();
-            $target->delete();
+            $this->ban->handle($target);
 
             $this->record($report, ReportStatus::Resolved, $admin, 'ban');
         });

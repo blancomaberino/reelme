@@ -75,7 +75,7 @@ core add-a-place gesture:
 
 - **Registration** — the `expo-share-intent` plugin in `app.config.ts` declares
   the iOS activation rules (WebURL + Text, **no media rules** so Reelmap never
-  shows up in photo share sheets) and the Android `text/*` intent filter.
+  shows up in photo share sheets) and the Android `text/plain` intent filter.
   Changing these rules requires a **native rebuild** (and sometimes a device
   reinstall for iOS to refresh the share-sheet cache).
 - **Capture** — `app/_layout.tsx`'s `ShareIntentRedirect` reads the payload

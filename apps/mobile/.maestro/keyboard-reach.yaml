@@ -1,0 +1,119 @@
+# T-144 — with the keyboard up, the button under the field can still be pressed.
+#
+# WHY A PRESS AND NOT AN ASSERTION. A control behind the keyboard is still in the
+# accessibility tree, so `assertVisible` passes on it. The login, delete-account,
+# filter and country steps TAP the control while the keyboard is up and assert what
+# the tap did: a covered button would hit a key instead and nothing would change.
+# The invite and profile steps only take a screenshot, to be looked at.
+#
+# iOS only for now: typing on Android outlasts Maestro's deadline (e2e/README.md §3),
+# so there it is walked by hand. There is no `hideKeyboard` anywhere, on
+# purpose: that is the one step that would make a broken screen pass.
+#
+# PRECONDITIONS
+#   - Dev client installed, API reachable (dev.sh run / dev.sh android-emulator).
+#   - The seeded dev user. Signs in from a cleared session, and signs nobody out
+#     at the end: the simulator is left signed in as that user.
+#   - Locale es (the default).
+#
+# Run: ~/.maestro/bin/maestro test apps/mobile/.maestro/keyboard-reach.yaml
+
+appId: pet.one.reelmap
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      location: inuse
+      notifications: deny
+- extendedWaitUntil:
+    visible: "Iniciar sesión"
+    timeout: 90000
+
+# === Auth form ==============================================================
+- tapOn: "Iniciar sesión"
+# index 1: the label and its input share a name, and only the input takes text.
+- tapOn:
+    text: "Correo"
+    index: 1
+- inputText: "user1@example.com"
+- tapOn:
+    text: "Contraseña"
+    index: 1
+- inputText: "password"
+- takeScreenshot: build/maestro/keyboard-1-login
+- tapOn: "Iniciar sesión"
+# iOS offers to save the password; Android has no such dialog.
+- tapOn:
+    text: "Ahora no|Not Now"
+    optional: true
+- extendedWaitUntil:
+    visible: "Filtros"
+    timeout: 60000
+
+# === Sheet: the confirm field sits right above its two buttons ==============
+- openLink: reelmap:///settings/privacy
+- scrollUntilVisible:
+    element:
+      id: "privacy-delete-action"
+    direction: DOWN
+- tapOn:
+    id: "privacy-delete-action"
+- tapOn:
+    id: "privacy-delete-confirm-input"
+- inputText: "no"
+- takeScreenshot: build/maestro/keyboard-2-delete-account
+# Cancel, never confirm: this must not delete the account it runs as.
+- tapOn:
+    id: "privacy-delete-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "privacy-delete-confirm-input"
+    timeout: 10000
+
+# === Screen with a pinned footer ============================================
+# The send button is checked for reach by eye, in the screenshot: pressing it
+# would send an email.
+- openLink: reelmap:///invite
+- tapOn: "amigo@correo.com"
+- inputText: "amiga@example.com"
+- tapOn: "Agregar correo"
+- assertVisible: "Quitar amiga@example.com"
+- takeScreenshot: build/maestro/keyboard-3-invite
+
+# === Long form, then a tall sheet with a search field and a list ============
+- openLink: reelmap:///profile/edit
+- tapOn:
+    below: "Bio"
+- takeScreenshot: build/maestro/keyboard-4-profile
+# The header: closes the keyboard, so the form can scroll to its last field.
+- tapOn: "Editar perfil"
+- scrollUntilVisible:
+    element:
+      id: "country-field"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "country-field"
+- tapOn:
+    id: "country-search"
+- inputText: "z"
+- takeScreenshot: build/maestro/keyboard-5-country
+- tapOn:
+    id: "country-search"
+- eraseText
+- inputText: "zimb"
+- tapOn: "Zimbabue"
+- extendedWaitUntil:
+    notVisible:
+      id: "country-search"
+    timeout: 10000
+- assertVisible: ".*Zimbabue.*"
+
+# === Put the device back ====================================================
+# Nothing was saved: the profile form is abandoned, not submitted.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Filtros"
+    timeout: 90000

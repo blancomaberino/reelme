@@ -49,6 +49,8 @@ const LIST: PublicPlaceList = {
   slug: 'lisbon-food',
   public_slug: 'lisbon-food-x7k2ab',
   is_public: true,
+  is_group: false,
+  role: null,
   owner: { id: '1', username: 'marce', name: 'Marce', avatar_path: null },
   items_count: 2,
   items: [

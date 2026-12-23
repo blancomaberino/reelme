@@ -5,6 +5,7 @@ namespace App\Services\Moderation;
 use App\Models\Follow;
 use App\Models\User;
 use App\Models\UserBlock;
+use App\Services\Lists\GroupMembership;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -25,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 class BlockUsers
 {
+    public function __construct(private readonly GroupMembership $groups) {}
+
     /**
      * Block `$target` on behalf of `$blocker`, and sever the relationship.
      *
@@ -43,12 +46,12 @@ class BlockUsers
             // is exactly why this suite runs against Postgres and never sqlite.
             // ON CONFLICT DO NOTHING never raises, so there is nothing to
             // recover from and the block stays race-safe.
-            UserBlock::query()->insertOrIgnore([
+            $this->groups->separate($blocker, $target, fn () => UserBlock::query()->insertOrIgnore([
                 'blocker_id' => $blocker->id,
                 'blocked_id' => $target->id,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ]));
 
             $block = UserBlock::query()
                 ->where('blocker_id', $blocker->id)

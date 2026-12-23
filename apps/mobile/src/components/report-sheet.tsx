@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -22,6 +21,7 @@ import {
   useReport,
 } from '@/api/hooks/useReport';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { TextField } from '@/components/text-field';
 import { type MessageKey, useT } from '@/i18n';
 import { useSessionStore } from '@/stores/session';
@@ -137,10 +137,7 @@ export function ReportSheet({ visible, onClose, target, subject }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.fill}
-        behavior="padding"
-      >
+      <KeyboardAvoider>
         <Pressable
           style={styles.backdrop}
           onPress={onClose}
@@ -271,14 +268,13 @@ export function ReportSheet({ visible, onClose, target, subject }: Props) {
             </>
           )}
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

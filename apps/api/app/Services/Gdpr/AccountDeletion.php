@@ -4,7 +4,10 @@ namespace App\Services\Gdpr;
 
 use App\Jobs\Gdpr\PurgeUserData;
 use App\Models\User;
+use App\Services\Lists\GroupMembership;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -22,9 +25,16 @@ use Illuminate\Support\Facades\Log;
  *
  * Not to be confused with the purge itself ({@see UserDataPurger}) — this class
  * only decides when it happens.
+ *
+ * Asking and changing one's mind both take a turn with bans and purges
+ * ({@see GroupMembership::awaitTurn}) and decide on the account as it is by then:
+ * a ban landing meanwhile must not end up looking like the person's own request,
+ * which signing in would undo.
  */
 class AccountDeletion
 {
+    public function __construct(private readonly GroupMembership $groups) {}
+
     /**
      * Begin deletion. Idempotent: asking twice does not shorten the grace
      * period or queue a second purge for the same account.
@@ -39,8 +49,20 @@ class AccountDeletion
         // dead — the failure mode is "an account that has to be re-deleted",
         // never "a session that outlived the deletion request".
         $user->tokens()->delete();
-        $user->forceFill(['deletion_requested_at' => now()])->saveQuietly();
-        $user->delete();
+        $requested = DB::transaction(function () use ($user): bool {
+            $this->groups->awaitTurn();
+            if ($user->refresh()->trashed()) {
+                return false;
+            }
+            $user->forceFill(['deletion_requested_at' => now()])->saveQuietly();
+
+            // The search index waits for the commit: nobody else's turn should
+            // last as long as a search outage.
+            return (bool) User::withoutSyncingToSearch(fn () => $user->delete());
+        });
+        if (! $requested) {
+            return;
+        }
 
         PurgeUserData::dispatch($user->id)->delay($this->purgeAt($user));
 
@@ -48,6 +70,8 @@ class AccountDeletion
             'user_id' => $user->id,
             'purge_at' => $this->purgeAt($user)->toIso8601String(),
         ]);
+
+        $user->unsearchable();
     }
 
     /**
@@ -61,14 +85,29 @@ class AccountDeletion
      */
     public function cancel(User $user): bool
     {
-        if (! $this->isPending($user) || ! $this->isWithinGrace($user)) {
+        if (! $this->isCancellable($user)) {
             return false;
         }
 
-        $user->forceFill(['deletion_requested_at' => null])->saveQuietly();
-        $user->restore();
+        $cancelled = DB::transaction(function () use ($user): bool {
+            $this->groups->awaitTurn();
+            $user->refresh();
+            if (! $this->isCancellable($user)) {
+                return false;
+            }
+            $user->forceFill(['deletion_requested_at' => null])->saveQuietly();
+
+            return (bool) User::withoutSyncingToSearch(fn () => $user->restore());
+        });
+        if (! $cancelled) {
+            return false;
+        }
 
         Log::info('gdpr.deletion.cancelled', ['user_id' => $user->id]);
+
+        if ($user->shouldBeSearchable()) {
+            $user->searchable();
+        }
 
         return true;
     }
@@ -97,6 +136,43 @@ class AccountDeletion
         return $user->deletion_requested_at !== null && $this->purgeAt($user)->isFuture();
     }
 
+    /** On its way out at its owner's request, and still theirs to bring back. */
+    public function isCancellable(User $user): bool
+    {
+        return $this->isPending($user) && $this->isWithinGrace($user);
+    }
+
+    /**
+     * The same answer as {@see isCancellable()}, for a query.
+     *
+     * @return Builder<User>
+     */
+    public function cancellable(): Builder
+    {
+        return User::onlyTrashed()->where('deletion_requested_at', '>', $this->graceCutoff());
+    }
+
+    /**
+     * The rest of those who asked: their time is up, whether purged yet or not.
+     *
+     * @return Builder<User>
+     */
+    public function lapsed(): Builder
+    {
+        return User::onlyTrashed()->where('deletion_requested_at', '<=', $this->graceCutoff());
+    }
+
+    /**
+     * Accounts an admin banned: gone, but not at their own request ({@see isPending()}),
+     * and back as they were if the ban is lifted.
+     *
+     * @return Builder<User>
+     */
+    public function banned(): Builder
+    {
+        return User::onlyTrashed()->whereNull('deletion_requested_at')->whereNull('purged_at');
+    }
+
     /** When the purge for this account becomes due. */
     public function purgeAt(User $user): Carbon
     {
@@ -107,5 +183,11 @@ class AccountDeletion
         $from = Carbon::parse($user->deletion_requested_at ?? now());
 
         return $from->addDays((int) config('gdpr.purge_grace_days'));
+    }
+
+    /** Asked for before this, a deletion can no longer be cancelled. */
+    private function graceCutoff(): Carbon
+    {
+        return now()->subDays((int) config('gdpr.purge_grace_days'));
     }
 }

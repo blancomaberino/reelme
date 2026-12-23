@@ -181,7 +181,7 @@ it('PREFILLS a deep-link payload and waits for a tap — it never auto-submits (
 });
 
 it('does NOT auto-submit a staged payload on Android, where the intent is forgeable (T-137)', async () => {
-  // `app.config.ts` registers `androidIntentFilters: ['text/*']` on the exported
+  // `app.config.ts` registers `androidIntentFilters: ['text/plain']` on the exported
   // MainActivity, so any installed app can startActivity an EXPLICIT ACTION_SEND
   // with setPackage(us) — no chooser, no tap — and land in the same store the
   // iOS share extension writes. iOS's payload comes from the app group, which no

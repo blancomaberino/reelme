@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type MapView from 'react-native-maps';
 
 import { useT } from '@/i18n';
-import type { Region } from '@/lib/geo';
+import { type Region, reportedRegion } from '@/lib/geo';
 import { locateUser } from '@/lib/initial-region';
 import { openLocationSettings } from '@/lib/location';
 import { type Palette, useColors } from '@/theme/colors';
@@ -85,7 +85,7 @@ export function useMapCamera(input: {
   const locate = useCallback(async () => {
     setLocating(true);
     try {
-      const result = await locateUser();
+      const result = await locateUser({ askToTurnOn: true });
       if (result.ok) {
         moveMap(result.region, 350);
         setLocateBlocked(false);
@@ -125,9 +125,12 @@ export function useMapCamera(input: {
     }
   }, [moveMap, onLocated, t]);
 
-  /** Record a region the map settled on itself (a pan), without animating. */
-  const rememberRegion = useCallback((region: Region) => {
+  /** Record a region the map settled on itself (a pan), without animating. Returns
+   *  it as the screen must read it: see {@link reportedRegion}. */
+  const rememberRegion = useCallback((reported: Region) => {
+    const region = reportedRegion(reported);
     regionRef.current = region;
+    return region;
   }, []);
 
   return {

@@ -29,7 +29,7 @@ function place(id: string, name: string): PlaceSummary {
 
 function listDetail(over: Partial<PlaceListDetail>): PlaceListDetail {
   return {
-    id: '5', name: 'Lisbon food', slug: 'lisbon-food', public_slug: null, is_public: false,
+    id: '5', name: 'Lisbon food', slug: 'lisbon-food', public_slug: null, is_public: false, is_group: false, role: 'owner',
     items_count: 1, items: [{ note: null, position: 1, place: place('7', 'Clara') }],
     created_at: null, updated_at: null, ...over,
   };

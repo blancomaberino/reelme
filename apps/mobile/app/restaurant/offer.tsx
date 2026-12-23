@@ -1,11 +1,12 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateOffer, useOffer, useUpdateOffer, useVenues } from '@/api/hooks/useOffers';
 import { type DiscountType, type Offer, OFFER_DURATIONS, OFFER_LIMITS } from '@/api/offers';
 import { Button } from '@/components/button';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { OfferCard } from '@/components/offer/offer-card';
 import { ScreenHeader } from '@/components/screen-header';
 import { TextField } from '@/components/text-field';
@@ -150,7 +151,7 @@ export default function OfferFormScreen() {
 
   if (editing && (isLoading || isError)) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <Stack.Screen options={{ headerShown: false }} />
         <ScreenHeader title={t('offers.form.editTitle')} />
         {isError ? (
@@ -168,11 +169,11 @@ export default function OfferFormScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t(editing ? 'offers.form.editTitle' : 'offers.form.newTitle')} divided />
 
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.previewWrap}>
             <Text style={styles.previewLabel}>{t('offers.form.preview')}</Text>
@@ -313,7 +314,7 @@ export default function OfferFormScreen() {
             ) : null}
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }
@@ -475,7 +476,6 @@ function previewOffer(input: {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
-    fill: { flex: 1 },
     loading: { paddingVertical: space.xxl },
     scroll: { padding: space.md, gap: space.lg, paddingBottom: space.xxl },
 

@@ -132,6 +132,7 @@ const makeStyles = (c: Palette) =>
     linkPressed: { opacity: 0.6 },
 
     content: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-    text: type.bodyLg,
+    // Centred for when a long label wraps on a small phone.
+    text: { ...type.bodyLg, textAlign: 'center' },
     linkText: { textDecorationLine: 'underline' },
   });

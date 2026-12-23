@@ -5,9 +5,11 @@ import type { ReactNode } from 'react';
 
 import OffersBrowseScreen from '../index';
 import { api } from '@/api/client';
+import { queryKeys } from '@/api/keys';
 import type { Offer } from '@/api/offers';
 import { mockRouter } from '@/../jest.setup';
 import * as initialRegion from '@/lib/initial-region';
+import { fakeBackButton } from '@/test/back-button';
 
 /**
  * Nearby offers (T-047).
@@ -146,6 +148,21 @@ describe('without a location fix', () => {
     fireEvent.press(screen.getByTestId('offers-location-cta'));
 
     await waitFor(() => expect(screen.getByText('Two-for-one pastéis')).toBeTruthy());
+    // Only the press may have Android offer to turn location on.
+    expect(locate.mock.calls.map(([options]) => !!options?.askToTurnOn)).toEqual([false, true]);
+  });
+
+  it('asks even when a silent read is already running', async () => {
+    locate.mockResolvedValueOnce({ ok: false, reason: 'denied' });
+    render(<OffersBrowseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByTestId('offers-location-cta')).toBeTruthy());
+
+    locate.mockReturnValueOnce(new Promise(() => {}));
+    void qc.refetchQueries({ queryKey: queryKeys.deviceLocation() });
+    await waitFor(() => expect(locate).toHaveBeenCalledTimes(2));
+    fireEvent.press(screen.getByTestId('offers-location-cta'));
+
+    await waitFor(() => expect(locate).toHaveBeenLastCalledWith({ askToTurnOn: true }));
   });
 });
 
@@ -258,6 +275,23 @@ describe('the map toggle', () => {
     expect(asked.radius_m).toBeGreaterThan(1_000);
   });
 
+  // Android reports a view across the 180° meridian 360° too narrow.
+  it('asks for the streets on screen on the 180° meridian, not for the widest radius', async () => {
+    mock.onGet('/offers').reply(200, { data: [] });
+    render(<OffersBrowseScreen />, { wrapper });
+    fireEvent.press(await screen.findByTestId('offers-toggle-map'));
+
+    fireEvent(screen.getByTestId('offers-map'), 'regionChangeComplete', {
+      latitude: -16.8,
+      longitude: 179.995,
+      latitudeDelta: 0.02,
+      longitudeDelta: -359.98,
+    });
+
+    await waitFor(() => expect(mock.history.get.at(-1)?.params.near).toBe('-16.8000,179.9950'));
+    expect(mock.history.get.at(-1)?.params.radius_m).toBeLessThan(2_000);
+  });
+
   it('keeps the list on the diner, not on wherever the map was dragged', async () => {
     mock.onGet('/offers').reply(200, { data: [] });
 
@@ -321,6 +355,20 @@ describe('the map toggle', () => {
     fireEvent.press(screen.getByTestId('offers-map'));
 
     expect(screen.getByTestId('offers-map-sheet')).toBeTruthy();
+  });
+
+  it('closes the card with the Android back button, and then leaves the screen', async () => {
+    const back = fakeBackButton();
+    mock.onGet('/offers').reply(200, { data: [offer({ id: '42' })] });
+    render(<OffersBrowseScreen />, { wrapper });
+    await waitFor(() => expect(screen.getByText('Two-for-one pastéis')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('offers-toggle-map'));
+    fireEvent.press(await screen.findByText('20%'));
+    expect(screen.getByTestId('offers-map-sheet')).toBeTruthy();
+
+    expect(back.press()).toBe(true);
+    expect(screen.queryByTestId('offers-map-sheet')).toBeNull();
+    expect(back.press()).toBe(false);
   });
 
   it('closes the card on a genuine background tap', async () => {

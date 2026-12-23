@@ -125,11 +125,6 @@ export function CountryPicker({ visible, onClose, value, onSelect }: Props) {
         keyExtractor={(country) => country.code}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        // The sheet is a fixed 88% of the screen inside a Modal, which does not
-        // resize for the keyboard — without this the last matching rows sit
-        // behind it and cannot be scrolled clear. Same fix filter-sheet's
-        // ScrollView already carries.
-        automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.list}
         ItemSeparatorComponent={() => <View style={styles.separator} />}

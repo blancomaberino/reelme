@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -14,6 +14,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCreateList, useListMembership, useLists } from '@/api/hooks/useLists';
+import type { PlaceListSummary } from '@/api/lists';
+import { KeyboardAvoider } from '@/components/keyboard-avoider';
 import { useT } from '@/i18n';
 import { fonts, type Palette, useColors } from '@/theme/colors';
 
@@ -39,9 +41,16 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   const [newName, setNewName] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const toggle = (listId: string, contains: boolean) => {
-    if (contains) remove.mutate({ listId, placeId });
-    else add.mutate({ listId, placeId });
+  const toggle = (list: PlaceListSummary, contains: boolean) => {
+    const v = { listId: list.id, placeId };
+    if (!contains) add.mutate(v);
+    // In a group it goes for everybody, and somebody else may have put it there.
+    else if (list.is_group) {
+      Alert.alert(t('map.removeFromList.confirm.title', { name: list.name }), t('groups.removePlace.message'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('map.removeFromList.confirm.cta'), style: 'destructive', onPress: () => remove.mutate(v) },
+      ]);
+    } else remove.mutate(v);
   };
 
   const createAndAdd = () => {
@@ -59,7 +68,7 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {/* The sheet sits on the bottom edge, exactly where the keyboard opens. */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoider>
         <Pressable style={styles.backdrop} onPress={onClose} />
         <SafeAreaView style={styles.sheet} edges={['bottom']}>
           <View style={styles.handle} />
@@ -76,29 +85,30 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
             <>
               {/* Scrolls on its own, so the new-list row stays in reach above the keyboard. */}
               <ScrollView style={styles.lists} keyboardShouldPersistTaps="handled" testID="save-lists">
-              {(lists ?? []).map((l) => {
-                const contains = !!l.contains;
-                return (
-                  <Pressable
-                    key={l.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={l.name}
-                    accessibilityState={{ selected: contains }}
-                    onPress={() => toggle(l.id, contains)}
-                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                  >
-                    <Ionicons
-                      name={contains ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={24}
-                      color={contains ? c.primary : c.placeholder}
-                    />
-                    <Text style={styles.rowName} numberOfLines={1}>
-                      {l.name}
-                    </Text>
-                    <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
-                  </Pressable>
-                );
-              })}
+                {(lists ?? []).map((l) => {
+                  const contains = !!l.contains;
+                  return (
+                    <Pressable
+                      key={l.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={l.is_group ? `${l.name}, ${t('groups.badge')}` : l.name}
+                      accessibilityState={{ selected: contains }}
+                      onPress={() => toggle(l, contains)}
+                      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                    >
+                      <Ionicons
+                        name={contains ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={24}
+                        color={contains ? c.primary : c.placeholder}
+                      />
+                      <Text style={styles.rowName} numberOfLines={1}>
+                        {l.name}
+                      </Text>
+                      {l.is_group ? <Ionicons name="people" size={16} color={c.muted} /> : null}
+                      <Text style={styles.count}>{t('lists.itemsCount', { count: l.items_count })}</Text>
+                    </Pressable>
+                  );
+                })}
               </ScrollView>
 
               {creating ? (
@@ -136,14 +146,13 @@ export function SaveToListSheet({ placeId, visible, onClose }: Props) {
             </>
           )}
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Modal>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    fill: { flex: 1 },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: c.background,

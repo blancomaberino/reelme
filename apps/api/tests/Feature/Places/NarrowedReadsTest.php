@@ -47,6 +47,8 @@ function placeOnEverySurface(User $me): Place
     MediaAsset::factory()->keyframe()->create(['source_post_id' => $share->source_post_id]);
     PlaceList::factory()->for($me)->public()->create()
         ->items()->create(['place_id' => $place->id, 'position' => 1]);
+    PlaceList::factory()->for($me)->create(['is_group' => true])
+        ->items()->create(['place_id' => $place->id, 'position' => 1]);
     Offer::factory()->active()->create(['place_id' => $place->id]);
     PlaceClaim::factory()->verified()->create(['place_id' => $place->id, 'user_id' => $me->id]);
 
@@ -60,7 +62,7 @@ function placeOnEverySurface(User $me): Place
 it('loads every column its response reads, and no large one it does not', function (string $url) {
     $me = User::factory()->create(['is_public' => true, 'username' => 'narrow']);
     placeOnEverySurface($me);
-    $url = strtr($url, ['{place}' => Place::sole()->id, '{list}' => PlaceList::sole()->id, '{slug}' => PlaceList::sole()->public_slug, '{share}' => Share::sole()->id, '{influencer}' => Share::sole()->sourcePost->influencer_id]);
+    $url = strtr($url, ['{place}' => Place::sole()->id, '{list}' => PlaceList::firstWhere('is_group', false)->id, '{slug}' => PlaceList::firstWhere('is_group', false)->public_slug, '{group}' => PlaceList::firstWhere('is_group', true)->id, '{share}' => Share::sole()->id, '{influencer}' => Share::sole()->sourcePost->influencer_id]);
     Sanctum::actingAs($me);
 
     // Aliases a query adds only on some surfaces (`distance`, `mine_saved`) are
@@ -76,15 +78,17 @@ it('loads every column its response reads, and no large one it does not', functi
     // A URL about one place loads that place whole.
     $onePlace = str_starts_with($url, 'places/');
     $large = [];
-    $unused = function (string $class, array $columns) use (&$large) {
-        $class::retrieved(function (Model $model) use (&$large, $columns) {
-            $large[$model::class] = array_intersect($columns, array_keys($model->getAttributes()));
+    // Every read counts, except in search: the engine the tests run on reads whole
+    // places to match them, which Meilisearch does not, so there only the last does.
+    $lastOnly = str_starts_with($url, 'search');
+    $unused = function (string $class, array $columns) use (&$large, $lastOnly) {
+        $class::retrieved(function (Model $model) use (&$large, $lastOnly, $columns) {
+            $found = array_values(array_intersect($columns, array_keys($model->getAttributes())));
+            $large[$model::class] = $lastOnly ? $found : [...$large[$model::class] ?? [], ...$found];
         });
     };
     $unused(SourcePost::class, ['transcript_json']);
     if (! $onePlace) {
-        // Only the last read counts: the search engine the tests run on reads whole
-        // places to match them, which Meilisearch does not, before the listing does.
         $unused(Place::class, ['gallery_json', 'google_reviews_json']);
         $unused(PlaceSource::class, ['extraction_snapshot_json']);
     }
@@ -109,6 +113,8 @@ it('loads every column its response reads, and no large one it does not', functi
     'a user\'s places' => ['users/narrow/places'],
     'an influencer\'s places' => ['influencers/{influencer}/places'],
     'my list' => ['me/lists/{list}'],
+    'my group' => ['me/lists/{group}'],
+    'a group\'s map' => ['map/places?bbox=-179,-80,179,80&zoom=16&list={group}'],
     'a public list' => ['lists/{slug}'],
     'feed' => ['feed'],
     'profile' => ['users/narrow'],

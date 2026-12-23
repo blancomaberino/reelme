@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 import { Alert } from 'react-native';
@@ -171,6 +171,23 @@ it('abandons cleanly and forgets what was typed', () => {
   expect(mock.history.delete).toHaveLength(0);
 });
 
+it('offers no way to cancel a deletion that was already sent', async () => {
+  let answer: (reply: [number, object]) => void = () => {};
+  mock.onDelete('/me').reply(() => new Promise((resolve) => (answer = resolve)));
+  render(<PrivacyScreen />, { wrapper: Providers });
+  typeConfirmation();
+  fireEvent.press(screen.getByTestId('privacy-delete-confirm'));
+  await waitFor(() => expect(mock.history.delete).toHaveLength(1));
+
+  expect(screen.getByTestId('privacy-delete-cancel').props.accessibilityState.disabled).toBe(true);
+  // Android's back button reaches the sheet through here.
+  act(() => screen.UNSAFE_getByProps({ animationType: 'slide', visible: true }).props.onRequestClose());
+  expect(screen.getByTestId('privacy-delete-confirm-input')).toBeOnTheScreen();
+
+  answer([200, { data: { status: 'scheduled', purge_at: '2026-08-20T00:00:00+00:00', grace_days: 14 }, meta: {} }]);
+  await waitFor(() => expect(useSessionStore.getState().status).toBe('guest'));
+});
+
 it('keeps the session when the server refuses the delete', async () => {
   // The failure that matters: signing someone out of an account that still
   // exists, while telling them it is gone, is worse than the error itself.
@@ -193,6 +210,24 @@ it('keeps the session when the server refuses the delete', async () => {
   // stopped here would leave a signed-in user silently push-deaf.
   expect(unregisterPush).toHaveBeenCalled();
   await waitFor(() => expect(registerForPush).toHaveBeenCalled());
+});
+
+it('does not wait for ever, nor claim a failure it cannot know about', async () => {
+  jest.mocked(unregisterPush).mockReturnValueOnce(new Promise(() => {}));
+  jest.mocked(registerForPush).mockReturnValueOnce(new Promise(() => {}));
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mock.onDelete('/me').timeout();
+  render(<PrivacyScreen />, { wrapper: Providers });
+  typeConfirmation();
+  jest.useFakeTimers();
+
+  fireEvent.press(screen.getByTestId('privacy-delete-confirm'));
+  await act(() => jest.advanceTimersByTimeAsync(6_000));
+  jest.useRealTimers();
+
+  await waitFor(() => expect(alert.mock.calls[0]?.[0]).toBe('We don’t know if your account was deleted'));
+  expect(mock.history.delete[0].timeout).toBeGreaterThan(0);
+  expect(screen.queryByTestId('privacy-delete-confirm-input')).toBeNull();
 });
 
 it('forgets the typed word after a FAILED delete, not just after cancel', async () => {

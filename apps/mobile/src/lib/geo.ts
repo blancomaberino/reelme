@@ -14,8 +14,17 @@ export type Bbox = [number, number, number, number];
 
 const LAT_LIMIT = 85; // Web-Mercator practical limit (the API rejects beyond this).
 
+/** Just under the span the API refuses (90°), so rounding cannot reach it. */
+const MAX_SPAN = 89.9;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** The region a native map reports. Android subtracts the west edge from the east one
+ *  and stops there, so a view across the 180° meridian arrives 360° too narrow. */
+export function reportedRegion(region: Region): Region {
+  return region.longitudeDelta < 0 ? { ...region, longitudeDelta: region.longitudeDelta + 360 } : region;
 }
 
 /** Slippy-map zoom from the visible longitude span. */
@@ -71,6 +80,34 @@ export function quantizeBbox(bbox: Bbox, band: number): string {
   return bbox.map((v) => snap(v).toFixed(5)).join(',');
 }
 
+/** The box, or every longitude once it reaches the 180° meridian: the API takes no
+ *  box across it, and stopping there loses what is seen on the other side. */
+function allTheWayRound([minLng, minLat, maxLng, maxLat]: Bbox): Bbox {
+  return minLng <= -180 || maxLng >= 180 ? [-180, minLat, 180, maxLat] : [minLng, minLat, maxLng, maxLat];
+}
+
+/** The box, cut down around the region's centre where it is wider than {@link MAX_SPAN}.
+ *  That leaves no margin for a small pan, which may show a bare edge until the next one. */
+function middleOf([minLng, minLat, maxLng, maxLat]: Bbox, { longitude, latitude }: Region): Bbox {
+  const half = MAX_SPAN / 2;
+  return [
+    Math.max(minLng, longitude - half),
+    Math.max(minLat, latitude - half),
+    Math.min(maxLng, longitude + half),
+    Math.min(maxLat, latitude + half),
+  ];
+}
+
+/** No map shows anything past {@link LAT_LIMIT}, so nothing is missing there. */
+function covers([minLng, minLat, maxLng, maxLat]: Bbox, seen: Bbox): boolean {
+  return (
+    minLng <= seen[0] &&
+    minLat <= Math.max(seen[1], -LAT_LIMIT) &&
+    maxLng >= seen[2] &&
+    maxLat >= Math.min(seen[3], LAT_LIMIT)
+  );
+}
+
 export type MapQuery = {
   /** Padded, clamped bbox to actually request. */
   bbox: Bbox;
@@ -79,14 +116,24 @@ export type MapQuery = {
   band: number;
   /** Stable cache-key fragment. */
   quantized: string;
+  /** Some of what is on screen is outside `bbox`: finding nothing says nothing about it. */
+  partial: boolean;
 };
 
-/** Everything the map data hook needs, derived from the current region. */
-export function mapQueryFor(region: Region): MapQuery {
+/**
+ * Everything the map data hook needs, derived from the current region.
+ *
+ * `ofList`: a list's own places bound the answer, so the API takes any width. For
+ * anything else a map zoomed out too far asks for the middle of what it shows,
+ * rather than for a box that is refused every time.
+ */
+export function mapQueryFor(region: Region, ofList: boolean): MapQuery {
   const zoom = zoomFromRegion(region);
   const band = zoomBand(zoom);
-  const bbox = padBbox(regionToBbox(region));
-  return { bbox, zoom: band, band, quantized: quantizeBbox(bbox, band) };
+  const seen = regionToBbox(region);
+  const padded = padBbox(seen);
+  const bbox = ofList ? allTheWayRound(padded) : middleOf(padded, region);
+  return { bbox, zoom: band, band, quantized: quantizeBbox(bbox, band), partial: !ofList && !covers(bbox, seen) };
 }
 
 /** `minLng,minLat,maxLng,maxLat` query-string value for the API. */

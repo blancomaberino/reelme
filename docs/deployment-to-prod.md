@@ -138,10 +138,13 @@ Detail and questionnaire answers: [`apps/mobile/docs/store-readiness.md`](../app
       record, and an App Store Connect API key (or app-specific password). Fill
       `submit.production.ios` in `eas.json`, which is currently `{}`.
 - [ ] **Google** — Play Console app record, service-account JSON key with release
-      permission. Fill `submit.production.android`.
+      permission, uploaded to EAS and downloaded outside the repo.
+      `submit.production.android` is already filled.
+- [ ] **Firebase (Android push)** — `google-services.json` as the EAS file variable
+      `GOOGLE_SERVICES_JSON`, and an FCM v1 service-account key in `eas credentials`.
 - [ ] **Sentry** — `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` as EAS
       secrets, plus `EXPO_PUBLIC_SENTRY_DSN`.
-- [ ] **`GOOGLE_MAPS_ANDROID_KEY`.**
+- [ ] **`GOOGLE_MAPS_ANDROID_KEY`**, restricted as store-readiness.md §6 says.
 - [ ] **Fill both privacy questionnaires** — App Store Connect and the Play
       Data Safety form — from store-readiness.md §3. Read the correction
       notes under that table before answering — they exist because that table
@@ -201,7 +204,8 @@ notice.
 | **The scheduler cron, for `queue:prune-failed`** | `failed_jobs.exception` holds a full stack trace and `payload` the job's arguments — the same request data the policy's 14 days cover, in a table nothing else prunes and `DELETE /me` never reaches. Without cron the window is true of the files and false of the database | Nothing. `select min(failed_at) from failed_jobs` older than 14 days |
 | **`zend.exception_ignore_args=On` in the deployed php.ini** | PHP's default is `Off` on many distros (this dev host included; the Sail image happens to suppress args). With it Off, any exception that escapes as a 500 renders its stack trace **with argument values** into `storage/logs/laravel-*.log` — including whatever was passed to `AgeCheck::enforce()`, the date of birth the privacy policy says is never stored. Refused signups no longer report at all (`bootstrap/app.php`), so this is the residual path: an unexpected 500 raised anywhere below the same call | Nothing. And check the RIGHT SAPI: `php -i` reports the CLI's ini, while the stack traces that would carry a date of birth are written by **PHP-FPM**, which loads its own `php.ini` (plus any `php_admin_value` in the pool config). Use `<?php phpinfo();` through the web server, or `php-fpm -i \| grep exception_ignore_args`, then grep the logs for a `'YYYY-MM-DD'` literal inside a `#0` frame |
 | **`SENTRY_ORG` / `SENTRY_PROJECT`** | The config plugin is not registered and **the build still succeeds** | Nothing — no crash reports ever arrive |
-| **`GOOGLE_MAPS_ANDROID_KEY`** | Android renders a blank map. iOS uses Apple Maps and is unaffected | Only on Android — invisible on the platform you will test first |
+| **`GOOGLE_MAPS_ANDROID_KEY`** | Android renders a blank map. iOS uses Apple Maps and is unaffected | Unset, a production Android build fails and says so. A key Google rejects still shows only as a blank map, on Android |
+| **`GOOGLE_SERVICES_JSON`** | The Android build succeeds and gets no push at all | Nothing. Send one to a real Android phone |
 | **`CACHE_STORE=file` on >1 app server** | Every `onOneServer()` command runs once **per server**, the monthly payout run included | Duplicate payouts |
 | **PostGIS missing after a restore** | Correct results, seq-scanning forever | Latency, eventually |
 | **Legal identity vars unset** | `/privacy` and `/terms` return 503 | App Review opens the policy URL. This one is loud, but it is loud *at the reviewer* |

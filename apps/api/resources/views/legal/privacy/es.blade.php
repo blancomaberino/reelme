@@ -55,6 +55,10 @@
     Foto, biografía, fecha de nacimiento, país, idioma y tus listas de temas y comidas favoritas. Todo esto es
     opcional, lo editás vos y podés borrarlo cuando quieras. Tu perfil puede ser público o privado; vos elegís.
   </p>
+  <p>
+    Si te sumás a un <strong>grupo</strong>, sus integrantes ven tu nombre, tu usuario y los lugares y notas que
+    agregás ahí, aunque tu perfil sea privado. La app te lo avisa antes de sumarte.
+  </p>
 
   <h3>Tus tarjetas (opcional)</h3>
   <p>
@@ -307,7 +311,7 @@
   <ul>
     <li>
       <strong>Se elimina</strong> tu perfil, tu foto, las tarjetas que marcaste, tus tokens de redes vinculadas, tus dispositivos y
-      sesiones, tus notificaciones, tus seguidores y seguidos, tus reseñas, tus listas, tus etiquetas
+      sesiones, tus notificaciones, tus seguidores y seguidos, tus reseñas, tus listas personales, tus etiquetas
       privadas, tus reportes (y los que te mencionan), tus invitaciones, tus reclamos de perfil o local,
       tus publicaciones compartidas que no llegaron a publicarse junto con sus archivos, y tu copia de datos
       exportada. También se te quita del buscador de personas.
@@ -316,6 +320,11 @@
       <strong>Se anonimiza</strong> lo que ya es parte del registro de un lugar: las correcciones que
       sugeriste sobre un local siguen existiendo para ese local, pero dejan de estar asociadas a tu nombre,
       y el texto libre que hayas escrito se borra.
+    </li>
+    <li>
+      <strong>Pasa a otra persona</strong> cada grupo que creaste y en el que haya alguien más: sigue
+      existiendo, con su nombre y sus lugares, a cargo de otro integrante. Tu nombre y las notas que
+      escribiste en cualquier grupo se borran.
     </li>
     <li>
       <strong>Se conserva</strong> el registro de canjes, pagos y asientos contables, sin tu perfil asociado,

@@ -14,6 +14,18 @@ export interface PlaceListSummary {
    */
   public_slug: string | null;
   is_public: boolean;
+  /**
+   * Shared by several people who all add places to it. Fixed at creation, and never public.
+   */
+  is_group: boolean;
+  /**
+   * What the viewer is to this list. Null for a stranger reading a public one.
+   */
+  role: 'owner' | 'member' | null;
+  /**
+   * Groups only: the people in it the viewer can see, themselves and the owner included.
+   */
+  members_count?: number;
   items_count: number;
   /**
    * Present only when the index was queried with ?contains={placeId}.

@@ -5,15 +5,16 @@ namespace App\Http\Requests;
 use App\Http\Requests\Concerns\ParsesNearPoint;
 use App\Models\Dish;
 use App\Repositories\Contracts\PaymentCardRepository;
+use App\Services\Map\MapViewport;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Validator;
 
 /**
  * Validates a map viewport query (T-029, 03 §3.3). `bbox` arrives as a
  * comma-joined `minLng,minLat,maxLng,maxLat`; it is split here into named,
  * range-checked fields. A bbox crossing the antimeridian (minLng > maxLng) is
- * rejected for M2 — see MapController.
+ * rejected for M2 — see MapController. How wide it may be depends on what else
+ * bounds the answer: {@see MapViewport::respond()}.
  */
 class MapPlacesRequest extends FormRequest
 {
@@ -100,22 +101,5 @@ class MapPlacesRequest extends FormRequest
             // two endpoints, two stories about it.
             ...$this->nearMessages(),
         ];
-    }
-
-    public function withValidator(Validator $validator): void
-    {
-        // A globe-spanning bbox makes ST_MakeEnvelope(...)::geography an invalid
-        // (too-large) polygon → a DB error. The map is for local browsing, so cap
-        // the span well below a hemisphere.
-        $validator->after(function ($v) {
-            if (! $v->errors()->isEmpty()) {
-                return;
-            }
-            $lngSpan = abs((float) $this->input('maxLng') - (float) $this->input('minLng'));
-            $latSpan = abs((float) $this->input('maxLat') - (float) $this->input('minLat'));
-            if ($lngSpan > 90 || $latSpan > 90) {
-                $v->errors()->add('bbox', 'The viewport is too large; zoom in.');
-            }
-        });
     }
 }

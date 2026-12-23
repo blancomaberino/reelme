@@ -13,10 +13,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $place_id
  * @property string|null $note
  * @property int $position
+ * @property int|null $added_by_user_id who put it there; set only in a group
  */
 class PlaceListItem extends Model
 {
-    protected $fillable = ['place_id', 'note', 'position'];
+    protected $fillable = ['place_id', 'note', 'position', 'added_by_user_id'];
 
     protected function casts(): array
     {

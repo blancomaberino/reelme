@@ -2,6 +2,7 @@
 
 namespace App\Services\Gdpr;
 
+use App\Models\PlaceList;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -130,6 +131,7 @@ class UserDataExporter
             'shares' => $this->shares($user),
             'places' => $this->places($user),
             'lists' => $this->lists($user),
+            'groups' => $this->groups($user),
             'place_tags' => $this->placeTags($user),
             'reviews' => $this->reviews($user),
             'place_edit_suggestions' => $this->placeEditSuggestions($user),
@@ -244,7 +246,7 @@ class UserDataExporter
         return DB::table('place_lists')
             ->where('user_id', $user->id)
             ->orderBy('id')
-            ->get(['id', 'name', 'is_public', 'public_slug', 'created_at'])
+            ->get(['id', 'name', 'is_public', 'is_group', 'public_slug', 'created_at'])
             ->map(function ($list) {
                 $row = (array) $list;
                 $row['places'] = DB::table('place_list_items')
@@ -256,6 +258,38 @@ class UserDataExporter
                 return $row;
             })
             ->all();
+    }
+
+    /**
+     * Groups they joined, and what THEY put in any group; the rest is other
+     * people's. Groups they own are under `lists`. One they are no longer in has no
+     * name here: it may have been given another since, which is not theirs to read.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function groups(User $user): array
+    {
+        $names = PlaceList::query()->accessibleBy($user)->pluck('name', 'id');
+
+        return [
+            'joined' => DB::table('place_list_members')
+                ->join('place_lists', 'place_list_members.place_list_id', '=', 'place_lists.id')
+                ->where('place_list_members.user_id', $user->id)
+                ->orderBy('place_list_members.id')
+                ->get(['place_lists.name as group', 'place_list_members.created_at as joined_at'])
+                ->map(fn ($row) => (array) $row)
+                ->all(),
+            'places_added' => DB::table('place_list_items')
+                ->join('places', 'place_list_items.place_id', '=', 'places.id')
+                ->where('place_list_items.added_by_user_id', $user->id)
+                ->orderBy('place_list_items.id')
+                ->get([
+                    'place_list_items.place_list_id as group', 'places.name as place',
+                    'place_list_items.note', 'place_list_items.created_at',
+                ])
+                ->map(fn ($row) => ['group' => $names[$row->group] ?? null] + (array) $row)
+                ->all(),
+        ];
     }
 
     /**

@@ -56,6 +56,10 @@
     optional, you edit it yourself, and you can clear it whenever you like. Your profile can be public or
     private — that is your choice.
   </p>
+  <p>
+    If you join a <strong>group</strong>, the people in it see your name, your username, and the places and notes
+    you add there, even if your profile is private. The app tells you so before you join.
+  </p>
 
   <h3>Your cards (optional)</h3>
   <p>
@@ -302,7 +306,7 @@
   <ul>
     <li>
       <strong>Deleted:</strong> your profile, your photo, the cards you checked, your linked-account tokens, your devices and
-      sessions, your notifications, your followers and follows, your reviews, your lists, your private tags,
+      sessions, your notifications, your followers and follows, your reviews, your personal lists, your private tags,
       your reports (and any that name you), your invitations, your profile and venue claims, any posts you shared
       that never published along with their files, and your exported data archive. You are also removed from
       people search.
@@ -311,6 +315,11 @@
       <strong>Anonymised:</strong> whatever has become part of a venue's record. Corrections you suggested
       about a venue continue to exist for that venue, but stop being attached to your name, and any free text
       you wrote is erased.
+    </li>
+    <li>
+      <strong>Passed to somebody else:</strong> each group you started that has other people in it. It goes on,
+      with its name and its places, in the hands of another member. Your name and any notes you wrote in any
+      group are erased.
     </li>
     <li>
       <strong>Retained:</strong> redemption, payout and ledger records, with no profile attached, because the

@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useBlockUser } from '@/api/hooks/useBlocks';
 import { useFollow, useProfile, useUserLists, useUserPlaces } from '@/api/hooks/useProfile';
 import { Button } from '@/components/button';
 import { MyPlaceCard } from '@/components/place/my-place-card';
@@ -12,6 +11,8 @@ import { ProfileCounters } from '@/components/profile/profile-counters';
 import { ReportSheet } from '@/components/report-sheet';
 import { ScreenHeader } from '@/components/screen-header';
 import { useT } from '@/i18n';
+import { safeBack } from '@/lib/nav';
+import { useConfirmBlock } from '@/lib/use-confirm-block';
 import { useSessionStore } from '@/stores/session';
 import { type Palette, useColors } from '@/theme/colors';
 
@@ -28,7 +29,7 @@ export default function UserProfileScreen() {
   const { follow, unfollow } = useFollow();
   const [tab, setTab] = useState<Tab>('places');
   const [reportOpen, setReportOpen] = useState(false);
-  const block = useBlockUser();
+  const { confirmBlock: askToBlock, isPending: blocking } = useConfirmBlock();
   const { data: places } = useUserPlaces(username ?? null);
   const { data: lists } = useUserLists(username ?? null);
 
@@ -50,24 +51,9 @@ export default function UserProfileScreen() {
 
   const confirmBlock = () => {
     if (!profile) return;
-    // A plain alert rather than a typed word (that is reserved for the
-    // irreversible account deletion): this is undoable from Settings, and the
-    // copy says so.
-    Alert.alert(t('block.confirmTitle', { name: profile.username }), t('block.confirmBody'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('block.action'),
-        style: 'destructive',
-        onPress: () =>
-          block.mutate(profile.username, {
-            // Back to where they came from: this profile is a 404 for them now,
-            // so staying on it would show an error screen as the result of a
-            // successful action.
-            onSuccess: () => (router.canGoBack() ? router.back() : router.replace('/(main)/map')),
-            onError: () => Alert.alert(t('block.failedTitle'), t('block.failedBody')),
-          }),
-      },
-    ]);
+    // Back to where they came from: this profile is a 404 for them now, so staying
+    // on it would show an error screen as the result of a successful action.
+    askToBlock(profile.username, safeBack);
   };
 
   // Report and block, together and one tap away. They answer different
@@ -87,7 +73,7 @@ export default function UserProfileScreen() {
   const initial = (profile?.name ?? profile?.username ?? '?').charAt(0).toUpperCase();
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title={profile ? `@${profile.username}` : ''}
@@ -100,7 +86,7 @@ export default function UserProfileScreen() {
               accessibilityLabel={t('profileUser.more')}
               accessibilityHint={t('profileUser.more.hint')}
               onPress={openMenu}
-              disabled={block.isPending}
+              disabled={blocking}
               hitSlop={12}
               testID="profile-menu"
             >

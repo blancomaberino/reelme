@@ -11,6 +11,7 @@ import { getToken, setToken } from '@/api/token';
 import { queryPersister } from '@/lib/query-persist';
 import { useSessionStore } from '@/stores/session';
 import { useSettingsStore } from '@/stores/settings';
+import { useUiStore } from '@/stores/ui';
 
 import { mockAsyncStorage } from '../../../../jest.setup';
 
@@ -91,4 +92,15 @@ it("forgets which cards the person uses, so the next one on this phone doesn't s
 
   expect(useSettingsStore.getState().myCards).toEqual([]);
   await waitFor(async () => expect(await SecureStore.getItemAsync('my_cards')).toBeNull());
+});
+
+it('forgets a group invite the account had opened, so the next one is not asked to answer it', async () => {
+  useUiStore.getState().setPendingGroupInvite('tok_invite');
+
+  const { result } = renderHook(() => useLogout(), { wrapper });
+  await act(async () => {
+    await result.current.mutateAsync();
+  });
+
+  await waitFor(() => expect(useUiStore.getState().pendingGroupInvite).toBeNull());
 });

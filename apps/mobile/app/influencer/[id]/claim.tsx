@@ -47,7 +47,7 @@ export default function ClaimInfluencerScreen() {
   const verify = () => submit.mutate({ method: 'bio_code', verify: true });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title={t('influencer.claim.title')} />
 
