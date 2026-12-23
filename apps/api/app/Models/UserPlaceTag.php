@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Owner-scoped personal annotation; distinct from the public discovery tags
  * (App\Models\Tag, materialized from extraction). These are NEVER surfaced to
  * other users or aggregated into the global/AI tag taxonomy. `user_id`/`place_id`
- * are set explicitly by the controller (route-scoped), not mass-assignable.
+ * are set by the repository, never mass-assigned.
  *
  * @property int $id
  * @property int $user_id

@@ -9,12 +9,6 @@ use Illuminate\Support\Collection;
 
 final class EloquentTagRepository implements TagRepository
 {
-    /**
-     * `places_count` again, for the WHERE, where Postgres does not know the alias.
-     * It must count what {@see matching()} counts, or pages skip and repeat tags.
-     */
-    private const COUNT_EXPR = "(select count(*) from place_tag join places on places.id = place_tag.place_id where place_tag.tag_id = tags.id and places.status in ('pending', 'active') and places.merged_into_place_id is null)";
-
     public function alphabetical(string $prefix, int $take, ?array $after = null): Collection
     {
         return $this->matching($prefix)
@@ -27,8 +21,10 @@ final class EloquentTagRepository implements TagRepository
 
     public function mostUsed(string $prefix, int $take, ?array $after = null): Collection
     {
-        return $this->matching($prefix)
-            ->when($after !== null, fn ($q) => $q->whereRaw('('.self::COUNT_EXPR.', id) < (?, ?)', $after))
+        // Wrapped, so the count is a column the WHERE can use as well.
+        return Tag::query()
+            ->fromSub($this->matching($prefix), 'tags')
+            ->when($after !== null, fn ($q) => $q->whereRaw('(places_count, id) < (?, ?)', $after))
             ->orderByDesc('places_count')
             ->orderByDesc('id')
             ->limit($take)

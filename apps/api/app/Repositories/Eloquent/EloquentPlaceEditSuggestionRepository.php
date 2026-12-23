@@ -3,7 +3,6 @@
 namespace App\Repositories\Eloquent;
 
 use App\Enums\ClaimStatus;
-use App\Models\PlaceClaim;
 use App\Models\PlaceEditSuggestion;
 use App\Models\User;
 use App\Repositories\Contracts\PlaceEditSuggestionRepository;
@@ -15,9 +14,8 @@ final class EloquentPlaceEditSuggestionRepository implements PlaceEditSuggestion
     {
         return PlaceEditSuggestion::query()
             ->pending()
-            ->whereIn('place_id', PlaceClaim::query()
+            ->whereIn('place_id', $operator->placeClaims()
                 ->select('place_id')
-                ->where('user_id', $operator->id)
                 ->where('status', ClaimStatus::Verified))
             ->with('place:id,name,slug')
             ->orderByDesc('id')

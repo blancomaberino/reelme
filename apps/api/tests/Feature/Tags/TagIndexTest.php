@@ -9,6 +9,25 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+/**
+ * Every row of a tag list, walked one per page. Stops well past the few tags a
+ * test makes, so a cursor that never ends fails instead of hanging.
+ *
+ * @return list<array<string, mixed>>
+ */
+function tagsOneByOne(string $query): array
+{
+    $rows = [];
+    $cursor = '';
+    do {
+        $page = test()->getJson("/api/v1/tags?limit=1&{$query}&cursor=".urlencode($cursor))->assertOk();
+        array_push($rows, ...$page->json('data'));
+        $cursor = $page->json('meta.pagination.next_cursor');
+    } while ($cursor !== null && count($rows) < 10);
+
+    return $rows;
+}
+
 it('lists tags alphabetically in the {data, meta} envelope', function () {
     Tag::factory()->ofKind(TagKind::Cuisine)->create(['name' => 'Noodles', 'slug' => 'noodles']);
     Tag::factory()->ofKind(TagKind::Vibe)->create(['name' => 'Casual', 'slug' => 'casual']);
@@ -121,13 +140,7 @@ it('counts only places people can see, and pages the popular list by that same c
     $none->places()->attach($unseen);
     $two->places()->attach($visible->pluck('id'));
 
-    $rows = [];
-    $cursor = '';
-    do {
-        $page = $this->getJson('/api/v1/tags?popular=1&limit=1&cursor='.urlencode($cursor))->assertOk();
-        array_push($rows, ...$page->json('data'));
-        $cursor = $page->json('meta.pagination.next_cursor');
-    } while ($cursor !== null && count($rows) < 10);
+    $rows = tagsOneByOne('popular=1');
 
     expect(array_column($rows, 'places_count', 'slug'))
         ->toBe(['two-visible' => 2, 'one-visible' => 1, 'only-hidden' => 0])
@@ -139,14 +152,7 @@ it('keeps the search on every page of it', function (string $popular) {
         Tag::factory()->create(['slug' => $slug, 'name' => ucfirst($slug)]);
     }
 
-    $slugs = [];
-    $cursor = '';
-    do {
-        $page = $this->getJson("/api/v1/tags?q=past&limit=1{$popular}&cursor=".urlencode($cursor))->assertOk();
-        array_push($slugs, ...array_column($page->json('data'), 'slug'));
-        $cursor = $page->json('meta.pagination.next_cursor');
-    } while ($cursor !== null && count($slugs) < 10);
-
+    $slugs = array_column(tagsOneByOne("q=past{$popular}"), 'slug');
     sort($slugs);
     expect($slugs)->toBe(['pasta', 'pasta-seca', 'pastel']);
 })->with(['by name' => [''], 'most used' => ['&popular=1']]);

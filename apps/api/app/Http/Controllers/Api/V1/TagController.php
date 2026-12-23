@@ -26,17 +26,20 @@ class TagController extends Controller
         $sort = $popular ? 'tags-popular' : 'tags-alpha';
         $cursor = KeysetCursor::decode($request->validated('cursor'), $sort, 2);
 
-        $page = $popular
-            ? KeysetPage::fetch($request->limit(), $sort,
-                fn (Tag $last) => [(int) $last->places_count, $last->id],
-                fn (int $take) => $tags->mostUsed($prefix, $take, $cursor === null
-                    ? null
-                    : [KeysetCursor::intKey($cursor[0]), KeysetCursor::intKey($cursor[1])]))
-            : KeysetPage::fetch($request->limit(), $sort,
-                fn (Tag $last) => [$last->slug, $last->id],
-                fn (int $take) => $tags->alphabetical($prefix, $take, $cursor === null
-                    ? null
-                    : [(string) $cursor[0], KeysetCursor::intKey($cursor[1])]));
+        $rows = $popular
+            ? fn (int $take) => $tags->mostUsed($prefix, $take, $cursor === null
+                ? null
+                : [KeysetCursor::intKey($cursor[0]), KeysetCursor::intKey($cursor[1])])
+            : fn (int $take) => $tags->alphabetical($prefix, $take, $cursor === null
+                ? null
+                : [(string) $cursor[0], KeysetCursor::intKey($cursor[1])]);
+
+        $page = KeysetPage::fetch(
+            $request->limit(),
+            $sort,
+            fn (Tag $last) => [$popular ? (int) $last->places_count : $last->slug, $last->id],
+            $rows,
+        );
 
         return ApiResponse::page(TagResource::collection($page->items), $page);
     }
