@@ -6,6 +6,8 @@ use App\Http\Requests\Concerns\ParsesNearPoint;
 use App\Models\Dish;
 use App\Repositories\Contracts\PaymentCardRepository;
 use App\Services\Map\MapViewport;
+use App\Support\Places\PlaceFilters;
+use DateTimeInterface;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -83,6 +85,20 @@ class MapPlacesRequest extends FormRequest
             // Restrict the map to a single owned place list (T-062 → map filter).
             'list' => ['nullable', 'integer'],
         ];
+    }
+
+    /** `$at` is the response's one clock, for "open now". */
+    public function filters(DateTimeInterface $at): PlaceFilters
+    {
+        return new PlaceFilters(
+            cuisine: $this->validated('cuisine') ?: null,
+            priceRange: $this->validated('price_range') === null ? null : (int) $this->validated('price_range'),
+            tags: array_values($this->validated('tags') ?? []),
+            card: (string) $this->validated('card'),
+            cards: array_values($this->validated('cards') ?? []),
+            dish: (string) $this->validated('dish'),
+            openAt: $this->validated('open_now') ? $at : null,
+        );
     }
 
     /**

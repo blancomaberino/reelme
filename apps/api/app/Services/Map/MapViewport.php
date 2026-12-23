@@ -5,24 +5,19 @@ namespace App\Services\Map;
 use App\Http\ApiResponse;
 use App\Http\Requests\MapPlacesRequest;
 use App\Http\Resources\Concerns\ResolvesThumbnail;
-use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Place;
+use App\Repositories\Contracts\PlaceMapRepository;
+use App\Support\Places\MapArea;
+use App\Support\Places\PlaceScope;
 use Carbon\CarbonInterface;
-use Closure;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Viewport → pins/clusters engine (extracted from MapController for T-036 so
  * the profile/influencer public maps answer with the exact same shape).
  * Below zoom 15 points are grid-clustered (`ST_SnapToGrid`); at/above 15 raw pins
- * are returned. The bbox predicate uses `&&` on the `geography` column so the GIST
- * index is hit, except for a list: see {@see box()}.
- *
- * An optional `$constrain` closure scopes the visible-places base query (e.g.
- * "places evidenced by this user's published shares").
+ * are returned. Whose places they are is the caller's to say, in a {@see PlaceScope}.
  */
 class MapViewport
 {
@@ -41,125 +36,43 @@ class MapViewport
     /** Widest box, in degrees each way, when nothing but the box bounds the answer. */
     private const MAX_SPAN = 90;
 
-    /**
-     * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
-     * @param  bool  $ofList  $constrain holds the answer to one list the caller may
-     *                        open. Its places can be oceans apart, so the box may be
-     *                        as wide as it takes. For the caller that looked the list
-     *                        up to say, never for a request that merely names one.
-     */
-    public function respond(MapPlacesRequest $request, ?Closure $constrain = null, bool $ofList = false): JsonResponse
-    {
-        $edges = array_map(fn (string $edge): float => (float) $request->validated($edge), ['minLng', 'minLat', 'maxLng', 'maxLat']);
-        $box = $this->box($edges, $ofList);
-        $zoom = (int) $request->validated('zoom');
+    public function __construct(private readonly PlaceMapRepository $places) {}
 
-        // ONE instant for the open/closed question. There were THREE `now()`
-        // reads in a single request — one per `baseQuery()`, which is built
-        // twice (for the count and for the rows), plus one in whichever response
-        // path ran — so a request that straddled a minute boundary could return
-        // a `total_in_bbox` that counted a place the rows omitted, or a pin whose
-        // `open_state` said "Abierto" while the `?open_now=1` filter had just
-        // stopped selecting it. Exactly the kind of disagreement nobody can
-        // reproduce afterwards.
-        //
-        // Scoped to open/closed deliberately, and review corrected an earlier
-        // "one instant for the whole response" that claimed more: the offer
-        // window inside `selectPinFields()` still reads the clock for
-        // `has_active_offer`. Harmless, because nothing in the payload compares
-        // against it — but the claim to make is the one that is true.
+    public function respond(MapPlacesRequest $request, PlaceScope $scope): JsonResponse
+    {
+        // One clock for the count, the rows and each pin's open or closed. With one
+        // each, a request that crossed a minute could count a place it left out.
         $at = now();
+        $area = new MapArea(
+            (float) $request->validated('minLng'),
+            (float) $request->validated('minLat'),
+            (float) $request->validated('maxLng'),
+            (float) $request->validated('maxLat'),
+            $scope,
+            $request->filters($at),
+        );
 
-        $total = $this->baseQuery($request, $box, $constrain, $at)->count();
-
-        return $zoom >= self::CLUSTER_ZOOM_CUTOFF
-            ? $this->pinsResponse($request, $box, $constrain, $zoom, $total, $at)
-            : $this->clusteredResponse($request, $box, $constrain, $zoom, $total, $at);
-    }
-
-    /**
-     * "Inside the box", as SQL and its bindings.
-     *
-     * On the sphere a box too wide is an invalid polygon: PostGIS fails, or answers
-     * nothing. Hence the cap, which also keeps one request from reading the whole
-     * table. A list's own rows already bound it, so there the box is compared flat,
-     * where any width is a plain rectangle and the index is not needed.
-     *
-     * @param  list<float>  $edges  west, south, east, north
-     * @return array{string, list<float>}
-     */
-    private function box(array $edges, bool $ofList): array
-    {
-        if ($ofList) {
-            return ['location::geometry && ST_MakeEnvelope(?, ?, ?, ?, 4326)', $edges];
-        }
-
-        [$west, $south, $east, $north] = $edges;
-        if (max($east - $west, $north - $south) > self::MAX_SPAN) {
+        // Keeps one request from reading the whole table. A list's own rows bound it,
+        // and its places can be oceans apart.
+        if ($scope->list === null && $area->span() > self::MAX_SPAN) {
             throw ValidationException::withMessages(['bbox' => 'The viewport is too large; zoom in.']);
         }
 
-        return ['location && ST_MakeEnvelope(?, ?, ?, ?, 4326)::geography', $edges];
-    }
-
-    /**
-     * The filtered, bbox-scoped base query over visible places. Kept as a builder
-     * so both the count and the pin/cluster paths share one definition.
-     *
-     * @param  array{string, list<float>}  $box  from {@see box()}
-     * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
-     */
-    private function baseQuery(MapPlacesRequest $request, array $box, ?Closure $constrain, CarbonInterface $at): PlaceQueryBuilder
-    {
-        $query = Place::query()
-            ->publiclyVisible()
-            ->whereRaw(...$box);
-
-        if ($cuisine = $request->validated('cuisine')) {
-            $query->where('cuisine_primary', $cuisine);
-        }
-        if ($price = $request->validated('price_range')) {
-            $query->where('price_range', (int) $price);
-        }
-
-        $tags = $request->validated('tags');
-        if (is_array($tags)) {
-            $query->allTagSlugs($tags);
-        }
-
-        if (($card = (string) ($request->validated('card') ?? '')) !== '') {
-            $query->withPaymentCard($card);
-        }
-        $query->withAnyPaymentCard(array_values($request->validated('cards') ?? []));
-
-        if (($dish = (string) ($request->validated('dish') ?? '')) !== '') {
-            $query->servingDish($dish);
-        }
-
-        // "…and open right now" (T-158). Applied on all three place surfaces;
-        // the reasoning lives once, on PlaceQueryBuilder::openNow().
-        if ($request->validated('open_now')) {
-            $query->openNow($at);
-        }
-
-        if ($constrain !== null) {
-            $constrain($query);
-        }
-
-        return $query;
-    }
-
-    /**
-     * @param  array{string, list<float>}  $box  from {@see box()}
-     * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
-     */
-    private function pinsResponse(MapPlacesRequest $request, array $box, ?Closure $constrain, int $zoom, int $total, CarbonInterface $at): JsonResponse
-    {
+        $zoom = (int) $request->validated('zoom');
         $near = $request->nearPoint();
-        $places = $this->selectPinFields($this->baseQuery($request, $box, $constrain, $at), $near)
-            ->orderByDesc('shares_count')
-            ->limit(self::PIN_CAP + 1)
-            ->get();
+        $total = $this->places->countIn($area);
+
+        return $zoom >= self::CLUSTER_ZOOM_CUTOFF
+            ? $this->pinsResponse($area, $near, $zoom, $total, $at)
+            : $this->clusteredResponse($area, $near, $zoom, $total, $at);
+    }
+
+    /**
+     * @param  array{lat: float, lng: float}|null  $near
+     */
+    private function pinsResponse(MapArea $area, ?array $near, int $zoom, int $total, CarbonInterface $at): JsonResponse
+    {
+        $places = $this->places->pinsIn($area, $near, self::PIN_CAP + 1);
 
         $truncated = $places->count() > self::PIN_CAP;
         $pins = $places->take(self::PIN_CAP)->map(fn (Place $p) => $this->pin($p, $near, $at))->all();
@@ -173,39 +86,12 @@ class MapViewport
     }
 
     /**
-     * @param  array{string, list<float>}  $box  from {@see box()}
-     * @param  (Closure(PlaceQueryBuilder): mixed)|null  $constrain
+     * @param  array{lat: float, lng: float}|null  $near
      */
-    private function clusteredResponse(MapPlacesRequest $request, array $box, ?Closure $constrain, int $zoom, int $total, CarbonInterface $at): JsonResponse
+    private function clusteredResponse(MapArea $area, ?array $near, int $zoom, int $total, CarbonInterface $at): JsonResponse
     {
         $cell = 360.0 / ((2 ** $zoom) * self::GRID_K);
-
-        // Aggregate the (already filtered) places onto a grid. Reuse the base
-        // builder's SQL + bindings so filters apply identically.
-        $base = $this->baseQuery($request, $box, $constrain, $at)->select('id')->addSelect(DB::raw('location::geometry AS geom'));
-        $sql = $base->toSql();
-        $bindings = $base->getBindings();
-
-        // Cap the number of cells (densest first) so an oversized bbox at low zoom
-        // can't force a full-table aggregation + singleton re-fetch.
-        $rows = DB::select(
-            "WITH in_bbox AS ({$sql})
-             SELECT ST_X(ST_SnapToGrid(geom, ?)) AS cell_x,
-                    ST_Y(ST_SnapToGrid(geom, ?)) AS cell_y,
-                    count(*) AS count,
-                    min(id) AS sample_id,
-                    ST_Y(ST_Centroid(ST_Collect(geom))) AS lat,
-                    ST_X(ST_Centroid(ST_Collect(geom))) AS lng,
-                    ST_XMin(ST_Extent(geom)) AS min_lng,
-                    ST_YMin(ST_Extent(geom)) AS min_lat,
-                    ST_XMax(ST_Extent(geom)) AS max_lng,
-                    ST_YMax(ST_Extent(geom)) AS max_lat
-             FROM in_bbox
-             GROUP BY cell_x, cell_y
-             ORDER BY count DESC
-             LIMIT ?",
-            [...$bindings, $cell, $cell, self::CELL_CAP + 1],
-        );
+        $rows = $this->places->cellsIn($area, $cell, self::CELL_CAP + 1);
 
         $truncated = count($rows) > self::CELL_CAP;
         $rows = array_slice($rows, 0, self::CELL_CAP);
@@ -235,17 +121,10 @@ class MapViewport
             ];
         }
 
-        $pins = [];
-        if ($singletonIds !== []) {
-            // The SAME viewer point as the unclustered path. A pin that carries a
-            // distance at zoom 15 and loses it at zoom 13 is a bug the user finds
-            // by pinching, and one nothing but a test at both zooms would catch.
-            $near = $request->nearPoint();
-            $pins = $this->selectPinFields(Place::query()->whereIn('id', $singletonIds), $near)
-                ->get()
-                ->map(fn (Place $p) => $this->pin($p, $near, $at))
-                ->all();
-        }
+        // Measured from the same point as the pins of a closer map.
+        $pins = $singletonIds === []
+            ? []
+            : $this->places->pins($singletonIds, $near)->map(fn (Place $p) => $this->pin($p, $near, $at))->all();
 
         return ApiResponse::item(['pins' => $pins, 'clusters' => $clusters], array_filter([
             'zoom' => $zoom,
@@ -253,43 +132,6 @@ class MapViewport
             'clustered' => true,
             'truncated' => $truncated ?: null,
         ], fn ($v) => $v !== null));
-    }
-
-    /**
-     * Everything {@see pin()} reads, selected in one query.
-     *
-     * Shared by both paths — the raw-pin response and the singleton cells the
-     * clustered response promotes to pins — because they render the SAME shape.
-     * When they each spelled it out, a field added to `pin()` was one edit away
-     * from being null on half the map.
-     *
-     * @param  array{lat: float, lng: float}|null  $near  the viewer's position,
-     *                                                    or null when they gave none
-     */
-    private function selectPinFields(PlaceQueryBuilder $query, ?array $near = null): PlaceQueryBuilder
-    {
-        // Distance is computed by POSTGIS, once per row in the same query — not
-        // in PHP per pin. At the pin cap that is the difference between one
-        // query and 300 haversines, and it is what lets a caller sort on it
-        // without a second pass.
-        //
-        // It is added AFTER the select, and that ordering is not cosmetic —
-        // see {@see PlaceQueryBuilder::withDistanceFrom()}, which is also the one
-        // place the alias and the `[lng, lat]` binding order are spelled.
-        $query = $query->selectSummary();
-
-        if ($near !== null) {
-            $query->withDistanceFrom($near);
-        }
-
-        return $query
-            ->withPoster(['influencer'])
-            ->with([
-                'tags' => fn ($q) => $q->select(['tags.id', 'tags.slug'])->orderByDesc('place_tag.confidence')->orderBy('slug'),
-            ])
-            // The offer badge (T-042, 03 §3.3) — shared with the my-places list
-            // so the two can never disagree about what "has an offer" means.
-            ->withActiveOfferFlag();
     }
 
     /**

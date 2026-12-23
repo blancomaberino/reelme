@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\ClaimStatus;
-use App\Enums\ShareStatus;
 use App\Http\ApiResponse;
 use App\Http\Controllers\Api\V1\Concerns\PaginatesPlaces;
 use App\Http\Controllers\Controller;
@@ -15,8 +14,11 @@ use App\Models\Place;
 use App\Models\PlaceListItem;
 use App\Models\PlaceSource;
 use App\Models\Share;
-use App\Models\Tag;
 use App\Models\User;
+use App\Repositories\Contracts\PlaceRepository;
+use App\Repositories\Contracts\TagRepository;
+use App\Support\Places\PlaceFilters;
+use App\Support\Places\PlaceOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -33,35 +35,15 @@ class MePlacesController extends Controller
 {
     use PaginatesPlaces;
 
+    public function __construct(private readonly PlaceRepository $places) {}
+
     public function index(PlaceListingRequest $request): JsonResponse
     {
         $user = $request->user();
-        $uid = $user->id;
 
         return $this->placeListResponse(
-            Place::query()->publiclyVisible()->mine($user),
             $request,
-            // Per-row provenance so the client knows how each place is "mine"
-            // and whether to show a "saved" marker.
-            [
-                // My latest published share to this place, if any (a hidden pin
-                // is excluded from the result set entirely, so no per-share
-                // dismissal check is needed here).
-                [
-                    '(select ps.share_id from place_sources ps '
-                    .'join shares s on s.id = ps.share_id '
-                    .'where ps.place_id = places.id and s.user_id = ? and s.status = ? '
-                    .'order by s.id desc limit 1) as mine_share_id',
-                    [$uid, ShareStatus::Published->value],
-                ],
-                // Whether it sits in any of my lists.
-                [
-                    'exists (select 1 from place_list_items pli '
-                    .'join place_lists pl on pl.id = pli.place_list_id '
-                    .'where pli.place_id = places.id and pl.user_id = ? and not pl.is_group) as mine_saved',
-                    [$uid],
-                ],
-            ],
+            fn (PlaceFilters $filters, PlaceOrder $order, int $take) => $this->places->collectionOf($user, $filters, $order, $take),
         );
     }
 
@@ -74,35 +56,9 @@ class MePlacesController extends Controller
      * places. Grouped by slug — the filter matches on slug, so a term that
      * exists under two kinds (e.g. "pizza" as cuisine and dish) is one entry.
      */
-    public function tags(Request $request): JsonResponse
+    public function tags(Request $request, TagRepository $tags): JsonResponse
     {
-        $user = $request->user();
-        // The exact ownership scope the list view applies, so the facet and the
-        // results can never disagree.
-        $mineIds = Place::query()->publiclyVisible()->mine($user)->select('places.id');
-
-        // Group by SLUG (not tag id): a slug that exists under two kinds is one
-        // row whose count is the DISTINCT number of my places carrying it — the
-        // same number filtering by that slug returns. Representative id/name/kind
-        // via min() keep the row deterministic.
-        $tags = Tag::query()
-            ->join('place_tag', 'place_tag.tag_id', '=', 'tags.id')
-            ->whereIn('place_tag.place_id', $mineIds)
-            ->groupBy('tags.slug')
-            ->select('tags.slug')
-            ->selectRaw('min(tags.id) as id')
-            ->selectRaw('min(tags.name) as name')
-            // Cast to text so it aggregates; twins of a slug share the same
-            // translation, so any representative is correct. The model's array
-            // cast decodes it back for localizedName().
-            ->selectRaw('min(tags.name_i18n::text) as name_i18n')
-            ->selectRaw('min(tags.kind) as kind')
-            ->selectRaw('count(distinct place_tag.place_id) as places_count')
-            ->orderByDesc('places_count')
-            ->orderBy('tags.slug')
-            ->get();
-
-        return ApiResponse::collection(TagResource::collection($tags));
+        return ApiResponse::collection(TagResource::collection($tags->inCollectionOf($request->user())));
     }
 
     /**
@@ -114,21 +70,7 @@ class MePlacesController extends Controller
      */
     public function facets(Request $request): JsonResponse
     {
-        $user = $request->user();
-
-        $distinct = fn (string $column): array => Place::query()
-            ->publiclyVisible()
-            ->mine($user)
-            ->whereNotNull("places.{$column}")
-            ->distinct()
-            ->orderBy("places.{$column}")
-            ->pluck("places.{$column}")
-            ->all();
-
-        return ApiResponse::item([
-            'countries' => $distinct('country_code'),
-            'types' => $distinct('cuisine_primary'),
-        ]);
+        return ApiResponse::item($this->places->facetsOf($request->user()));
     }
 
     /**

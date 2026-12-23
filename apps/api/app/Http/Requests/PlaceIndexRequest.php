@@ -5,6 +5,9 @@ namespace App\Http\Requests;
 use App\Http\Requests\Concerns\ParsesNearPoint;
 use App\Models\Dish;
 use App\Repositories\Contracts\PaymentCardRepository;
+use App\Support\Places\Nearby;
+use App\Support\Places\PlaceFilters;
+use DateTimeInterface;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -123,9 +126,27 @@ class PlaceIndexRequest extends FormRequest
         });
     }
 
-    public function radiusM(): int
+    public function filters(DateTimeInterface $at): PlaceFilters
     {
-        return (int) ($this->validated('radius_m') ?? self::DEFAULT_RADIUS_M);
+        return new PlaceFilters(
+            name: (string) $this->validated('q'),
+            tags: array_values($this->validated('tags') ?? []),
+            card: (string) $this->validated('card'),
+            cards: array_values($this->validated('cards') ?? []),
+            dish: (string) $this->validated('dish'),
+            openAt: $this->validated('open_now') ? $at : null,
+            influencerId: $this->validated('influencer_id') === null ? null : (int) $this->validated('influencer_id'),
+        );
+    }
+
+    /** Here the position also cuts: only what is around it. On the map it only measures. */
+    public function nearby(): ?Nearby
+    {
+        $point = $this->nearPoint();
+
+        return $point === null
+            ? null
+            : new Nearby($point, (int) ($this->validated('radius_m') ?? self::DEFAULT_RADIUS_M));
     }
 
     public function sort(): string

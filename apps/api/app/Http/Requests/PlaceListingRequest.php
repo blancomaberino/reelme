@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Models\Dish;
+use App\Support\Places\PlaceFilters;
+use DateTimeInterface;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -55,6 +57,19 @@ class PlaceListingRequest extends FormRequest
             'limit' => ['nullable', 'integer', 'between:1,100'],
             'cursor' => ['nullable', 'string', 'max:1024'],
         ];
+    }
+
+    public function filters(DateTimeInterface $at): PlaceFilters
+    {
+        return new PlaceFilters(
+            name: (string) $this->validated('q'),
+            country: $this->validated('country'),
+            cuisine: $this->validated('type'),
+            tags: array_values($this->validated('tags') ?? []),
+            dish: (string) $this->validated('dish'),
+            openAt: $this->validated('open_now') ? $at : null,
+            withOffer: (bool) $this->validated('has_offers'),
+        );
     }
 
     public function sort(): string

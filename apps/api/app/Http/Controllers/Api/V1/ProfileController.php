@@ -14,14 +14,17 @@ use App\Http\Resources\PlaceListResource;
 use App\Http\Resources\PublicUserResource;
 use App\Http\Resources\UserSummaryResource;
 use App\Models\Follow;
-use App\Models\Place;
 use App\Models\User;
 use App\Repositories\Contracts\FollowRepository;
 use App\Repositories\Contracts\PlaceListRepository;
+use App\Repositories\Contracts\PlaceRepository;
 use App\Repositories\Contracts\PublishedShareRepository;
 use App\Services\Feed\PublishedShareFeed;
 use App\Services\Map\MapViewport;
 use App\Support\KeysetPage;
+use App\Support\Places\PlaceFilters;
+use App\Support\Places\PlaceOrder;
+use App\Support\Places\PlaceScope;
 use App\Support\Profiles\ProfileVisibility;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,6 +44,7 @@ class ProfileController extends Controller
         private readonly FollowRepository $follows,
         private readonly PublishedShareRepository $shares,
         private readonly PlaceListRepository $lists,
+        private readonly PlaceRepository $places,
     ) {}
 
     public function show(ProfileShowRequest $request, User $user, PublishedShareFeed $feed): JsonResponse
@@ -78,7 +82,7 @@ class ProfileController extends Controller
     {
         $this->assertViewable($request, $user);
 
-        return $viewport->respond($request, fn ($q) => $q->publishedBy($user));
+        return $viewport->respond($request, PlaceScope::publishedBy($user));
     }
 
     /**
@@ -90,9 +94,10 @@ class ProfileController extends Controller
     {
         // Privacy gate runs in ProfilePlacesRequest::authorize() (before param
         // validation) so an invalid facet can't become a 404-vs-422 oracle.
-        $base = Place::query()->publiclyVisible()->publishedBy($user);
-
-        return $this->placeListResponse($base, $request);
+        return $this->placeListResponse(
+            $request,
+            fn (PlaceFilters $filters, PlaceOrder $order, int $take) => $this->places->listed(PlaceScope::publishedBy($user), $filters, $order, $take),
+        );
     }
 
     /**
