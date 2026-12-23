@@ -8,8 +8,15 @@ use App\Models\PlaceSource;
 use App\Models\Share;
 use App\Models\Tag;
 use App\Models\User;
+use App\Repositories\Contracts\PlaceMapRepository;
+use App\Repositories\Contracts\PlaceRepository;
 use App\Repositories\Contracts\UserBlockRepository;
 use App\Support\KeysetCursor;
+use App\Support\Places\MapArea;
+use App\Support\Places\PlaceFilters;
+use App\Support\Places\PlaceOrder;
+use App\Support\Places\PlaceScope;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 
@@ -241,4 +248,81 @@ it('refuses the cursor of the index on my places, and the other way round', func
 
     $this->getJson('/api/v1/me/places?cursor='.KeysetCursor::encode('recent', $keys))->assertStatus(422);
     $this->getJson('/api/v1/places?cursor='.KeysetCursor::encode('my-places-recent', $keys))->assertStatus(422);
+});
+
+it('shows the places of the list it is asked for, not those of another', function () {
+    [$one, $other] = PlaceList::factory()->for($this->me)->count(2)->sequence(['name' => 'Una'], ['name' => 'Otra'])->create();
+    $one->items()->create(['place_id' => promoted('De esta')->id]);
+    $other->items()->create(['place_id' => promoted('De la otra')->id]);
+    Sanctum::actingAs($this->me);
+
+    expect(namesAt('/map/places?'.LONDON."&zoom=16&list={$one->id}"))->toBe(['De esta']);
+});
+
+it('does not call a place saved for being in a group', function () {
+    $group = PlaceList::factory()->for($this->me)->create(['is_group' => true]);
+    $group->items()->create(['place_id' => promoted('Compartido')->id]);
+    Sanctum::actingAs($this->me);
+
+    $this->getJson('/api/v1/me/places')->assertOk()->assertJsonPath('data.0.mine.saved', false);
+});
+
+it('draws a pin with its influencer without one more query per pin', function () {
+    foreach ([promoted('Uno'), promoted('Dos')] as $place) {
+        $place->sources()->update(['is_primary' => true]);
+    }
+    Model::preventLazyLoading();
+
+    try {
+        $this->getJson('/api/v1/map/places?'.LONDON.'&zoom=16')->assertOk()
+            ->assertJsonPath('data.pins.0.top_influencer.handle', $this->influencer->handle);
+    } finally {
+        Model::preventLazyLoading(false);
+    }
+});
+
+it('takes a cuisine of 0 on the map for none', function () {
+    promoted('Lugar', ['cuisine_primary' => 'thai']);
+
+    expect(namesAt('/map/places?'.LONDON.'&zoom=16&cuisine=0'))->toBe(['Lugar']);
+});
+
+it('sorts by distance only from somewhere', function () {
+    expect(PlaceOrder::by('distance')->name)->toBe('recent');
+});
+
+it('stops counting at the limit', function () {
+    promoted('Uno');
+    promoted('Dos');
+    promoted('Tres');
+
+    expect(app(PlaceRepository::class)->countUpTo(2, PlaceScope::everybody()))->toBe(2);
+});
+
+describe('what a crowded map keeps', function () {
+    beforeEach(function () {
+        // The least shared is written first and the crowded square last.
+        foreach ([[1, 51.46], [5, 51.54], [9, 51.54]] as [$shares, $lat]) {
+            Place::factory()->active()->atPoint($lat, -0.12)->create(['name' => "Con {$shares}", 'shares_count' => $shares]);
+        }
+        $this->area = new MapArea(-0.20, 51.45, -0.05, 51.55, PlaceScope::everybody(), new PlaceFilters);
+        $this->map = app(PlaceMapRepository::class);
+    });
+
+    it('is the most shared places', function () {
+        expect($this->map->pinsIn($this->area, null, 2)->pluck('name')->all())->toBe(['Con 9', 'Con 5']);
+    });
+
+    it('is the fullest squares', function () {
+        expect($this->map->cellsIn($this->area, 0.02, 1))->toHaveCount(1)
+            ->and($this->map->cellsIn($this->area, 0.02, 1)[0]->count)->toBe(2)
+            ->and(array_column($this->map->cellsIn($this->area, 0.02, 9), 'count'))->toBe([2, 1]);
+    });
+
+    it('never draws a place that was hidden, even by its id', function () {
+        [$kept, $hidden] = Place::query()->orderBy('id')->take(2)->get()->all();
+        $hidden->forceFill(['status' => 'hidden'])->saveQuietly();
+
+        expect($this->map->pins([$kept->id, $hidden->id], null)->pluck('id')->all())->toBe([$kept->id]);
+    });
 });
