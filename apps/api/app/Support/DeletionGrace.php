@@ -10,6 +10,7 @@ final class DeletionGrace
 {
     public static function endsAt(CarbonInterface $requestedAt): Carbon
     {
+        // A new date, of Illuminate's class: addDays() would move the caller's.
         return Carbon::parse($requestedAt)->addDays(self::days());
     }
 
@@ -19,7 +20,7 @@ final class DeletionGrace
         return now()->subDays(self::days());
     }
 
-    private static function days(): int
+    public static function days(): int
     {
         return (int) config('gdpr.purge_grace_days');
     }

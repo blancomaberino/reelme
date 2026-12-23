@@ -11,8 +11,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * A place list with its places (T-062). Each item carries the owner's note +
  * position plus a map-ready place summary, so a client can render the list and
- * drop pins without a second query. Expects `items.place` eager-loaded with
- * lat/lng selected (ST_Y/ST_X) — see PlaceListController.
+ * drop pins without a second query. Expects a list from
+ * `PlaceListRepository::loadForOwner`, for its owner only, or `loadForSharing`, for
+ * anybody else, a group's people included.
  *
  * A group's roster is passed in, never looked up: without one there are no
  * `members` and no `added_by`, which is what the public read must send.

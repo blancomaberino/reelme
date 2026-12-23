@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Laravel\Scout\EngineManager;
 use Laravel\Scout\Engines\Engine;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /** @param  list<User>  $members */
 function groupOf(User $owner, array $members = [], string $name = 'Viaje'): PlaceList
@@ -30,6 +31,14 @@ function groupOf(User $owner, array $members = [], string $name = 'Viaje'): Plac
     }
 
     return $group->fresh();
+}
+
+/** @param  array<int, User>  $people  by membership id, written in this order */
+function joinedInOrder(PlaceList $group, array $people): void
+{
+    foreach ($people as $id => $person) {
+        $group->members()->forceCreate(['id' => $id, 'user_id' => $person->id]);
+    }
 }
 
 function liveToken(PlaceList $group): string
@@ -140,6 +149,7 @@ it('lets the owner rename a group and delete it with everything in it', function
     Sanctum::actingAs($this->ana);
 
     $this->patchJson("/api/v1/me/lists/{$group->id}", ['name' => 'Finde'])->assertOk()
+        ->assertJsonPath('data.items_count', 1)
         ->assertJsonPath('data.name', 'Finde')->assertJsonPath('data.members_count', 2);
     $this->deleteJson("/api/v1/me/lists/{$group->id}")->assertSuccessful();
 
@@ -414,6 +424,35 @@ it('refuses a join whose invite is cancelled while it waits for the group', func
 
     $this->postJson('/api/v1/group-invites/accept', ['token' => $token])->assertNotFound();
     expect($cancelled)->toBeTrue()->and($group->members()->count())->toBe(0);
+});
+
+it('refuses a join from somebody blocked while it waits for the group', function () {
+    $group = groupOf($this->ana);
+    $token = liveToken($group);
+    // Blocked right after the join asked about it, before it takes the lock.
+    $blocked = false;
+    DB::listen(function ($query) use (&$blocked): void {
+        if (! $blocked && str_contains($query->sql, 'exists(select * from "user_blocks"')) {
+            $blocked = true;
+            app(UserBlockRepository::class)->record($this->ana, $this->beto);
+        }
+    });
+    Sanctum::actingAs($this->beto);
+
+    $this->postJson('/api/v1/group-invites/accept', ['token' => $token])->assertNotFound();
+    expect($blocked)->toBeTrue()->and($group->members()->count())->toBe(0);
+});
+
+it('has no invites to a personal list', function () {
+    $personal = PlaceList::factory()->for($this->ana)->create();
+    Sanctum::actingAs($this->ana);
+    $this->postJson("/api/v1/me/lists/{$personal->id}/invite")->assertNotFound();
+    expect(fn () => app(GroupMembership::class)->invite($personal, $this->ana))->toThrow(NotFoundHttpException::class);
+
+    $personal->forceFill(['invite_token' => 'suelto', 'invite_expires_at' => now()->addDay()])->save();
+    Sanctum::actingAs($this->beto);
+    $this->postJson('/api/v1/group-invites/preview', ['token' => 'suelto'])->assertNotFound();
+    $this->postJson('/api/v1/group-invites/accept', ['token' => 'suelto'])->assertNotFound();
 });
 
 describe('blocks', function () {
@@ -785,10 +824,13 @@ it('bans although search is down, and only once however often it is asked', func
         ->and($group->fresh()->user_id)->toBe($this->beto->id);
 });
 
-it('locks the group before anything that depends on who is in it', function (string $who, string $verb, string $path, array $body) {
+it('locks the group before it changes anything in it', function (string $who, string $verb, string $path, array $body) {
     $group = groupOf($this->ana, [$this->beto, $this->eva]);
     $token = liveToken($group);
     $place = spot();
+    $this->dani = User::factory()->create();
+    // So that sharing the link again has a new expiry to write.
+    $this->travel(1)->days();
     Sanctum::actingAs($this->{$who});
     $path = strtr($path, [
         '{group}' => "/me/lists/{$group->id}", '{place}' => (string) $place->id,
@@ -796,9 +838,21 @@ it('locks the group before anything that depends on who is in it', function (str
     ]);
     $body = array_map(fn (string $value) => str_replace('{token}', $token, $value), $body);
 
-    expect(listsLockedBy(fn () => $this->json($verb, "/api/v1{$path}", $body)->assertSuccessful()))->toBe([$group->id]);
+    $changes = [];
+    $locked = listsLockedBy(function () use (&$changes, $verb, $path, $body): void {
+        DB::listen(function ($query) use (&$changes): void {
+            if (preg_match('/^(insert into|update|delete from) "place_list|for update$/', $query->sql)) {
+                $changes[] = str_ends_with($query->sql, ' for update') ? 'lock' : 'write';
+            }
+        });
+        $this->json($verb, "/api/v1{$path}", $body)->assertSuccessful();
+    });
+
+    expect($locked)->toBe([$group->id])
+        ->and($changes[0])->toBe('lock')
+        ->and($changes)->toContain('write');
 })->with([
-    'join' => ['beto', 'POST', '/group-invites/accept', ['token' => '{token}']],
+    'join' => ['dani', 'POST', '/group-invites/accept', ['token' => '{token}']],
     'add a place' => ['beto', 'POST', '{group}/places/{place}', []],
     'take one out' => ['beto', 'DELETE', '{group}/places/{place}', []],
     'leave' => ['beto', 'DELETE', '{group}/members/{beto}', []],
@@ -810,30 +864,32 @@ it('locks the group before anything that depends on who is in it', function (str
 ]);
 
 it('locks several groups in id order, whoever asks', function (Closure $work) {
-    $groups = array_map(fn (string $name) => groupOf($this->ana, [$this->beto], $name), ['Uno', 'Dos', 'Tres']);
-    // Written last, so read last when nothing sorts them.
-    DB::table('place_lists')->where('id', $groups[0]->id)->update(['updated_at' => now()->addMinute()]);
-    $ids = array_map(fn (PlaceList $group) => $group->id, $groups);
+    // Sorted by id they come neither as written nor as an index on the slug has them.
+    foreach ([900_003 => 'B', 900_002 => 'A', 900_001 => 'C'] as $id => $name) {
+        PlaceList::factory()->for($this->ana)->create(['id' => $id, 'name' => $name, 'is_group' => true])
+            ->members()->create(['user_id' => $this->beto->id]);
+    }
 
-    expect(listsLockedBy(fn () => $work($this->ana, $this->beto)))->toBe($ids);
+    expect(listsLockedBy(fn () => $work($this->ana, $this->beto)))->toBe([900_001, 900_002, 900_003]);
 })->with([
     'a block' => [fn (User $ana, User $beto) => app(BlockUsers::class)->block($ana, $beto)],
     'a hand-over' => [fn (User $ana) => app(GroupMembership::class)->handOver($ana)],
 ]);
 
 it('hands a group to whoever joined it first, not to the oldest account', function () {
-    $group = groupOf($this->ana, [$this->eva, $this->beto]);
+    $group = groupOf($this->ana);
+    // Beto's row is written first, but Eva's is the older membership.
+    joinedInOrder($group, [900_002 => $this->beto, 900_001 => $this->eva]);
 
     app(GroupMembership::class)->handOver($this->ana);
 
     expect($group->fresh()->user_id)->toBe($this->eva->id)
-        ->and($group->members()->orderBy('id')->pluck('user_id')->all())->toBe([$this->beto->id, $this->ana->id]);
+        ->and($group->members()->orderBy('id')->pluck('user_id')->sort()->values()->all())->toBe([$this->ana->id, $this->beto->id]);
 });
 
 it('lists the owner first and then people as they joined', function () {
-    $group = groupOf($this->eva, [$this->beto, $this->ana]);
-    // Written last, so read last when nothing sorts them.
-    $group->members()->where('user_id', $this->beto->id)->update(['updated_at' => now()->addMinute()]);
+    $group = groupOf($this->eva);
+    joinedInOrder($group, [900_002 => $this->ana, 900_001 => $this->beto]);
     Sanctum::actingAs($this->ana);
 
     expect($this->getJson("/api/v1/me/lists/{$group->id}")->assertOk()->json('data.members.*.username'))
@@ -882,7 +938,7 @@ it('does not hand a group to an account that was erased', function () {
     expect(PlaceList::query()->whereKey($group->id)->exists())->toBeFalse();
 });
 
-it('counts in the index only the people the viewer would find inside', function () {
+it('counts only the people the viewer would find inside', function () {
     $group = groupOf($this->ana, [$this->beto, $this->eva]);
     $count = fn (): int => app(PlaceListRepository::class)->countedFor($group, $this->beto)->visiblePeopleCount();
     expect($count())->toBe(3);

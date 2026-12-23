@@ -2,6 +2,7 @@
 
 namespace App\Repositories\Contracts;
 
+use App\Models\Builders\PlaceListQueryBuilder;
 use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\User;
@@ -29,7 +30,10 @@ interface PlaceListRepository
      */
     public function openTo(User $viewer, ?int $holding = null): Collection;
 
-    /** Their own list, or a group they are in. Asked again every time, never cached. */
+    /**
+     * Their own list, or a group they are in. Asked again every time, never cached.
+     * The same rule as {@see PlaceListQueryBuilder::accessibleBy()}: change both.
+     */
     public function isOpenTo(PlaceList $list, User $user): bool;
 
     /** The same by id: null when it does not exist or is not theirs to open. */

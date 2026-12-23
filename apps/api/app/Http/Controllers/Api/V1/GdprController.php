@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\Gdpr\ExportUserData;
 use App\Models\User;
 use App\Services\Gdpr\AccountDeletion;
+use App\Support\DeletionGrace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -58,7 +59,7 @@ class GdprController extends Controller
         return ApiResponse::item([
             'status' => 'scheduled',
             'purge_at' => $deletion->purgeAt($user)->toIso8601String(),
-            'grace_days' => (int) config('gdpr.purge_grace_days'),
+            'grace_days' => DeletionGrace::days(),
         ]);
     }
 }

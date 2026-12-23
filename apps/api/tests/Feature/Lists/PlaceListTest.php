@@ -210,7 +210,7 @@ it('shows the owner a saved place that is hidden from everybody else', function 
     $list->items()->create(['place_id' => $hidden->id]);
     Sanctum::actingAs($user);
 
-    $this->getJson("/api/v1/me/lists/{$list->id}")->assertOk()->assertJsonCount(1, 'data.items');
+    $this->getJson("/api/v1/me/lists/{$list->id}")->assertOk()->assertJsonPath('data.items.*.place.id', [(string) $hidden->id]);
     $this->getJson('/api/v1/me/lists')->assertJsonPath('data.0.items_count', 1);
 });
 
