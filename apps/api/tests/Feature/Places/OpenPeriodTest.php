@@ -1012,7 +1012,7 @@ it('has no request class that ACCEPTS open_now while its consumer drops it', fun
     // Reading the filters off the request, or handing the request to one of the
     // two that do. `$viewport->respond(` is the CALL: the bare type-hint, or
     // another `->respond(`, would mark a file that filters nothing.
-    $appliers = ['$request->filters(', 'placeListResponse(', '$viewport->respond('];
+    $appliers = ['$request->filters(', '$this->placeListResponse(', '$viewport->respond('];
 
     $unwired = [];
     foreach (File::allFiles(app_path()) as $file) {

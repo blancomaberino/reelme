@@ -52,7 +52,7 @@ class InfluencerController extends Controller
 
         // The same scope as the map and the list below, so the three always agree.
         // One more than the cap is enough to know that it was passed.
-        $count = $this->places->countUpTo(self::PLACES_CAP + 1, PlaceScope::promotedBy($influencer));
+        $count = $this->places->countUpTo(PlaceScope::promotedBy($influencer), self::PLACES_CAP + 1);
 
         $capped = $count > self::PLACES_CAP;
         $influencer->setAttribute('promoted_places_count', min($count, self::PLACES_CAP));

@@ -124,7 +124,8 @@ class PlaceQueryBuilder extends Builder
 
         // Row-value comparisons, so rows inserted meanwhile leave no gap or repeat.
         [$column, $value] = $order->name === PlaceOrder::POPULAR
-            ? ['shares_count', '?']
+            // The column is 32 bits and a crafted cursor may not be.
+            ? ['shares_count', '?::bigint']
             : ['created_at', '?::timestamp'];
 
         if ($order->after !== null) {
@@ -136,8 +137,8 @@ class PlaceQueryBuilder extends Builder
 
     /**
      * The cursor's distance is bound as a float, which PHP writes with 14 significant
-     * digits. That is exact only up to {@see Nearby::MAX_METRES}: five digits of metres and eight decimals, measured over
-     * 3000 distances. At 6983 km one comes back shorter than the row it came from, and
+     * digits. That is exact only up to {@see Nearby::MAX_METRES}: five digits of
+     * metres and eight decimals, measured over 3000 distances. At 6983 km one comes back shorter than the row it came from, and
      * that row repeats on the next page. So before raising that cap, or changing the
      * expression, bind it as `%.17G` into a `?::double precision`.
      *

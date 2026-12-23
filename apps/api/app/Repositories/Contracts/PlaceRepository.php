@@ -17,7 +17,8 @@ use Illuminate\Support\Collection;
 interface PlaceRepository
 {
     /**
-     * Everybody's. With a point, only those around it, each with its `distance` in metres.
+     * Everybody's. With a point, only those around it, each with its `distance` in
+     * metres; an order by distance is from that same point.
      *
      * @return Collection<int, Place>
      */
@@ -39,7 +40,7 @@ interface PlaceRepository
     public function collectionOf(User $user, PlaceFilters $filters, PlaceOrder $order, int $take): Collection;
 
     /** How many there are, giving up at `$limit`. */
-    public function countUpTo(int $limit, PlaceScope $scope): int;
+    public function countUpTo(PlaceScope $scope, int $limit): int;
 
     /**
      * The countries and types found in the whole of a person's collection.

@@ -34,14 +34,13 @@ class MapPlacesRequest extends FormRequest
         // reject it, and the warning surfaces as a 500 rather than a 422.
         $bbox = $this->query('bbox');
         $parts = is_string($bbox) ? array_map('trim', explode(',', $bbox)) : [];
-        if (count($parts) === 4) {
-            $this->merge([
-                'minLng' => $parts[0],
-                'minLat' => $parts[1],
-                'maxLng' => $parts[2],
-                'maxLat' => $parts[3],
-            ]);
-        }
+        // As numbers, and before any rule: `gt` and `lt` write a text number out in
+        // full, and `1e1000000000` is a gigabyte of zeros. Always merged, so the edges
+        // cannot come in by their own names either; a missing one fails `required`.
+        $edge = fn (int $i): ?float => count($parts) === 4 && is_numeric($parts[$i]) && is_finite((float) $parts[$i])
+            ? (float) $parts[$i]
+            : null;
+        $this->merge(['minLng' => $edge(0), 'minLat' => $edge(1), 'maxLng' => $edge(2), 'maxLat' => $edge(3)]);
 
         $this->mergeNearPoint();
     }

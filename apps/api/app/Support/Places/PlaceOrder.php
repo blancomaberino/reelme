@@ -5,6 +5,7 @@ namespace App\Support\Places;
 use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Place;
 use App\Support\KeysetCursor;
+use LogicException;
 
 /**
  * How a listing is sorted and where its page starts. The order, the keys a cursor
@@ -52,7 +53,7 @@ final readonly class PlaceOrder
 
         $value = match ($this->name) {
             self::POPULAR => KeysetCursor::intKey($keys[0]),
-            self::DISTANCE => (float) $keys[0],
+            self::DISTANCE => KeysetCursor::floatKey($keys[0]),
             default => KeysetCursor::timestampKey($keys[0]),
         };
 
@@ -69,7 +70,8 @@ final readonly class PlaceOrder
         return [
             match ($this->name) {
                 self::POPULAR => (int) $place->shares_count,
-                self::DISTANCE => (float) $place->getAttribute('distance'),
+                // Without it every page would start again from zero.
+                self::DISTANCE => (float) ($place->getAttribute('distance') ?? throw new LogicException('Sorted by a distance that was not selected.')),
                 default => $place->created_at->format('Y-m-d H:i:s.u'),
             },
             $place->id,

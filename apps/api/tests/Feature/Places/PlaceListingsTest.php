@@ -7,11 +7,13 @@ use App\Models\PlaceSource;
 use App\Models\Share;
 use App\Models\Tag;
 use App\Models\User;
+use App\Repositories\Contracts\FollowRepository;
 use App\Repositories\Contracts\PlaceMapRepository;
 use App\Repositories\Contracts\PlaceRepository;
 use App\Repositories\Contracts\UserBlockRepository;
 use App\Support\KeysetCursor;
 use App\Support\Places\MapArea;
+use App\Support\Places\Nearby;
 use App\Support\Places\PlaceFilters;
 use App\Support\Places\PlaceOrder;
 use App\Support\Places\PlaceScope;
@@ -108,6 +110,18 @@ it('keeps to what is both in the list and mine when asked for the two, however w
     Sanctum::actingAs($this->me);
 
     expect(namesAt("/map/places?bbox=-120,-60,120,80&zoom=16&filter=mine&list={$list->id}"))->toBe(['Mío y del grupo']);
+});
+
+it('keeps to what is both in the list and from whom I follow when asked for the two', function () {
+    $list = PlaceList::factory()->for($viewer = User::factory()->create())->create();
+    app(FollowRepository::class)->follow($viewer, $this->me);
+    $both = promoted('Seguido y en la lista');
+    promoted('Solo seguido');
+    $listed = Place::factory()->active()->atPoint(51.50, -0.12)->create(['name' => 'Solo en la lista']);
+    $list->items()->createMany([['place_id' => $both->id], ['place_id' => $listed->id]]);
+    Sanctum::actingAs($viewer);
+
+    expect(namesAt('/map/places?'.LONDON."&zoom=16&filter=following&list={$list->id}"))->toBe(['Seguido y en la lista']);
 });
 
 it('ignores list and filter on the map of a person or an influencer', function (string $path) {
@@ -247,11 +261,40 @@ it('refuses a cursor with keys no page ever minted', function (string $path, str
         ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
 })->with([
     'index, popular' => ['/places?', 'popular', ['muchos', 1]],
-    'index, distance' => ['/places?', 'distance', [1.5, 'x']],
+    'index, distance' => ['/places?', 'distance', ['cerca', 1]],
+    'index, distance id' => ['/places?', 'distance', [1.5, 'x']],
     'index, recent id' => ['/places?', 'recent', ['2026-01-01 00:00:00.000000', 'x']],
     'mine, popular' => ['/me/places?', 'popular', ['muchos', 1]],
     'mine, recent' => ['/me/places?', 'recent', ['ayer', 1]],
 ]);
+
+it('walks places at the same spot by distance without repeating or skipping', function () {
+    foreach (range(1, 5) as $n) {
+        promoted("Lugar {$n}");
+    }
+
+    $seen = [];
+    $cursor = null;
+    do {
+        $page = $this->getJson('/api/v1/places?near=51.4,-0.12&radius_m=50000&sort=distance&limit=2'.($cursor === null ? '' : '&cursor='.urlencode($cursor)))->assertOk();
+        array_push($seen, ...$page->json('data.*.name'));
+        $cursor = $page->json('meta.pagination.next_cursor');
+    } while ($cursor !== null && count($seen) < 10);
+
+    expect($seen)->toBe(['Lugar 1', 'Lugar 2', 'Lugar 3', 'Lugar 4', 'Lugar 5']);
+});
+
+it('takes a cursor with more shares than a place can have', function (int $shares, array $names) {
+    promoted('Lugar');
+
+    expect(namesAt('/places?sort=popular&cursor='.KeysetCursor::encode('popular', [$shares, 1])))->toBe($names);
+})->with([[3_000_000_000, ['Lugar']], [-3_000_000_000, []]]);
+
+it('will not page by a distance nobody selected', function () {
+    $order = PlaceOrder::by('distance', new Nearby(['lat' => 1.0, 'lng' => 1.0], 1));
+
+    expect(fn () => $order->keysOf(promoted('Lugar')))->toThrow(LogicException::class);
+});
 
 it('refuses the cursor of the index on my places, and the other way round', function () {
     Sanctum::actingAs($this->me);
@@ -307,7 +350,7 @@ it('stops counting at the limit', function () {
     promoted('Dos');
     promoted('Tres');
 
-    expect(app(PlaceRepository::class)->countUpTo(2, PlaceScope::everybody()))->toBe(2);
+    expect(app(PlaceRepository::class)->countUpTo(PlaceScope::everybody(), 2))->toBe(2);
 });
 
 describe('what a crowded map keeps', function () {

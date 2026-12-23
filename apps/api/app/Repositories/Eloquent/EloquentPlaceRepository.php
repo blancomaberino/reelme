@@ -52,7 +52,7 @@ final class EloquentPlaceRepository implements PlaceRepository
             ->get();
     }
 
-    public function countUpTo(int $limit, PlaceScope $scope): int
+    public function countUpTo(PlaceScope $scope, int $limit): int
     {
         // Counted through a capped subquery, so the database stops there too.
         return DB::query()
