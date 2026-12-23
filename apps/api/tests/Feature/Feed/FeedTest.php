@@ -1,10 +1,14 @@
 <?php
 
+use App\Enums\PlaceStatus;
 use App\Enums\ShareStatus;
+use App\Models\FeedDismissal;
 use App\Models\Follow;
+use App\Models\Influencer;
 use App\Models\Place;
 use App\Models\Share;
 use App\Models\User;
+use App\Services\Moderation\BlockUsers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -155,4 +159,64 @@ it('422s a cursor whose id key is a non-representable float, on feed and places'
 
     $this->getJson('/api/v1/places?sort=popular&cursor='.urlencode($craft('popular', [1, 1e300])))
         ->assertStatus(422);
+});
+
+it('applies every feed rule to shares that arrive through a followed influencer', function () {
+    $me = User::factory()->create();
+    $influencer = Influencer::factory()->create();
+    Follow::create(['follower_user_id' => $me->id, 'followee_type' => 'influencer', 'followee_id' => $influencer->id]);
+    $place = Place::factory()->active()->atPoint(38.7, -9.1)->create();
+    $credited = function (?Place $at = null) use ($place, $influencer): Share {
+        $share = publishedShare($at ?? $place);
+        $share->sourcePost->update(['influencer_id' => $influencer->id]);
+
+        return $share;
+    };
+
+    $visible = $credited();
+    $credited()->forceFill(['status' => ShareStatus::Failed])->save();
+    $credited()->forceFill(['published_at' => null])->save();
+    $merged = Place::factory()->active()->atPoint(38.7, -9.1)->create();
+    $credited($merged);
+    $merged->update(['status' => PlaceStatus::Merged]);
+    FeedDismissal::create(['user_id' => $me->id, 'share_id' => $credited()->id]);
+    app(BlockUsers::class)->block($me, $credited()->user);
+    app(BlockUsers::class)->block($credited()->user, $me);
+
+    Sanctum::actingAs($me);
+    expect($this->getJson('/api/v1/feed?scope=following')->assertOk()->json('data.*.id'))->toBe([(string) $visible->id]);
+});
+
+it('neither skips nor repeats shares published within the same second', function () {
+    $place = Place::factory()->active()->atPoint(38.7, -9.1)->create();
+    $ids = [];
+    foreach (['12:00:00', '12:00:00', '12:00:00', '12:00:01'] as $time) {
+        array_unshift($ids, (string) publishedShare($place, publishedAt: '2026-09-01 '.$time)->id);
+    }
+
+    $seen = [];
+    $cursor = null;
+    for ($page = 0; $page < 6; $page++) {
+        $res = $this->getJson('/api/v1/feed?limit=1'.($cursor === null ? '' : '&cursor='.urlencode($cursor)))->assertOk();
+        array_push($seen, ...$res->json('data.*.id'));
+        if (($cursor = $res->json('meta.pagination.next_cursor')) === null) {
+            break;
+        }
+    }
+
+    expect($seen)->toBe($ids);
+});
+
+it('asks a guest to sign in for scope=following before it reads the cursor', function () {
+    $this->getJson('/api/v1/feed?scope=following&cursor=garbage')->assertStatus(401);
+});
+
+it('knows the viewer by their token, not only in tests that act as them', function () {
+    $me = User::factory()->create();
+    $share = publishedShare(Place::factory()->active()->atPoint(38.7, -9.1)->create());
+    FeedDismissal::create(['user_id' => $me->id, 'share_id' => $share->id]);
+
+    expect($this->getJson('/api/v1/feed')->json('data'))->toHaveCount(1);
+    $this->app['auth']->forgetGuards();
+    expect($this->withToken($me->createToken('t')->plainTextToken)->getJson('/api/v1/feed')->assertOk()->json('data'))->toBe([]);
 });

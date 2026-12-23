@@ -2,71 +2,67 @@
 
 namespace App\Services\Feed;
 
-use App\Enums\ShareStatus;
-use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Share;
+use App\Models\User;
+use App\Repositories\Contracts\PublishedShareRepository;
+use App\Services\Moderation\BlockUsers;
 use App\Support\KeysetCursor;
+use App\Support\KeysetPage;
+use App\Support\PublishedBefore;
 use Closure;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Reverse-chronological published-share pagination (T-034/T-036): the global
- * feed and the profile share lists are the same query with an extra
- * constraint. Keyset on (published_at, id) with the strict timestamp shape
- * check (the key binds into a ?::timestamptz cast and must never 500).
+ * Reverse-chronological published-share pages (T-034/T-036): the global feed,
+ * the following feed and a profile's shares.
+ *
+ * Both feeds drop blocked accounts in EITHER direction (T-054), `global` as well
+ * as `following`: the abusive account somebody blocked is not usually one they
+ * followed, so filtering only the following feed would leave the content exactly
+ * where they see it.
  */
 class PublishedShareFeed
 {
-    /**
-     * @param  (Closure(Builder<Share>): mixed)|null  $constrain
-     * @return array{items: Collection<int, Share>, next_cursor: string|null}
-     */
-    public function paginate(string $sortTag, ?string $cursor, int $limit, ?Closure $constrain = null): array
+    public function __construct(
+        private readonly PublishedShareRepository $shares,
+        private readonly BlockUsers $blocks,
+    ) {}
+
+    /** @return KeysetPage<Share> */
+    public function everyone(?User $viewer, ?string $cursor, int $limit): KeysetPage
     {
-        $keys = KeysetCursor::decode($cursor, $sortTag, 2);
+        $hidden = $this->blocks->invisibleTo($viewer?->id);
 
-        $query = Share::query()
-            ->where('status', ShareStatus::Published)
-            ->whereNotNull('published_place_source_id')
-            ->whereNotNull('published_at')
-            ->whereHas('publishedPlaceSource.place', function ($q) {
-                /** @var PlaceQueryBuilder $q */
-                $q->publiclyVisible();
-            })
-            ->with([
-                'user',
-                'sourcePost' => fn ($q) => $q->forCard(),
-                'sourcePost.influencer',
-                'sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
-                'publishedPlaceSource' => fn ($q) => $q->select(['id', 'place_id']),
-                'publishedPlaceSource.place' => fn ($q) => $q->selectSummary(),
-            ])
-            ->orderByDesc('published_at')
-            ->orderByDesc('id');
+        return $this->page('feed', $cursor, $limit, fn (int $take, ?PublishedBefore $before) => $this->shares->newestFor($viewer, $hidden, $take, $before));
+    }
 
-        if ($constrain !== null) {
-            $constrain($query);
-        }
+    /** @return KeysetPage<Share> */
+    public function following(User $viewer, ?string $cursor, int $limit): KeysetPage
+    {
+        $hidden = $this->blocks->invisibleTo($viewer->id);
 
-        if ($keys !== null) {
-            $ts = KeysetCursor::timestampKey($keys[0]);
-            $query->whereRaw('(published_at, id) < (?::timestamptz, ?)', [$ts, KeysetCursor::intKey($keys[1])]);
-        }
+        return $this->page('feed', $cursor, $limit, fn (int $take, ?PublishedBefore $before) => $this->shares->newestFollowedBy($viewer, $hidden, $take, $before));
+    }
 
-        $rows = $query->limit($limit + 1)->get();
-        $hasMore = $rows->count() > $limit;
-        $page = $rows->take($limit)->values();
-        $last = $page->last();
+    /** @return KeysetPage<Share> */
+    public function by(User $author, ?string $cursor, int $limit): KeysetPage
+    {
+        return $this->page('profile-shares', $cursor, $limit, fn (int $take, ?PublishedBefore $before) => $this->shares->newestBy($author, $take, $before));
+    }
 
-        return [
-            'items' => $page,
-            'next_cursor' => ($hasMore && $last !== null)
-                ? KeysetCursor::encode($sortTag, [
-                    $last->published_at?->setTimezone('UTC')->format('Y-m-d H:i:s.u') ?? '',
-                    $last->id,
-                ])
-                : null,
-        ];
+    /**
+     * @param  Closure(int, PublishedBefore|null): Collection<int, Share>  $rows
+     * @return KeysetPage<Share>
+     */
+    private function page(string $namespace, ?string $cursor, int $limit, Closure $rows): KeysetPage
+    {
+        $before = PublishedBefore::fromKeys(KeysetCursor::decode($cursor, $namespace, 2));
+
+        return KeysetPage::fetch(
+            $limit,
+            $namespace,
+            fn (Share $last) => [$last->published_at?->setTimezone('UTC')->format('Y-m-d H:i:s.u') ?? '', $last->id],
+            fn (int $take) => $rows($take, $before),
+        );
     }
 }

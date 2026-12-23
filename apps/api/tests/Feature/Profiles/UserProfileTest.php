@@ -139,3 +139,14 @@ it('exposes rate-limit headers', function () {
         ->assertOk()
         ->assertHeader('X-RateLimit-Limit', '120');
 });
+
+it('does not count a published share with no date, which the list cannot place', function () {
+    $user = User::factory()->create(['is_public' => true, 'username' => 'undated']);
+    $place = Place::factory()->active()->atPoint(38.7, -9.1)->create();
+    $listed = publishedShare($place, $user);
+    publishedShare($place, $user)->forceFill(['published_at' => null])->save();
+
+    $res = $this->getJson('/api/v1/users/undated')->assertOk();
+    expect($res->json('data.shares.*.id'))->toBe([(string) $listed->id])
+        ->and($res->json('data.profile.counters.published_shares'))->toBe(1);
+});

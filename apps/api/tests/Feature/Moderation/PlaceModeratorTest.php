@@ -15,7 +15,7 @@ it('hides a place off the map, search, and the feed at once', function () {
 
     expect(Place::query()->publiclyVisible()->whereKey($place->id)->exists())->toBeTrue()
         ->and($place->shouldBeSearchable())->toBeTrue()
-        ->and(app(PublishedShareFeed::class)->paginate('recent', null, 20)['items'])->toHaveCount(1);
+        ->and(app(PublishedShareFeed::class)->everyone(null, null, 20)->items)->toHaveCount(1);
 
     app(PlaceModerator::class)->takeDown([$place]);
 
@@ -23,7 +23,7 @@ it('hides a place off the map, search, and the feed at once', function () {
     expect($place->status)->toBe(PlaceStatus::Hidden)
         ->and(Place::query()->publiclyVisible()->whereKey($place->id)->exists())->toBeFalse()
         ->and($place->shouldBeSearchable())->toBeFalse()
-        ->and(app(PublishedShareFeed::class)->paginate('recent', null, 20)['items'])->toHaveCount(0);
+        ->and(app(PublishedShareFeed::class)->everyone(null, null, 20)->items)->toHaveCount(0);
 });
 
 it('never touches a merged or removed place', function () {

@@ -9,6 +9,7 @@ use App\Http\Requests\PlaceListingRequest;
 use App\Http\Resources\InfluencerResource;
 use App\Models\Influencer;
 use App\Models\Place;
+use App\Repositories\Contracts\FollowRepository;
 use App\Services\Map\MapViewport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +42,7 @@ class InfluencerController extends Controller
      */
     public const PLACES_CAP = 200;
 
-    public function show(Influencer $influencer): JsonResponse
+    public function show(Influencer $influencer, FollowRepository $follows): JsonResponse
     {
         $influencer->load('claimedBy');
 
@@ -65,7 +66,7 @@ class InfluencerController extends Controller
         $influencer->setAttribute('promoted_places_count', min($count, self::PLACES_CAP));
 
         $viewer = request()->user('sanctum');
-        $follow = $viewer?->follows()->where('followee_type', 'influencer')->where('followee_id', $influencer->id)->first();
+        $follow = $viewer === null ? null : $follows->edgeBetween($viewer, $influencer);
 
         return response()->json([
             'data' => new InfluencerResource($influencer),

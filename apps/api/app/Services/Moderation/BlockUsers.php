@@ -2,10 +2,11 @@
 
 namespace App\Services\Moderation;
 
-use App\Models\Follow;
 use App\Models\User;
-use App\Models\UserBlock;
+use App\Repositories\Contracts\FollowRepository;
+use App\Repositories\Contracts\UserBlockRepository;
 use App\Services\Lists\GroupMembership;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,7 +27,11 @@ use Illuminate\Support\Facades\DB;
  */
 class BlockUsers
 {
-    public function __construct(private readonly GroupMembership $groups) {}
+    public function __construct(
+        private readonly GroupMembership $groups,
+        private readonly UserBlockRepository $blocks,
+        private readonly FollowRepository $follows,
+    ) {}
 
     /**
      * Block `$target` on behalf of `$blocker`, and sever the relationship.
@@ -36,35 +41,16 @@ class BlockUsers
      * double tap), and a "you already blocked them" error is a worse answer
      * than silently agreeing.
      */
-    public function block(User $blocker, User $target): UserBlock
+    public function block(User $blocker, User $target): void
     {
-        return DB::transaction(function () use ($blocker, $target): UserBlock {
-            // `insertOrIgnore`, NOT create-and-catch. In Postgres a constraint
-            // violation ABORTS the surrounding transaction: every statement
-            // after the catch fails with 25P02, so the "idempotent" path took
-            // the whole request down with a 500 — and only on Postgres, which
-            // is exactly why this suite runs against Postgres and never sqlite.
-            // ON CONFLICT DO NOTHING never raises, so there is nothing to
-            // recover from and the block stays race-safe.
-            $this->groups->separate($blocker, $target, fn () => UserBlock::query()->insertOrIgnore([
-                'blocker_id' => $blocker->id,
-                'blocked_id' => $target->id,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]));
-
-            $block = UserBlock::query()
-                ->where('blocker_id', $blocker->id)
-                ->where('blocked_id', $target->id)
-                ->firstOrFail();
+        DB::transaction(function () use ($blocker, $target): void {
+            $this->groups->separate($blocker, $target, fn () => $this->blocks->record($blocker, $target));
 
             // BOTH directions. Leaving the blocked user following the blocker
             // means their new shares keep arriving in that person's followers
             // count and notifications — the follow edge is the subscription,
             // and blocking has to cancel it.
-            $this->unfollowBothWays($blocker, $target);
-
-            return $block;
+            $this->follows->severBetween($blocker, $target);
         });
     }
 
@@ -75,10 +61,7 @@ class BlockUsers
      */
     public function unblock(User $blocker, User $target): void
     {
-        UserBlock::query()
-            ->where('blocker_id', $blocker->id)
-            ->where('blocked_id', $target->id)
-            ->delete();
+        $this->blocks->lift($blocker, $target);
     }
 
     /**
@@ -95,10 +78,7 @@ class BlockUsers
             return false;
         }
 
-        return UserBlock::query()
-            ->where(fn ($q) => $q->where('blocker_id', $viewerId)->where('blocked_id', $otherId))
-            ->orWhere(fn ($q) => $q->where('blocker_id', $otherId)->where('blocked_id', $viewerId))
-            ->exists();
+        return $this->blocks->existsBetween($viewerId, $otherId);
     }
 
     /**
@@ -112,54 +92,16 @@ class BlockUsers
      */
     public function invisibleTo(?int $viewerId): array
     {
-        if ($viewerId === null) {
-            return [];
-        }
-
-        return UserBlock::query()
-            ->where('blocker_id', $viewerId)
-            ->pluck('blocked_id')
-            ->merge(UserBlock::query()->where('blocked_id', $viewerId)->pluck('blocker_id'))
-            ->unique()
-            ->values()
-            ->all();
+        return $viewerId === null ? [] : $this->blocks->idsBlockedEitherWay($viewerId);
     }
 
     /**
-     * Sever the follow edges in both directions, keeping the DENORMALIZED
-     * counters honest.
+     * The accounts this user has blocked, most recent block first.
      *
-     * `users.followers_count` / `following_count` are maintained by
-     * FollowController on every follow and unfollow. Deleting edges here
-     * without adjusting them would leave a profile reading "12 followers" over
-     * a list of 11 — the counter is what a person sees, so a bulk delete that
-     * skips it is a visible bug, not an internal one.
-     *
-     * The `> 0` guard is the same idiom FollowController uses: a counter that
-     * has already drifted must not be driven negative by a correction.
+     * @return Collection<int, User>
      */
-    private function unfollowBothWays(User $a, User $b): void
+    public function blockedBy(User $blocker): Collection
     {
-        $morph = $a->getMorphClass();
-
-        $edges = Follow::query()
-            ->where(fn ($q) => $q->where('follower_user_id', $a->id)
-                ->where('followee_type', $morph)->where('followee_id', $b->id))
-            ->orWhere(fn ($q) => $q->where('follower_user_id', $b->id)
-                ->where('followee_type', $morph)->where('followee_id', $a->id))
-            ->get();
-
-        if ($edges->isEmpty()) {
-            return;
-        }
-
-        Follow::query()->whereKey($edges->pluck('id'))->delete();
-
-        foreach ($edges as $edge) {
-            User::query()->whereKey($edge->follower_user_id)
-                ->where('following_count', '>', 0)->decrement('following_count');
-            User::query()->whereKey($edge->followee_id)
-                ->where('followers_count', '>', 0)->decrement('followers_count');
-        }
+        return $this->blocks->accountsBlockedBy($blocker);
     }
 }

@@ -4,26 +4,25 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\ApiResponse;
 use App\Http\Controllers\Controller;
-use App\Http\Resources\InfluencerSummaryResource;
-use App\Http\Resources\UserSummaryResource;
+use App\Http\Resources\FollowResource;
 use App\Models\Follow;
 use App\Models\Influencer;
 use App\Models\User;
 use App\Notifications\NewFollower;
-use App\Support\KeysetCursor;
+use App\Repositories\Contracts\FollowRepository;
 use App\Support\KeysetPage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
- * Follows (T-037, 03 §2.10): a user follows users or influencers. Counter
- * caches move inside the same transaction as the edge write; the DB unique
- * triple makes a concurrent double-submit unable to double-count.
+ * Follows (T-037, 03 §2.10): a user follows users or influencers. The edge
+ * and its counters move together, in {@see FollowRepository}.
  */
 class FollowController extends Controller
 {
+    public function __construct(private readonly FollowRepository $follows) {}
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -42,34 +41,7 @@ class FollowController extends Controller
             || ($followee instanceof Influencer && $followee->claimed_by_user_id === $me->id);
         abort_if($selfTarget, 422, 'You cannot follow yourself.');
 
-        $existing = Follow::query()
-            ->where('follower_user_id', $me->id)
-            ->where('followee_type', $type)
-            ->where('followee_id', $id)
-            ->first();
-        if ($existing !== null) {
-            return ApiResponse::item(['id' => (string) $existing->id], [], 409);
-        }
-
-        $follow = DB::transaction(function () use ($me, $type, $id, $followee) {
-            $follow = Follow::query()->firstOrCreate([
-                'follower_user_id' => $me->id,
-                'followee_type' => $type,
-                'followee_id' => $id,
-            ]);
-            if (! $follow->wasRecentlyCreated) {
-                return $follow; // lost a concurrent race — counters already moved
-            }
-
-            User::query()->whereKey($me->id)->increment('following_count');
-            if ($followee instanceof User) {
-                User::query()->whereKey($followee->id)->increment('followers_count');
-            } else {
-                Influencer::query()->whereKey($followee->id)->increment('followers_count');
-            }
-
-            return $follow;
-        });
+        $follow = $this->follows->follow($me, $followee);
 
         if ($follow->wasRecentlyCreated) {
             // Followed users hear about it; claimed influencers notify their
@@ -85,26 +57,7 @@ class FollowController extends Controller
     {
         abort_unless($follow->follower_user_id === $request->user()->id, 403);
 
-        DB::transaction(function () use ($follow) {
-            // Decrement only when THIS request physically removed the row — a
-            // concurrent double-unfollow must not double-decrement (store()'s
-            // mirror-image guard is wasRecentlyCreated).
-            $deleted = Follow::query()->whereKey($follow->id)->delete();
-            if ($deleted === 0) {
-                return;
-            }
-
-            User::query()->whereKey($follow->follower_user_id)
-                ->where('following_count', '>', 0)->decrement('following_count');
-
-            if ($follow->followee_type === 'user') {
-                User::query()->whereKey($follow->followee_id)
-                    ->where('followers_count', '>', 0)->decrement('followers_count');
-            } else {
-                Influencer::query()->whereKey($follow->followee_id)
-                    ->where('followers_count', '>', 0)->decrement('followers_count');
-            }
-        });
+        $this->follows->unfollow($follow);
 
         return ApiResponse::noContent();
     }
@@ -116,33 +69,15 @@ class FollowController extends Controller
             'limit' => ['nullable', 'integer', 'between:1,100'],
             'cursor' => ['nullable', 'string', 'max:1024'],
         ]);
-        $limit = (int) ($validated['limit'] ?? 25);
-        $cursor = KeysetCursor::decode($validated['cursor'] ?? null, 'me-follows', 1);
 
-        $query = $request->user()->follows()->with('followee')->orderByDesc('id');
-        if ($cursor !== null) {
-            $query->where('id', '<', KeysetCursor::intKey($cursor[0]));
-        }
-
-        $page = KeysetPage::query($query, $limit, 'me-follows', fn (Follow $last) => [$last->id]);
-
-        return ApiResponse::page(
-            $page->items->map(fn (Follow $f) => [
-                'id' => (string) $f->id,
-                'followable_type' => $f->followee_type,
-                'followee' => match (true) {
-                    // A followee who went private since is withheld like
-                    // everywhere else (UserSummaryResource's stated contract);
-                    // the edge (and its unfollow id) stays visible.
-                    $f->followee instanceof User => $f->followee->is_public
-                        ? new UserSummaryResource($f->followee)
-                        : null,
-                    $f->followee instanceof Influencer => new InfluencerSummaryResource($f->followee),
-                    default => null, // followee deleted since — edge is stale
-                },
-            ]),
-            $page,
+        $page = KeysetPage::newestIds(
+            $validated['cursor'] ?? null,
+            (int) ($validated['limit'] ?? 25),
+            'me-follows',
+            fn (int $take, ?int $beforeId) => $this->follows->followedBy($request->user(), $take, $beforeId),
         );
+
+        return ApiResponse::page(FollowResource::collection($page->items), $page);
     }
 
     /**
@@ -152,17 +87,10 @@ class FollowController extends Controller
      */
     private function resolveFollowee(Request $request, string $type, int $id): User|Influencer
     {
-        if ($type === 'user') {
-            $user = User::query()->find($id);
-            abort_if($user === null, 404);
-            abort_unless($user->is_public || $user->id === $request->user()->id, 404);
+        $followee = $this->follows->findFollowable($type, $id);
+        abort_if($followee === null, 404);
+        abort_if($followee instanceof User && ! $followee->is_public && $followee->id !== $request->user()->id, 404);
 
-            return $user;
-        }
-
-        $influencer = Influencer::query()->find($id);
-        abort_if($influencer === null, 404);
-
-        return $influencer;
+        return $followee;
     }
 }

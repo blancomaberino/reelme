@@ -68,3 +68,19 @@ it('paginates followers with a keyset cursor', function () {
         ->assertOk()
         ->assertJsonCount(1, 'data');
 });
+
+it('withholds a followee who has since gone private', function () {
+    $owner = User::factory()->create(['is_public' => true, 'username' => 'follows-private']);
+    $followee = User::factory()->create(['is_public' => true]);
+    Follow::create(['follower_user_id' => $owner->id, 'followee_type' => 'user', 'followee_id' => $followee->id]);
+    $followee->update(['is_public' => false]);
+
+    expect($this->getJson('/api/v1/users/follows-private/following')->assertOk()->json('data.0'))
+        ->toMatchArray(['followable_type' => 'user', 'followee' => null]);
+});
+
+it('404s a private profile’s follow lists before it looks at the parameters', function (string $list) {
+    User::factory()->create(['is_public' => false, 'username' => 'private-lists']);
+
+    $this->getJson("/api/v1/users/private-lists/{$list}?limit=0")->assertNotFound();
+})->with(['followers', 'following']);

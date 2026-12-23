@@ -10,6 +10,7 @@ use App\Providers\ObservabilityServiceProvider;
 use App\Providers\PaymentsServiceProvider;
 use App\Providers\PlacesServiceProvider;
 use App\Providers\ReviewsServiceProvider;
+use App\Providers\SocialServiceProvider;
 use App\Providers\TranscriptionServiceProvider;
 
 return [
@@ -23,5 +24,6 @@ return [
     PaymentsServiceProvider::class,
     PlacesServiceProvider::class,
     ReviewsServiceProvider::class,
+    SocialServiceProvider::class,
     TranscriptionServiceProvider::class,
 ];
