@@ -102,6 +102,13 @@ class Place extends Model
         ." THEN place_sources.extraction_snapshot_json->'discounts' ELSE '[]'::jsonb END";
 
     /**
+     * This place_source mentions discounts at all. Few do, and an index holds just
+     * those, so repeat it exactly wherever {@see DISCOUNTS_JSONB} is searched.
+     */
+    public const HAS_DISCOUNTS = "jsonb_typeof(place_sources.extraction_snapshot_json->'discounts') = 'array'"
+        ." AND place_sources.extraction_snapshot_json->'discounts' <> '[]'::jsonb";
+
+    /**
      * The display card label for a `d` discount element — the SQL twin of
      * `PlaceAggregations::discountCard()` (resolved issuer → scheme → `@handle`, a leading `@`
      * on the stored handle collapsed so both sides agree). The filter and facet
@@ -422,8 +429,8 @@ class Place extends Model
      * becomes a `use` statement and the model layer must not import the HTTP
      * layer.
      *
-     * Reads only own columns — no queries, and every caller already selects
-     * `places.*`.
+     * Reads only own columns — no queries, and a listing gets them from
+     * `PlaceQueryBuilder::selectSummary()`.
      *
      * @return array{open_now: bool, closes_at: string|null, opens_at: string|null}|null
      */

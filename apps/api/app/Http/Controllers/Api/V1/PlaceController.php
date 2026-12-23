@@ -69,8 +69,7 @@ class PlaceController extends Controller
         }
 
         $query = $this->visible()
-            ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
+            ->selectSummary();
 
         if ($near !== null) {
             $query->withDistanceFrom($near)->withinRadiusOf($near, $request->radiusM());
@@ -87,7 +86,6 @@ class PlaceController extends Controller
             }
         }
 
-        // tags[] pivot lands in T-031 — accepted now, no-op until it exists.
         $tags = $request->validated('tags');
         if (is_array($tags)) {
             $query->allTagSlugs($tags);
@@ -134,10 +132,9 @@ class PlaceController extends Controller
      */
     public function paymentCards(CardDiscountRepository $discounts): JsonResponse
     {
-        // The facet unnests every visible place's discount snapshots (no index on
-        // the jsonb) — cache it: the set only shifts as new extractions publish,
-        // and clients poll it on a 10-min staleTime. Short TTL keeps it fresh
-        // enough while collapsing the repeated full scan.
+        // The facet unnests every snapshot that mentions a discount — cache it: the
+        // set only shifts as extractions publish and imported discounts change, and
+        // clients poll it on a 10-min staleTime. A short TTL keeps it fresh enough.
         $data = Cache::remember('places:payment-cards', now()->addMinutes(5), function () use ($discounts) {
             return $discounts->cardFacet(40);
         });
@@ -181,7 +178,7 @@ class PlaceController extends Controller
             // aggregation reads it for every request (T-157).
             'sources' => fn ($q) => $q
                 ->with('dishes')
-                ->when($withSources, fn ($qq) => $qq->with(['sourcePost.influencer', 'sourcePost.mediaAssets', 'share.user']))
+                ->when($withSources, fn ($qq) => $qq->with(self::attribution()))
                 ->when($invisible !== [], fn ($qq) => $qq
                     ->whereHas('share', fn ($sq) => $sq->whereNotIn('shares.user_id', $invisible)))
                 ->orderByDesc('is_primary')->orderBy('id')->limit(self::SOURCE_CAP),
@@ -237,7 +234,7 @@ class PlaceController extends Controller
         $cursor = KeysetCursor::decode($request->validated('cursor'), 'sources', 1);
 
         $query = $place->sources()
-            ->with(['sourcePost.influencer', 'sourcePost.mediaAssets', 'share.user', 'dishes'])
+            ->with([...self::attribution(), 'dishes'])
             ->orderBy('id');
 
         // A blocked account's contribution drops out of the attribution list
@@ -258,6 +255,21 @@ class PlaceController extends Controller
         $page = KeysetPage::query($query, $limit, 'sources', fn (PlaceSource $last) => [$last->id]);
 
         return ApiResponse::page(PlaceSourceResource::collection($page->items), $page);
+    }
+
+    /**
+     * What {@see PlaceSourceResource} shows of the video and who shared it.
+     *
+     * @return array<int|string, string|callable>
+     */
+    private static function attribution(): array
+    {
+        return [
+            'sourcePost' => fn ($q) => $q->forCard(),
+            'sourcePost.influencer',
+            'sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
+            'share.user',
+        ];
     }
 
     private function visible(): PlaceQueryBuilder

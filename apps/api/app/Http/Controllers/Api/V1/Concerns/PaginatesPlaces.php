@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1\Concerns;
 
-use App\Enums\MediaKind;
 use App\Http\ApiResponse;
 use App\Http\Requests\PlaceListingRequest;
 use App\Http\Resources\PlaceSummaryResource;
@@ -35,13 +34,9 @@ trait PaginatesPlaces
         $limit = $request->limit();
 
         $query = $base
-            ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng')
-            // Poster for the list card (T-070 thumbnail). Only the thumbnail-kind
-            // asset is read (ResolvesThumbnail falls back to the oembed column),
-            // so constrain the load — a post can carry dozens of keyframe assets
-            // (T-013 carousels) that would otherwise be hydrated for nothing.
-            ->with(['primarySource.sourcePost.mediaAssets' => fn ($q) => $q->where('kind', MediaKind::Thumbnail)]);
+            ->selectSummary()
+            // Poster for the list card (T-070 thumbnail).
+            ->withPoster();
 
         foreach ($rawSelects as [$expr, $bindings]) {
             $query->selectRaw($expr, $bindings);

@@ -135,7 +135,7 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
     {
         return Place::query()
             ->select(['id', ...Place::DISCOUNT_MATCH_FIELDS])
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
+            ->selectPoint();
     }
 
     /** @return array{lat: float, lng: float} */
@@ -158,6 +158,7 @@ class EloquentCardDiscountRepository implements CardDiscountRepository
             ->publiclyVisible()
             ->join('place_sources', 'place_sources.place_id', '=', 'places.id')
             ->crossJoin(DB::raw('LATERAL jsonb_array_elements('.Place::DISCOUNTS_JSONB.') AS d'))
+            ->whereRaw(Place::HAS_DISCOUNTS)
             ->whereRaw(Place::DISCOUNT_HAS_TERMS)
             ->selectRaw(Place::DISCOUNT_CARD_SQL.' AS card, places.id AS place_id, 1 AS rank');
 

@@ -228,8 +228,7 @@ class PlaceListController extends Controller
         return $list->load([
             'user',
             'items' => fn ($q) => $q->orderBy('position')->orderBy('id'),
-            'items.place' => fn ($q) => $q->select('places.*')
-                ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng'),
+            'items.place' => fn ($q) => $q->selectSummary(),
         ]);
     }
 
@@ -243,8 +242,7 @@ class PlaceListController extends Controller
         $list->load([
             'user',
             'items' => fn ($q) => $q->orderBy('position')->orderBy('id'),
-            'items.place' => fn ($q) => $q->publiclyVisible()->select('places.*')
-                ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng'),
+            'items.place' => fn ($q) => $q->publiclyVisible()->selectSummary(),
         ]);
         $list->setRelation('items', $list->items->filter(fn ($item) => $item->place !== null)->values());
 

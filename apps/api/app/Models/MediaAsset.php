@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\MediaKind;
 use Database\Factories\MediaAssetFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -39,6 +40,17 @@ class MediaAsset extends Model
             'height' => 'integer',
             'frame_at_ms' => 'integer',
         ];
+    }
+
+    /**
+     * The pictures that can stand for a post, oldest first so it is always the same
+     * one. A post also has dozens of keyframes no card shows.
+     *
+     * @param  Builder<MediaAsset>  $query
+     */
+    public function scopeThumbnails(Builder $query): void
+    {
+        $query->where('kind', MediaKind::Thumbnail)->orderBy('id');
     }
 
     /** @return BelongsTo<SourcePost, $this> */

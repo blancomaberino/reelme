@@ -151,8 +151,7 @@ class MePlacesController extends Controller
                 ->select('place_id')
                 ->where('user_id', $request->user()->id)
                 ->where('status', ClaimStatus::Verified->value))
-            ->select('places.*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng')
+            ->selectSummary()
             ->orderBy('name')
             ->get();
 

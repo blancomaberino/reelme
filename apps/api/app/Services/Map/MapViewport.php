@@ -273,22 +273,19 @@ class MapViewport
         // query and 300 haversines, and it is what lets a caller sort on it
         // without a second pass.
         //
-        // It is added AFTER `select('*')`, and that ordering is not cosmetic —
+        // It is added AFTER the select, and that ordering is not cosmetic —
         // see {@see PlaceQueryBuilder::withDistanceFrom()}, which is also the one
         // place the alias and the `[lng, lat]` binding order are spelled.
-        $query = $query
-            ->select('*')
-            ->selectRaw('ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng');
+        $query = $query->selectSummary();
 
         if ($near !== null) {
             $query->withDistanceFrom($near);
         }
 
         return $query
+            ->withPoster(['influencer'])
             ->with([
-                'primarySource.sourcePost.influencer',
-                'primarySource.sourcePost.mediaAssets',
-                'tags' => fn ($q) => $q->orderByDesc('place_tag.confidence')->orderBy('slug'),
+                'tags' => fn ($q) => $q->select(['tags.id', 'tags.slug'])->orderByDesc('place_tag.confidence')->orderBy('slug'),
             ])
             // The offer badge (T-042, 03 §3.3) — shared with the my-places list
             // so the two can never disagree about what "has an offer" means.
