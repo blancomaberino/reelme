@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
  * It reads source text, so it is a net with known holes. Not seen:
  *  - what a loaded model does: `save`, `update`, `delete`, `increment`, `fresh`,
  *    `load`, and reading a relation as a property;
+ *  - a model or a query held under another name: `$m = new User; $m->where()`;
  *  - closures given to `with` or `load`, and builders handed in from elsewhere;
  *  - validation rules, and a connection reached without the `DB` facade's name.
  */
@@ -22,10 +23,12 @@ if (! function_exists('dataAccessIn')) {
         $relations ??= implode('|', modelRelationNames());
 
         $code = stripPhpComments($source);
-        // Same name, no query: a form request's own `place()`, a group's roster,
-        // the JSON Schema resolver.
-        $notRelated = (preg_match('/namespace\s+App\\\\Http\\\\Requests\b/', $code) === 1 ? '(?<!\$this)' : '')
-            .'(?<!roster\?)(?!->resolver\(\)\?->register)';
+        $in = fn (string $namespace): bool => preg_match('/namespace\s+App\\\\'.$namespace.'\b/', $code) === 1;
+        // Same name, no query: a form request's own `place()`, a page's `items()`,
+        // a group's roster, the JSON Schema resolver.
+        $notRelated = ($in('Http\\\\Requests') ? '(?<!\$this)' : '')
+            .'(?<!\$request)(?<!\$paginator)(?<!roster\?)(?!->resolver\(\)\?->register)';
+        $signedIn = $in('Models') ? 'request|auth|guard' : 'this|request|auth|guard';
 
         $found = [];
 
@@ -52,7 +55,7 @@ if (! function_exists('dataAccessIn')) {
             // foreign key of a belongs-to is the exception, it runs nothing.
             '/'.$notRelated.'->(?:'.$relations.')\(\)(?!\s*->\s*(?:associate|dissociate)\b)/',
             // A relation on many models, and the signed-in user on a request.
-            '/\$(?!(?:this|request|auth|guard)\b)\w+\??->user\(\)(?!\s*->\s*(?:associate|dissociate)\b)/',
+            '/(?:\$|->)(?!(?:'.$signedIn.')\b)\w+\??->user\(\)(?!\s*->\s*(?:associate|dissociate)\b)/',
         ] as $pattern) {
             preg_match_all($pattern, $code, $matches);
             array_push($found, ...$matches[0]);
@@ -63,7 +66,7 @@ if (! function_exists('dataAccessIn')) {
 
     /**
      * Model classes by the name this file calls them, aliases included.
-     * One import per statement is all it reads: Pint splits any other form.
+     * Grouped imports are not read: Pint splits them.
      *
      * @return array<string, class-string<Model>>
      */
@@ -74,6 +77,9 @@ if (! function_exists('dataAccessIn')) {
 
         foreach (modelClasses() as $class) {
             $names[$class] = $class;
+            if (preg_match('/\buse\s+App\\\\Models\s*;/', $code) === 1) {
+                $names['Models\\'.class_basename($class)] = $class;
+            }
             if ($inModels) {
                 $names[class_basename($class)] = $class;
             }

@@ -44,6 +44,9 @@ it('finds the usual ways to write a query', function (string $code) {
     'a relation, kept for later' => '$query = $user->follows();',
     'a relation, passed along' => 'KeysetPage::query($user->follows(), 25);',
     'the owner of a record' => '$group->user()->exists();',
+    'the owner, further along' => '$this->share->user()->first();',
+    'the owner, inside a model' => 'namespace App\Models\Concerns; $this->user()->first();',
+    'a namespace import' => 'use App\Models; Models\Place::query();',
     'a new model' => '(new User)->where("id", 1);',
     'a class in a property' => '$this->model::latest();',
     'a relation of the model a resource wraps' => 'namespace App\Http\Resources; $this->tags();',
@@ -53,8 +56,10 @@ it('finds the usual ways to write a query', function (string $code) {
 it('leaves alone what is not a query', function (string $code) {
     expect(dataAccessIn("use App\\Models\\Place;\nuse App\\Models\\User;\n".$code))->toBe([]);
 })->with([
-    'the signed-in user' => '$request->user()->id; $request->user()->can("view", $place); $request->user()->update([]);',
+    'the signed-in user' => '$request->user()->id; $request->user()->can("view", $place); $request->user()->update([]); $this->user()?->can("x");',
     'a method a form request declares' => 'namespace App\Http\Requests\Offers; $place = $this->place();',
+    'a method of the request' => '$place = $request->place();',
+    'the items of a page' => '$paginator->items();',
     'setting a belongs-to' => '$run->share()->associate($share);',
     'switching events or search off' => 'User::withoutEvents(fn () => null); User::withoutSyncingToSearch(fn () => null);',
     'a table name' => '(new User)->getTable();',
