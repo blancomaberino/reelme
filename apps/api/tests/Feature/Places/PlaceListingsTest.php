@@ -1,0 +1,244 @@
+<?php
+
+use App\Models\Influencer;
+use App\Models\Offer;
+use App\Models\Place;
+use App\Models\PlaceList;
+use App\Models\PlaceSource;
+use App\Models\Share;
+use App\Models\Tag;
+use App\Models\User;
+use App\Repositories\Contracts\UserBlockRepository;
+use App\Support\KeysetCursor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+
+uses(RefreshDatabase::class);
+
+/*
+ * What the place listings and maps share, and where they differ: the public
+ * index, my places, a person's, an influencer's, and the maps of each.
+ */
+
+const LONDON = 'bbox=-0.20,51.45,-0.05,51.55';
+
+beforeEach(function () {
+    $this->me = User::factory()->create(['username' => 'yo', 'is_public' => true]);
+    $this->influencer = Influencer::factory()->create();
+});
+
+/** A place in London that I published from a video of the influencer. */
+function promoted(string $name, array $attrs = [], string $state = 'active'): Place
+{
+    $place = Place::factory()->{$state}()->atPoint(51.50, -0.12)->create(['name' => $name, ...$attrs]);
+    $share = publishedShare($place, sharer: test()->me);
+    $share->sourcePost->update(['influencer_id' => test()->influencer->id]);
+
+    return $place;
+}
+
+/** @return list<string> names, whether the answer is a listing or a map */
+function namesAt(string $path): array
+{
+    $json = test()->getJson('/api/v1'.str_replace('{i}', (string) test()->influencer->id, $path))->assertOk()->json();
+
+    return collect($json['data']['pins'] ?? $json['data'])->pluck('name')->sort()->values()->all();
+}
+
+dataset('listings', [
+    'mine' => '/me/places?',
+    'a person' => '/users/yo/places?',
+    'an influencer' => '/influencers/{i}/places?',
+]);
+
+dataset('maps', [
+    'mine' => '/map/places?filter=mine&'.LONDON.'&zoom=16',
+    'mine, clustered' => '/map/places?filter=mine&'.LONDON.'&zoom=10',
+    'a person' => '/users/yo/map?'.LONDON.'&zoom=16',
+    'an influencer' => '/influencers/{i}/map?'.LONDON.'&zoom=16',
+]);
+
+it('leaves out places that are hidden, removed or merged', function (string $path) {
+    $kept = promoted('Visible');
+    promoted('Oculto')->forceFill(['status' => 'hidden'])->saveQuietly();
+    promoted('Retirado')->forceFill(['status' => 'removed'])->saveQuietly();
+    promoted('Unido')->forceFill(['status' => 'merged', 'merged_into_place_id' => $kept->id])->saveQuietly();
+    Sanctum::actingAs($this->me);
+
+    expect(namesAt($path))->toBe(['Visible']);
+})->with('listings')->with('maps');
+
+it('leaves a hidden place out of the map of a list that holds it', function (int $zoom) {
+    $list = PlaceList::factory()->for($this->me)->create();
+    foreach (['Visible' => 'active', 'Oculto' => 'hidden'] as $name => $status) {
+        $place = promoted($name);
+        $place->forceFill(['status' => $status])->saveQuietly();
+        $list->items()->create(['place_id' => $place->id]);
+    }
+    Sanctum::actingAs($this->me);
+
+    expect(namesAt('/map/places?'.LONDON."&zoom={$zoom}&list={$list->id}"))->toBe(['Visible']);
+})->with([10, 16]);
+
+it('keeps to what is both in the list and mine when asked for the two, however wide the frame', function () {
+    $list = PlaceList::factory()->for(User::factory()->create())->create(['is_group' => true]);
+    $list->members()->create(['user_id' => $this->me->id]);
+    $both = promoted('Mío y del grupo');
+    promoted('Solo mío');
+    $theirs = Place::factory()->active()->atPoint(51.50, -0.12)->create(['name' => 'Solo del grupo']);
+    $list->items()->createMany([['place_id' => $both->id], ['place_id' => $theirs->id]]);
+    Sanctum::actingAs($this->me);
+
+    expect(namesAt("/map/places?bbox=-120,-60,120,80&zoom=16&filter=mine&list={$list->id}"))->toBe(['Mío y del grupo']);
+});
+
+it('ignores list and filter on the map of a person or an influencer', function (string $path) {
+    promoted('Público');
+    $private = PlaceList::factory()->for($stranger = User::factory()->create())->create();
+    $secret = Place::factory()->active()->atPoint(51.50, -0.12)->create(['name' => 'Secreto']);
+    $private->items()->create(['place_id' => $secret->id]);
+
+    expect(namesAt($path.'?'.LONDON."&zoom=16&list={$private->id}&filter=mine"))->toBe(['Público']);
+    Sanctum::actingAs($stranger);
+    expect(namesAt($path.'?'.LONDON."&zoom=16&list={$private->id}&filter=mine"))->toBe(['Público']);
+})->with(['/users/yo/map', '/influencers/{i}/map']);
+
+it('hides the map and the places of a person from somebody they blocked', function (string $path) {
+    promoted('Visible');
+    $blocked = User::factory()->create();
+    app(UserBlockRepository::class)->record($this->me, $blocked);
+    Sanctum::actingAs($blocked);
+
+    $this->getJson("/api/v1/users/yo/{$path}")->assertNotFound();
+})->with(['map?'.LONDON.'&zoom=16', 'places']);
+
+it('applies every filter of the map together, each leaving out the place that only fails it', function (int $zoom) {
+    $this->travelTo(new DateTimeImmutable('2026-09-08 20:00', new DateTimeZone('UTC')));
+    $tag = Tag::factory()->create(['slug' => 'terraza']);
+    $open = ['timezone' => 'UTC', 'opening_hours_periods_json' => [['open_day' => 2, 'open_time' => '19:00', 'close_day' => 2, 'close_time' => '23:00']]];
+    $closed = ['timezone' => 'UTC', 'opening_hours_periods_json' => [['open_day' => 2, 'open_time' => '08:00', 'close_day' => 2, 'close_time' => '10:00']]];
+
+    $make = function (string $name, array $but = [], float $lat = 51.50) use ($tag, $open): Place {
+        $place = Place::factory()->active()->atPoint($lat, -0.12)->create([
+            'name' => $name, 'cuisine_primary' => 'thai', 'price_range' => 2, ...$open, ...($but['attrs'] ?? []),
+        ]);
+        publishedShare($place, sharer: $but['sharer'] ?? $this->me);
+        PlaceSource::query()->where('place_id', $place->id)->sole()->update(['published_at' => now(), 'extraction_snapshot_json' => [
+            'dishes' => [['name' => $but['dish'] ?? 'Pad thai']],
+            'discounts' => [['issuer' => $but['card'] ?? 'Itaú', 'terms' => '20% off']],
+        ]]);
+        $but['untagged'] ?? $place->tags()->attach($tag->id, ['source' => 'extraction', 'confidence' => 1]);
+
+        return $place;
+    };
+    $make('Entra');
+    $make('De otro', ['sharer' => User::factory()->create()]);
+    $make('Sin etiqueta', ['untagged' => true]);
+    $make('Otra tarjeta', ['card' => 'Santander']);
+    $make('Otro plato', ['dish' => 'Milanesa']);
+    $make('Cerrado', ['attrs' => $closed]);
+    $make('Otra cocina', ['attrs' => ['cuisine_primary' => 'pizza']]);
+    $make('Otro precio', ['attrs' => ['price_range' => 4]]);
+    $make('Fuera del mapa', lat: 48.0);
+    Sanctum::actingAs($this->me);
+
+    $res = $this->getJson('/api/v1/map/places?'.LONDON."&zoom={$zoom}&filter=mine&tags[]=terraza&card=Itaú&cards[]=Itaú&cards[]=Brou&dish=pad&open_now=1&cuisine=thai&price_range=2&near=51.40,-0.12")
+        ->assertOk()->assertJsonPath('meta.total_in_bbox', 1)->assertJsonCount(0, 'data.clusters');
+
+    // Eleven kilometres away: on the map the position measures, it does not cut.
+    expect($res->json('data.pins.*.name'))->toBe(['Entra'])
+        ->and($res->json('data.pins.0.distance_m'))->toBeBetween(11_000, 11_300);
+})->with([10, 16]);
+
+it('asks for the card and for one of the cards, not for either', function (string $path) {
+    foreach (['Uno' => ['Itaú'], 'Dos' => ['Itaú', 'Brou']] as $name => $cards) {
+        $place = promoted($name);
+        PlaceSource::query()->where('place_id', $place->id)->sole()->update(['extraction_snapshot_json' => [
+            'discounts' => array_map(fn (string $card) => ['issuer' => $card, 'terms' => '10% off'], $cards),
+        ]]);
+    }
+
+    expect(namesAt($path.'card=Itaú&cards[]=Brou'))->toBe(['Dos']);
+})->with(['/places?', '/map/places?'.LONDON.'&zoom=16&']);
+
+it('filters each listing by offer, tag, dish and name', function (string $path) {
+    $tag = Tag::factory()->create(['slug' => 'terraza']);
+    $match = promoted('Bar Uno', ['normalized_name' => 'bar uno']);
+    promoted('Zeta', ['normalized_name' => 'zeta']);
+    $match->tags()->attach($tag->id, ['source' => 'extraction', 'confidence' => 1]);
+    PlaceSource::query()->where('place_id', $match->id)->sole()
+        ->update(['published_at' => now(), 'extraction_snapshot_json' => ['dishes' => [['name' => 'Chivito']]]]);
+    Offer::factory()->active()->create(['place_id' => $match->id]);
+    Sanctum::actingAs($this->me);
+
+    foreach (['has_offers=1', 'tags[]=terraza', 'dish=chivi', 'q=bar'] as $filter) {
+        expect(namesAt($path.$filter))->toBe(['Bar Uno'], $filter);
+    }
+    // Nothing left of the name to look for, so nothing is filtered.
+    expect(namesAt($path.'q=!!!'))->toBe(['Bar Uno', 'Zeta']);
+})->with('listings');
+
+it('matches an influencer on the index even where the video was never published', function () {
+    promoted('Publicado');
+    $draft = Place::factory()->active()->atPoint(51.50, -0.12)->create(['name' => 'En revisión']);
+    $share = Share::factory()->create(['status' => 'review', 'published_at' => null]);
+    $share->sourcePost->update(['influencer_id' => $this->influencer->id]);
+    PlaceSource::factory()->create(['place_id' => $draft->id, 'share_id' => $share->id, 'source_post_id' => $share->source_post_id]);
+
+    expect(namesAt("/places?influencer_id={$this->influencer->id}"))->toBe(['En revisión', 'Publicado'])
+        ->and(namesAt('/influencers/{i}/places'))->toBe(['Publicado']);
+});
+
+it('says how a place is mine on my places alone, and leaves the offer and the poster off the index', function () {
+    promoted('Lugar', ['image_url' => null, 'thumbnail_url' => null]);
+    Sanctum::actingAs($this->me);
+
+    $row = fn (string $path) => $this->getJson('/api/v1'.str_replace('{i}', (string) $this->influencer->id, $path))->assertOk()->json('data.0');
+
+    expect($row('/me/places'))->toHaveKeys(['mine', 'has_active_offer', 'thumbnail_url'])
+        ->and($row('/users/yo/places'))->toHaveKeys(['has_active_offer', 'thumbnail_url'])->not->toHaveKey('mine')
+        ->and($row('/influencers/{i}/places'))->toHaveKeys(['has_active_offer', 'thumbnail_url'])->not->toHaveKey('mine')
+        ->and($row('/places'))->toHaveKey('id')->not->toHaveKeys(['mine'])->not->toHaveKeys(['has_active_offer'])->not->toHaveKeys(['thumbnail_url']);
+});
+
+it('walks every order past a tie without repeating or skipping', function (string $path, string $sort) {
+    $at = now()->subDay();
+    foreach (range(1, 5) as $n) {
+        promoted("Lugar {$n}")->forceFill(['shares_count' => 3, 'created_at' => $at])->saveQuietly();
+    }
+    Sanctum::actingAs($this->me);
+    $url = '/api/v1'.str_replace('{i}', (string) $this->influencer->id, $path)."sort={$sort}&limit=2";
+
+    $seen = [];
+    $cursor = null;
+    do {
+        $page = $this->getJson($url.($cursor === null ? '' : '&cursor='.urlencode($cursor)))->assertOk();
+        array_push($seen, ...$page->json('data.*.id'));
+        $cursor = $page->json('meta.pagination.next_cursor');
+    } while ($cursor !== null && count($seen) < 10);
+
+    $newestFirst = Place::query()->orderByDesc('id')->pluck('id')->map(fn (int $id) => (string) $id)->all();
+    expect($seen)->toBe($newestFirst);
+})->with(['/places?', '/me/places?', '/users/yo/places?', '/influencers/{i}/places?'])->with(['recent', 'popular']);
+
+it('refuses a cursor with keys no page ever minted', function (string $path, string $sort, array $keys) {
+    Sanctum::actingAs($this->me);
+    $namespace = $path === '/places?' ? $sort : "my-places-{$sort}";
+
+    $this->getJson("/api/v1{$path}sort={$sort}&near=51.5,-0.12&cursor=".KeysetCursor::encode($namespace, $keys))
+        ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+})->with([
+    'index, popular' => ['/places?', 'popular', ['muchos', 1]],
+    'index, distance' => ['/places?', 'distance', [1.5, 'x']],
+    'index, recent id' => ['/places?', 'recent', ['2026-01-01 00:00:00.000000', 'x']],
+    'mine, popular' => ['/me/places?', 'popular', ['muchos', 1]],
+    'mine, recent' => ['/me/places?', 'recent', ['ayer', 1]],
+]);
+
+it('refuses the cursor of the index on my places, and the other way round', function () {
+    Sanctum::actingAs($this->me);
+    $keys = ['2026-01-01 00:00:00.000000', 1];
+
+    $this->getJson('/api/v1/me/places?cursor='.KeysetCursor::encode('recent', $keys))->assertStatus(422);
+    $this->getJson('/api/v1/places?cursor='.KeysetCursor::encode('my-places-recent', $keys))->assertStatus(422);
+});
