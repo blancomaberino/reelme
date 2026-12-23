@@ -244,7 +244,18 @@ it('leaves the influencer with the same id alone when a deleted user is unfollow
     expect($influencer->fresh()->followers_count)->toBe(1);
 });
 
-it('moves the counters once when two requests follow, or unfollow, at the same time', function () {
+it('keeps listing the follow of a deleted account, so it can still be removed', function () {
+    $me = User::factory()->create();
+    $target = User::factory()->create(['is_public' => true]);
+    $follow = app(FollowRepository::class)->follow($me, $target);
+    $target->delete();
+
+    Sanctum::actingAs($me);
+    expect($this->getJson('/api/v1/me/follows')->assertOk()->json('data'))
+        ->toBe([['id' => (string) $follow->id, 'followable_type' => 'user', 'followee' => null]]);
+});
+
+it('moves the counters once when a follow, or an unfollow, is repeated', function () {
     $me = User::factory()->create();
     $target = User::factory()->create(['is_public' => true]);
     $other = User::factory()->create(['is_public' => true]);

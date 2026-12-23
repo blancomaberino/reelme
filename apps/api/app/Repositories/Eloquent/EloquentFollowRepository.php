@@ -14,9 +14,10 @@ final class EloquentFollowRepository implements FollowRepository
 {
     public function findFollowable(string $type, int $id): User|Influencer|null
     {
-        return $type === 'user'
-            ? User::query()->find($id)
-            : Influencer::query()->find($id);
+        return match ($type) {
+            'user' => User::query()->find($id),
+            'influencer' => Influencer::query()->find($id),
+        };
     }
 
     public function edgeBetween(User $follower, User|Influencer $followee): ?Follow
@@ -36,7 +37,7 @@ final class EloquentFollowRepository implements FollowRepository
                 'followee_id' => $followee->id,
             ]);
             if (! $follow->wasRecentlyCreated) {
-                return $follow; // lost a concurrent race — counters already moved
+                return $follow; // already there: its counters have moved
             }
 
             User::query()->whereKey($follower->id)->increment('following_count');
@@ -54,11 +55,18 @@ final class EloquentFollowRepository implements FollowRepository
     public function severBetween(User $a, User $b): void
     {
         DB::transaction(function () use ($a, $b): void {
-            foreach ([$this->edgeBetween($a, $b), $this->edgeBetween($b, $a)] as $edge) {
-                if ($edge !== null) {
-                    $this->remove($edge);
-                }
-            }
+            // Both edges are locked, in id order, before a counter is touched. One
+            // at a time, this would hold the user rows while waiting for the second
+            // edge, and deadlock with an unfollow or with the opposite block.
+            Follow::query()
+                ->where('followee_type', $a->getMorphClass())
+                ->where(fn ($q) => $q
+                    ->where(fn ($w) => $w->where('follower_user_id', $a->id)->where('followee_id', $b->id))
+                    ->orWhere(fn ($w) => $w->where('follower_user_id', $b->id)->where('followee_id', $a->id)))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->each(fn (Follow $edge) => $this->remove($edge));
         });
     }
 

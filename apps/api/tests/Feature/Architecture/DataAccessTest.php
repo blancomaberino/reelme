@@ -27,7 +27,7 @@ it('has no query outside a repository beyond the ones still to migrate', functio
     expect(implode("\n", $lines))->toBe('');
 });
 
-it('finds a query however it is written', function (string $code) {
+it('finds the usual ways to write a query', function (string $code) {
     expect(dataAccessIn("use App\\Models\\User;\nuse App\\Models\\Share as Clip;\n".$code))->toHaveCount(1);
 })->with([
     'query()' => 'User::query()->find(1);',
@@ -40,13 +40,24 @@ it('finds a query however it is written', function (string $code) {
     'a new query from a model' => '$user->newQuery()->first();',
     'a relation' => '$user->follows()->where("id", 1);',
     'a relation, null-safe and across lines' => "\$request->user()\n    ?->follows()\n    ?->with('followee');",
+    'a relation, through a scope' => '$place->reviews()->visible();',
+    'a relation, kept for later' => '$query = $user->follows();',
+    'a relation, passed along' => 'KeysetPage::query($user->follows(), 25);',
+    'the owner of a record' => '$group->user()->exists();',
+    'a new model' => '(new User)->where("id", 1);',
+    'a class in a property' => '$this->model::latest();',
+    'a relation of the model a resource wraps' => 'namespace App\Http\Resources; $this->tags();',
     'a relation from a trait' => '$user->tokens()->delete();',
 ]);
 
 it('leaves alone what is not a query', function (string $code) {
     expect(dataAccessIn("use App\\Models\\Place;\nuse App\\Models\\User;\n".$code))->toBe([]);
 })->with([
-    'the signed-in user' => '$request->user()->id; $request->user()->can("view", $place);',
+    'the signed-in user' => '$request->user()->id; $request->user()->can("view", $place); $request->user()->update([]);',
+    'a method a form request declares' => 'namespace App\Http\Requests\Offers; $place = $this->place();',
+    'setting a belongs-to' => '$run->share()->associate($share);',
+    'switching events or search off' => 'User::withoutEvents(fn () => null); User::withoutSyncingToSearch(fn () => null);',
+    'a table name' => '(new User)->getTable();',
     'a collection' => '$users->where("id", 1)->first();',
     'a class name' => 'User::class;',
     'a helper the model declares' => 'Place::normalizeName("x");',

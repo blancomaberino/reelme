@@ -3,12 +3,11 @@
 namespace App\Repositories\Contracts;
 
 use App\Models\User;
-use App\Services\Moderation\BlockUsers;
 use Illuminate\Support\Collection;
 
 /**
  * The block rows. "Can these two see each other?" is asked through
- * {@see BlockUsers}, which also holds the guest and same-account answers.
+ * the BlockUsers service, which also holds the guest and same-account answers.
  */
 interface UserBlockRepository
 {

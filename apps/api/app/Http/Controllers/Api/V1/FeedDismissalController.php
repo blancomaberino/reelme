@@ -7,6 +7,7 @@ use App\Http\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Models\Share;
 use App\Repositories\Contracts\FeedDismissalRepository;
+use App\Repositories\Contracts\PublishedShareRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -14,9 +15,8 @@ use Illuminate\Validation\Rule;
 /**
  * "Hide from my feed" (T-034 follow-up): a signed-in user dismisses a published
  * share so it drops out of their own feed. Non-destructive and reversible — the
- * place stays live for everyone else and on the map. The feed query
- * ({@see FeedController}) filters dismissed shares
- * out for the viewer.
+ * place stays live for everyone else and on the map. {@see PublishedShareRepository}
+ * leaves dismissed shares out for the viewer.
  */
 class FeedDismissalController extends Controller
 {

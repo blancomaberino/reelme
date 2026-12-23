@@ -15,14 +15,19 @@ use Illuminate\Support\Collection;
  */
 interface FollowRepository
 {
-    /** The account a follow request names; `$type` is the morph alias. */
+    /**
+     * The account a follow request names.
+     *
+     * @param  'user'|'influencer'  $type
+     */
     public function findFollowable(string $type, int $id): User|Influencer|null;
 
     public function edgeBetween(User $follower, User|Influencer $followee): ?Follow;
 
     /**
-     * Follow, moving both counters with the edge. When a concurrent request won,
-     * the edge comes back with `wasRecentlyCreated` false and no counter moves.
+     * Follow, moving both counters with the edge. Already following, or a
+     * concurrent request won: the existing edge comes back, `wasRecentlyCreated`
+     * false, and no counter moves.
      */
     public function follow(User $follower, User|Influencer $followee): Follow;
 

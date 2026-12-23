@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\PlaceStatus;
 use App\Enums\ShareStatus;
 use App\Models\FeedDismissal;
 use App\Models\Follow;
@@ -165,8 +166,8 @@ it('applies every feed rule to shares that arrive through a followed influencer'
     $influencer = Influencer::factory()->create();
     Follow::create(['follower_user_id' => $me->id, 'followee_type' => 'influencer', 'followee_id' => $influencer->id]);
     $place = Place::factory()->active()->atPoint(38.7, -9.1)->create();
-    $credited = function () use ($place, $influencer): Share {
-        $share = publishedShare($place);
+    $credited = function (?Place $at = null) use ($place, $influencer): Share {
+        $share = publishedShare($at ?? $place);
         $share->sourcePost->update(['influencer_id' => $influencer->id]);
 
         return $share;
@@ -174,6 +175,10 @@ it('applies every feed rule to shares that arrive through a followed influencer'
 
     $visible = $credited();
     $credited()->forceFill(['status' => ShareStatus::Failed])->save();
+    $credited()->forceFill(['published_at' => null])->save();
+    $merged = Place::factory()->active()->atPoint(38.7, -9.1)->create();
+    $credited($merged);
+    $merged->update(['status' => PlaceStatus::Merged]);
     FeedDismissal::create(['user_id' => $me->id, 'share_id' => $credited()->id]);
     app(BlockUsers::class)->block($me, $credited()->user);
     app(BlockUsers::class)->block($credited()->user, $me);

@@ -10,7 +10,7 @@ interface PlaceListRepository
 {
     /**
      * A user's public lists, last updated first, with item counts and owner.
-     * At most 100: the owner's own lists screen is the one that pages.
+     * At most 100: the rest are not reachable from a profile.
      *
      * @return Collection<int, PlaceList>
      */

@@ -369,19 +369,34 @@ it('severs only the follows between the two', function () {
         ->and($sameId->fresh()->followers_count)->toBe(1);
 });
 
-it('writes the block after locking the groups and before removing the follows, all or nothing', function () {
+it('locks the groups, writes the block, then locks both follows before moving a counter', function () {
     [$me, $them] = User::factory()->count(2)->create(['is_public' => true]);
     app(FollowRepository::class)->follow($me, $them);
+    app(FollowRepository::class)->follow($them, $me);
 
     $steps = [];
     DB::listen(function ($query) use (&$steps): void {
-        foreach (['lock' => 'for update', 'block' => 'insert into "user_blocks"', 'unfollow' => 'delete from "follows"'] as $step => $sql) {
-            if (str_contains($query->sql, $sql)) {
-                $steps[] = [$step, DB::transactionLevel() > 1]; // level 1 is the test's own
+        foreach ([
+            'lock groups' => '/from "place_lists".*for update/',
+            'block' => '/insert into "user_blocks"/',
+            'lock follows' => '/from "follows".*for update/',
+            'counter' => '/update "users"/',
+        ] as $step => $sql) {
+            if (preg_match($sql, $query->sql) === 1 && end($steps) !== $step) {
+                $steps[] = $step;
             }
         }
     });
     app(BlockUsers::class)->block($me, $them);
 
-    expect($steps)->toBe([['lock', true], ['block', true], ['unfollow', true]]);
+    expect($steps)->toBe(['lock groups', 'block', 'lock follows', 'counter'])
+        ->and(Follow::count())->toBe(0);
+});
+
+it('does not leave a block behind when the follows could not be removed', function () {
+    [$me, $them] = User::factory()->count(2)->create(['is_public' => true]);
+    $this->mock(FollowRepository::class)->shouldReceive('severBetween')->andThrow(new RuntimeException('database gone'));
+
+    expect(fn () => app(BlockUsers::class)->block($me, $them))->toThrow(RuntimeException::class, 'database gone')
+        ->and(UserBlock::count())->toBe(0);
 });

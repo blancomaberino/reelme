@@ -8,9 +8,11 @@ use Illuminate\Support\Str;
 /**
  * Finds queries written outside the repositories (T-185).
  *
- * It reads source text, so it is a net with known holes: `->save()` and
- * `->update()` on a loaded model, eager loads (`with`, `load`) with closures,
- * validation rules, and builders handed in from elsewhere are not seen.
+ * It reads source text, so it is a net with known holes. Not seen:
+ *  - what a loaded model does: `save`, `update`, `delete`, `increment`, `fresh`,
+ *    `load`, and reading a relation as a property;
+ *  - closures given to `with` or `load`, and builders handed in from elsewhere;
+ *  - validation rules, and a connection reached without the `DB` facade's name.
  */
 if (! function_exists('dataAccessIn')) {
     /** @return list<string> every query found, as written */
@@ -20,30 +22,37 @@ if (! function_exists('dataAccessIn')) {
         $relations ??= implode('|', modelRelationNames());
 
         $code = stripPhpComments($source);
-        $verbs = '(?:query|newQuery|newModelQuery|on|onWriteConnection|(?:or)?where\w*|with\w*|without\w*|only\w*|find\w*|first\w*|sole|get|all'
-            .'|create\w*|update\w*|upsert|insert\w*|delete|destroy|forceDelete|forceCreate|restore|truncate|exists|doesntExist'
-            .'|count|sum|min|max|avg|value|pluck|paginate|simplePaginate|cursor\w*|chunk\w*|each\w*|lazy\w*|select\w*|join\w*|leftJoin\w*'
-            .'|(?:re)?order\w*|latest|oldest|limit|take|when|has|orHas|whereHas|doesntHave|lockForUpdate|sharedLock|increment\w*|decrement\w*'
-            .'|attach|detach|sync\w*|toggle|save\w*|getQuery|toBase)';
+        // Same name, no query: a form request's own `place()`, a group's roster,
+        // the JSON Schema resolver.
+        $notRelated = (preg_match('/namespace\s+App\\\\Http\\\\Requests\b/', $code) === 1 ? '(?<!\$this)' : '')
+            .'(?<!roster\?)(?!->resolver\(\)\?->register)';
 
         $found = [];
 
         // Any static call on a model, unless the model itself declares it: those
         // bodies are in app/Models, which is scanned too.
+        $notQueries = ['factory', 'observe', 'withoutEvents', 'withoutSyncingToSearch'];
         foreach (modelsNamedIn($code) as $name => $class) {
+            preg_match_all('/\(new\s+\\\\?'.preg_quote($name, '/').'(?:\(\))?\)\s*->\s*(?!get(?:Table|MorphClass|KeyName)\b)\w+\s*\(/', $code, $instances);
+            array_push($found, ...$instances[0]);
+
             preg_match_all('/(?<![\w\\\\$>])\\\\?'.preg_quote($name, '/').'::(\w+)\s*\(/', $code, $calls);
             foreach ($calls[1] as $method) {
-                if (! declaredByModel($class, $method)) {
+                if (! declaredByModel($class, $method) && ! in_array($method, $notQueries, true)) {
                     $found[] = $name.'::'.$method;
                 }
             }
         }
 
         foreach ([
-            '/(?<!\w)(?:self|static|\$\w+)::(?:query|on|where\w*|with\w*|only\w*|find\w*|first\w*|create|updateOrCreate|insert\w*|upsert|destroy|all)\s*\(/',
+            '/(?<!\w)(?:self|static|\$\w+|\$this->\w+)::(?:query|on|where\w*|with\w*|only\w*|find\w*|first\w*|latest|oldest|count|get|pluck|create|updateOrCreate|insert\w*|upsert|destroy|all)\s*\(/',
             '/\bDB::(?:connection|table|query|select\w*|scalar|insert|update|delete|statement|affectingStatement|unprepared|cursor)\s*\(/',
             '/->new(?:Model)?Query\w*\s*\(/',
-            '/->(?:'.$relations.')\(\)\s*\??->\s*'.$verbs.'\s*\(/',
+            // However it goes on: chained, assigned or passed along. Setting the
+            // foreign key of a belongs-to is the exception, it runs nothing.
+            '/'.$notRelated.'->(?:'.$relations.')\(\)(?!\s*->\s*(?:associate|dissociate)\b)/',
+            // A relation on many models, and the signed-in user on a request.
+            '/\$(?!(?:this|request|auth|guard)\b)\w+\??->user\(\)(?!\s*->\s*(?:associate|dissociate)\b)/',
         ] as $pattern) {
             preg_match_all($pattern, $code, $matches);
             array_push($found, ...$matches[0]);
@@ -54,6 +63,7 @@ if (! function_exists('dataAccessIn')) {
 
     /**
      * Model classes by the name this file calls them, aliases included.
+     * One import per statement is all it reads: Pint splits any other form.
      *
      * @return array<string, class-string<Model>>
      */
@@ -109,7 +119,9 @@ if (! function_exists('dataAccessIn')) {
         }
 
         // Declared by Laravel and Sanctum traits, without a return type.
-        return array_values(array_unique([...$names, 'tokens', 'notifications', 'readNotifications', 'unreadNotifications']));
+        array_push($names, 'tokens', 'notifications', 'readNotifications', 'unreadNotifications');
+
+        return array_values(array_diff(array_unique($names), ['user']));
     }
 
     /**
