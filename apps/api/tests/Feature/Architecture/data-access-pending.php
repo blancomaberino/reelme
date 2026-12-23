@@ -29,7 +29,6 @@ return [
     'app/Http/Controllers/Api/V1/Auth/PasswordResetController.php' => 1,
     'app/Http/Controllers/Api/V1/Auth/TwoFactorChallengeController.php' => 1,
     'app/Http/Controllers/Api/V1/DeviceController.php' => 3,
-    'app/Http/Controllers/Api/V1/HealthController.php' => 1,
     'app/Http/Controllers/Api/V1/InfluencerClaimController.php' => 2,
     'app/Http/Controllers/Api/V1/InfluencerController.php' => 3,
     'app/Http/Controllers/Api/V1/InfluencerDashboardController.php' => 1,
@@ -126,5 +125,4 @@ return [
     'app/Services/Redemptions/RedemptionVerifier.php' => 2,
     'app/Services/Reviews/Trustpilot/TrustpilotReviewRefresher.php' => 1,
     'app/Services/Search/SearchService.php' => 4,
-    'app/Support/Database/Constraints.php' => 1,
 ];

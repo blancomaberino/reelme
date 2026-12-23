@@ -3,6 +3,7 @@
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 /**
  * Finds queries written outside the repositories (T-185).
@@ -111,18 +112,31 @@ if (! function_exists('dataAccessIn')) {
         return array_values(array_unique([...$names, 'tokens', 'notifications', 'readNotifications', 'unreadNotifications']));
     }
 
+    /**
+     * What stays outside a repository for good, and why.
+     *
+     * @return array<string, string> path prefix => reason
+     */
+    function dataAccessExemptions(): array
+    {
+        return [
+            'app/Repositories/' => 'where queries live',
+            'app/Models/Builders/' => 'the query vocabulary repositories are written in',
+            'app/Http/Controllers/Api/V1/HealthController.php' => 'asks whether the database answers, reads no data',
+            'app/Support/Database/Constraints.php' => 'schema changes, called by migrations',
+        ];
+    }
+
     /** @return array<string, int> file, relative to the API root => queries outside a repository */
     function dataAccessOutsideRepositories(): array
     {
         $counts = [];
-        foreach (File::allFiles(app_path()) as $file) {
-            $path = str_replace(base_path().'/', '', $file->getPathname());
-            if ($file->getExtension() !== 'php' || str_starts_with($path, 'app/Repositories/')
-                || str_starts_with($path, 'app/Models/Builders/')) {
+        foreach (phpSourcesIn([app_path()]) as $path => $source) {
+            if (Str::startsWith($path, array_keys(dataAccessExemptions()))) {
                 continue;
             }
 
-            $count = count(dataAccessIn((string) file_get_contents($file->getPathname())));
+            $count = count(dataAccessIn($source));
             if ($count > 0) {
                 $counts[$path] = $count;
             }

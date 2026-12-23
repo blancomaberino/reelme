@@ -44,7 +44,7 @@ final class KeysetPage
      * empty result.
      *
      * Takes a Relation as readily as a Builder: half the callers paginate a
-     * relationship (`$place->reviews()`, `$user->follows()`) and forcing a
+     * relationship (`$place->reviews()`) and forcing a
      * `->getQuery()` at those call sites would buy nothing but noise.
      *
      * @template TModel of Model
@@ -80,6 +80,28 @@ final class KeysetPage
     }
 
     /**
+     * The whole of it for a list ordered by newest id: reads the client's cursor,
+     * asks `$rows` for ids below it, and mints the next one under the same name.
+     *
+     * @template TModel of Model
+     *
+     * @param  callable(int, int|null): Collection<int, TModel>  $rows  given how many, and the id to stay below
+     * @return self<TModel>
+     */
+    public static function newestIds(?string $cursor, int $limit, string $namespace, callable $rows): self
+    {
+        $keys = KeysetCursor::decode($cursor, $namespace, 1);
+        $beforeId = $keys === null ? null : KeysetCursor::intKey($keys[0]);
+
+        return self::fetch(
+            $limit,
+            $namespace,
+            fn (Model $last) => [(int) $last->getKey()],
+            fn (int $take) => $rows($take, $beforeId),
+        );
+    }
+
+    /**
      * Same, for rows the caller already fetched with the `limit + 1`
      * convention (a query it had to run itself, or a hydrated collection).
      *
@@ -103,9 +125,8 @@ final class KeysetPage
     }
 
     /**
-     * Wrap items whose cursor was minted elsewhere — a service that paginates
-     * internally (the feed) or Laravel's own `cursorPaginate()`, which is the
-     * one caller with a `prev_cursor`.
+     * Wrap items whose cursor was minted elsewhere: Laravel's own
+     * `cursorPaginate()`, which also has a `prev_cursor`.
      *
      * @template TRow
      *

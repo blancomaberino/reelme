@@ -251,8 +251,6 @@ it('moves the counters once when two requests follow, or unfollow, at the same t
     $follows = app(FollowRepository::class);
     $follows->follow($me, $other);
 
-    // The second call is the request that passed the "already following?" check
-    // before the first one wrote its edge.
     $won = $follows->follow($me, $target);
     $lost = $follows->follow($me, $target);
 

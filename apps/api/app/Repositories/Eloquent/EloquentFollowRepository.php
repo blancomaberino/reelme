@@ -21,7 +21,10 @@ final class EloquentFollowRepository implements FollowRepository
 
     public function edgeBetween(User $follower, User|Influencer $followee): ?Follow
     {
-        return $this->edge($follower, $followee)->first();
+        return $follower->follows()
+            ->where('followee_type', $followee->getMorphClass())
+            ->where('followee_id', $followee->id)
+            ->first();
     }
 
     public function follow(User $follower, User|Influencer $followee): Follow
@@ -61,32 +64,12 @@ final class EloquentFollowRepository implements FollowRepository
 
     public function followedBy(User $follower, int $take, ?int $beforeId = null): Collection
     {
-        return $this->newestFirst(
-            Follow::query()->where('follower_user_id', $follower->id)->with('followee'),
-            $take,
-            $beforeId,
-        );
+        return $this->newestFirst($follower->follows()->with('followee')->getQuery(), $take, $beforeId);
     }
 
     public function followersOf(User $followee, int $take, ?int $beforeId = null): Collection
     {
-        return $this->newestFirst(
-            Follow::query()
-                ->where('followee_type', $followee->getMorphClass())
-                ->where('followee_id', $followee->id)
-                ->with('follower'),
-            $take,
-            $beforeId,
-        );
-    }
-
-    /** @return Builder<Follow> */
-    private function edge(User $follower, User|Influencer $followee): Builder
-    {
-        return Follow::query()
-            ->where('follower_user_id', $follower->id)
-            ->where('followee_type', $followee->getMorphClass())
-            ->where('followee_id', $followee->id);
+        return $this->newestFirst($followee->followers()->with('follower')->getQuery(), $take, $beforeId);
     }
 
     /**

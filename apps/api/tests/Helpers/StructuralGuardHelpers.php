@@ -39,6 +39,23 @@ if (! function_exists('stripPhpComments')) {
     }
 }
 
+if (! function_exists('phpSourcesIn')) {
+    /**
+     * @param  list<string>  $roots
+     * @return iterable<string, string> path relative to the API root => source
+     */
+    function phpSourcesIn(array $roots): iterable
+    {
+        foreach ($roots as $root) {
+            foreach (File::allFiles($root) as $file) {
+                if ($file->getExtension() === 'php') {
+                    yield str_replace(base_path().'/', '', $file->getPathname()) => (string) file_get_contents($file->getPathname());
+                }
+            }
+        }
+    }
+}
+
 if (! function_exists('unknownWritersOf')) {
     /**
      * Every `app/` or `database/` file the detector calls a writer that the
@@ -60,18 +77,9 @@ if (! function_exists('unknownWritersOf')) {
     {
         $offenders = [];
 
-        foreach ([app_path(), base_path('database')] as $root) {
-            foreach (File::allFiles($root) as $file) {
-                if ($file->getExtension() !== 'php') {
-                    continue;
-                }
-
-                $relative = str_replace(base_path().'/', '', $file->getPathname());
-
-                if ($detects(stripPhpComments((string) file_get_contents($file->getPathname())))
-                    && ! array_key_exists($relative, $known)) {
-                    $offenders[] = $relative;
-                }
+        foreach (phpSourcesIn([app_path(), base_path('database')]) as $relative => $source) {
+            if ($detects(stripPhpComments($source)) && ! array_key_exists($relative, $known)) {
+                $offenders[] = $relative;
             }
         }
 

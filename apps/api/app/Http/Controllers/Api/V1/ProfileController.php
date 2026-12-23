@@ -21,7 +21,6 @@ use App\Repositories\Contracts\PlaceListRepository;
 use App\Repositories\Contracts\PublishedShareRepository;
 use App\Services\Feed\PublishedShareFeed;
 use App\Services\Map\MapViewport;
-use App\Support\KeysetCursor;
 use App\Support\KeysetPage;
 use App\Support\Profiles\ProfileVisibility;
 use Illuminate\Http\JsonResponse;
@@ -149,14 +148,12 @@ class ProfileController extends Controller
             'limit' => ['nullable', 'integer', 'between:1,100'],
             'cursor' => ['nullable', 'string', 'max:1024'],
         ]);
-        $cursor = KeysetCursor::decode($validated['cursor'] ?? null, 'profile-follows', 1);
-        $beforeId = $cursor === null ? null : KeysetCursor::intKey($cursor[0]);
 
-        return KeysetPage::fetch(
+        return KeysetPage::newestIds(
+            $validated['cursor'] ?? null,
             (int) ($validated['limit'] ?? 25),
             'profile-follows',
-            fn (Follow $last) => [$last->id],
-            fn (int $take) => $rows($take, $beforeId),
+            $rows,
         );
     }
 

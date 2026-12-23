@@ -10,7 +10,6 @@ use App\Models\Influencer;
 use App\Models\User;
 use App\Notifications\NewFollower;
 use App\Repositories\Contracts\FollowRepository;
-use App\Support\KeysetCursor;
 use App\Support\KeysetPage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,11 +41,6 @@ class FollowController extends Controller
             || ($followee instanceof Influencer && $followee->claimed_by_user_id === $me->id);
         abort_if($selfTarget, 422, 'You cannot follow yourself.');
 
-        $existing = $this->follows->edgeBetween($me, $followee);
-        if ($existing !== null) {
-            return ApiResponse::item(['id' => (string) $existing->id], [], 409);
-        }
-
         $follow = $this->follows->follow($me, $followee);
 
         if ($follow->wasRecentlyCreated) {
@@ -75,16 +69,12 @@ class FollowController extends Controller
             'limit' => ['nullable', 'integer', 'between:1,100'],
             'cursor' => ['nullable', 'string', 'max:1024'],
         ]);
-        $limit = (int) ($validated['limit'] ?? 25);
-        $cursor = KeysetCursor::decode($validated['cursor'] ?? null, 'me-follows', 1);
 
-        $beforeId = $cursor === null ? null : KeysetCursor::intKey($cursor[0]);
-
-        $page = KeysetPage::fetch(
-            $limit,
+        $page = KeysetPage::newestIds(
+            $validated['cursor'] ?? null,
+            (int) ($validated['limit'] ?? 25),
             'me-follows',
-            fn (Follow $last) => [$last->id],
-            fn (int $take) => $this->follows->followedBy($request->user(), $take, $beforeId),
+            fn (int $take, ?int $beforeId) => $this->follows->followedBy($request->user(), $take, $beforeId),
         );
 
         return ApiResponse::page(FollowResource::collection($page->items), $page);
