@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\Influencer;
-use App\Models\Offer;
 use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\PlaceSource;
@@ -18,6 +17,7 @@ use App\Support\Places\PlaceOrder;
 use App\Support\Places\PlaceScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
@@ -44,10 +44,16 @@ function promoted(string $name, array $attrs = [], string $state = 'active'): Pl
     return $place;
 }
 
+/** `{i}` is the influencer. */
+function listingUrl(string $path): string
+{
+    return '/api/v1'.str_replace('{i}', (string) test()->influencer->id, $path);
+}
+
 /** @return list<string> names, whether the answer is a listing or a map */
 function namesAt(string $path): array
 {
-    $json = test()->getJson('/api/v1'.str_replace('{i}', (string) test()->influencer->id, $path))->assertOk()->json();
+    $json = test()->getJson(listingUrl($path))->assertOk()->json();
 
     return collect($json['data']['pins'] ?? $json['data'])->pluck('name')->sort()->values()->all();
 }
@@ -58,11 +64,16 @@ dataset('listings', [
     'an influencer' => '/influencers/{i}/places?',
 ]);
 
-dataset('maps', [
-    'mine' => '/map/places?filter=mine&'.LONDON.'&zoom=16',
-    'mine, clustered' => '/map/places?filter=mine&'.LONDON.'&zoom=10',
-    'a person' => '/users/yo/map?'.LONDON.'&zoom=16',
-    'an influencer' => '/influencers/{i}/map?'.LONDON.'&zoom=16',
+// Two chained `with()` would cross the sets and hand the map to an argument nobody reads.
+dataset('everywhere', [
+    'index' => '/places?',
+    'my places' => '/me/places?',
+    'places of a person' => '/users/yo/places?',
+    'places of an influencer' => '/influencers/{i}/places?',
+    'my map' => '/map/places?filter=mine&'.LONDON.'&zoom=16',
+    'my map, clustered' => '/map/places?filter=mine&'.LONDON.'&zoom=10',
+    'map of a person' => '/users/yo/map?'.LONDON.'&zoom=16',
+    'map of an influencer' => '/influencers/{i}/map?'.LONDON.'&zoom=16',
 ]);
 
 it('leaves out places that are hidden, removed or merged', function (string $path) {
@@ -73,7 +84,7 @@ it('leaves out places that are hidden, removed or merged', function (string $pat
     Sanctum::actingAs($this->me);
 
     expect(namesAt($path))->toBe(['Visible']);
-})->with('listings')->with('maps');
+})->with('everywhere');
 
 it('leaves a hidden place out of the map of a list that holds it', function (int $zoom) {
     $list = PlaceList::factory()->for($this->me)->create();
@@ -130,7 +141,7 @@ it('applies every filter of the map together, each leaving out the place that on
             'name' => $name, 'cuisine_primary' => 'thai', 'price_range' => 2, ...$open, ...($but['attrs'] ?? []),
         ]);
         publishedShare($place, sharer: $but['sharer'] ?? $this->me);
-        PlaceSource::query()->where('place_id', $place->id)->sole()->update(['published_at' => now(), 'extraction_snapshot_json' => [
+        PlaceSource::query()->where('place_id', $place->id)->sole()->update(['extraction_snapshot_json' => [
             'dishes' => [['name' => $but['dish'] ?? 'Pad thai']],
             'discounts' => [['issuer' => $but['card'] ?? 'Itaú', 'terms' => '20% off']],
         ]]);
@@ -174,8 +185,8 @@ it('filters each listing by offer, tag, dish and name', function (string $path) 
     promoted('Zeta', ['normalized_name' => 'zeta']);
     $match->tags()->attach($tag->id, ['source' => 'extraction', 'confidence' => 1]);
     PlaceSource::query()->where('place_id', $match->id)->sole()
-        ->update(['published_at' => now(), 'extraction_snapshot_json' => ['dishes' => [['name' => 'Chivito']]]]);
-    Offer::factory()->active()->create(['place_id' => $match->id]);
+        ->update(['extraction_snapshot_json' => ['dishes' => [['name' => 'Chivito']]]]);
+    activeOfferAt($match);
     Sanctum::actingAs($this->me);
 
     foreach (['has_offers=1', 'tags[]=terraza', 'dish=chivi', 'q=bar'] as $filter) {
@@ -200,7 +211,7 @@ it('says how a place is mine on my places alone, and leaves the offer and the po
     promoted('Lugar', ['image_url' => null, 'thumbnail_url' => null]);
     Sanctum::actingAs($this->me);
 
-    $row = fn (string $path) => $this->getJson('/api/v1'.str_replace('{i}', (string) $this->influencer->id, $path))->assertOk()->json('data.0');
+    $row = fn (string $path) => $this->getJson(listingUrl($path))->assertOk()->json('data.0');
 
     expect($row('/me/places'))->toHaveKeys(['mine', 'has_active_offer', 'thumbnail_url'])
         ->and($row('/users/yo/places'))->toHaveKeys(['has_active_offer', 'thumbnail_url'])->not->toHaveKey('mine')
@@ -214,7 +225,7 @@ it('walks every order past a tie without repeating or skipping', function (strin
         promoted("Lugar {$n}")->forceFill(['shares_count' => 3, 'created_at' => $at])->saveQuietly();
     }
     Sanctum::actingAs($this->me);
-    $url = '/api/v1'.str_replace('{i}', (string) $this->influencer->id, $path)."sort={$sort}&limit=2";
+    $url = listingUrl($path)."sort={$sort}&limit=2";
 
     $seen = [];
     $cursor = null;
@@ -326,3 +337,28 @@ describe('what a crowded map keeps', function () {
         expect($this->map->pins([$kept->id, $hidden->id], null)->pluck('id')->all())->toBe([$kept->id]);
     });
 });
+
+it('counts what did not fit on the map too', function (int $zoom, int $places, int $drawn) {
+    // A step apart, which at zoom 14 is a square each; at 16 there are no squares.
+    Place::factory()->active()->count($places)
+        ->sequence(fn ($s) => ['location' => DB::raw(sprintf('ST_GeogFromText(\'POINT(%F %F)\')', -0.20 + ($s->index % 21) * 0.01, 51.40 + intdiv($s->index, 21) * 0.01))])
+        ->create();
+
+    $this->getJson('/api/v1/map/places?bbox=-0.30,51.30,0.10,51.70&zoom='.$zoom)->assertOk()
+        ->assertJsonPath('meta.total_in_bbox', $places)
+        ->assertJsonPath('meta.truncated', true)
+        ->assertJsonCount($drawn, 'data.pins');
+})->with(['pins' => [16, 303, 300], 'squares' => [14, 403, 400]]);
+
+it('does not count apart what did fit', function (int $zoom) {
+    promoted('Uno');
+    promoted('Dos');
+    $counts = 0;
+    DB::listen(function ($query) use (&$counts): void {
+        $counts += (int) str_contains($query->sql, 'select count(*)');
+    });
+
+    $this->getJson('/api/v1/map/places?'.LONDON."&zoom={$zoom}")->assertOk()->assertJsonPath('meta.total_in_bbox', 2);
+
+    expect($counts)->toBe(0);
+})->with([10, 16]);

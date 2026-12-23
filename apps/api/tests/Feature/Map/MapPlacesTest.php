@@ -25,7 +25,7 @@ function activePlace(float $lat, float $lng, array $attrs = []): Place
 
 it('answers the whole map response from ONE instant', function () {
     // Found by CodeRabbit after the local pass had seen the same shape and let
-    // it go. `respond()` built `baseQuery()` twice — once for the count, once
+    // it go. `respond()` built the query twice — once for the count, once
     // for the rows — and each response path minted its own `now()` on top, so a
     // request straddling a minute boundary could report a `total_in_bbox` that
     // counted a place the rows omitted, or a pin whose `open_state` read
@@ -89,7 +89,7 @@ it('answers the whole map response from ONE instant', function () {
 
     // The AGREEMENT is the property, not any particular verdict: whichever
     // minute the one instant landed in, the count, the rows and the pin's own
-    // open/closed answer must describe the same world. With three — `baseQuery()`
+    // open/closed answer must describe the same world. With three — the query
     // built twice plus the response path's own read — they describe two.
     expect($pins)->toHaveCount($total);
 

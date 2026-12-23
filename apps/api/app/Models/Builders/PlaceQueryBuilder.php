@@ -111,14 +111,14 @@ class PlaceQueryBuilder extends Builder
 
         return $this->named($filters->name)
             ->allTagSlugs($filters->tags)
-            ->withPaymentCard($filters->card)
+            ->withAnyPaymentCard([$filters->card])
             ->withAnyPaymentCard($filters->cards);
     }
 
     /** Sorted, and starting after the last place seen. */
     public function inOrder(PlaceOrder $order): self
     {
-        if ($order->name === PlaceOrder::DISTANCE && $order->from !== null) {
+        if ($order->from !== null) {
             return $this->nearestFirst($order->from, $order->after);
         }
 
@@ -136,8 +136,7 @@ class PlaceQueryBuilder extends Builder
 
     /**
      * The cursor's distance is bound as a float, which PHP writes with 14 significant
-     * digits. That is exact only because {@see Nearby} is at most 50 km here
-     * (`PlaceIndexRequest`): five digits of metres and eight decimals, measured over
+     * digits. That is exact only up to {@see Nearby::MAX_METRES}: five digits of metres and eight decimals, measured over
      * 3000 distances. At 6983 km one comes back shorter than the row it came from, and
      * that row repeats on the next page. So before raising that cap, or changing the
      * expression, bind it as `%.17G` into a `?::double precision`.
@@ -348,13 +347,13 @@ class PlaceQueryBuilder extends Builder
     private const DISTANCE_SQL = 'ST_Distance(location, ST_MakePoint(?, ?)::geography)';
 
     /**
-     * The distance expression and its bindings, together, for a caller that
-     * needs to place it itself (an ORDER BY, a keyset comparison).
+     * The distance expression and its bindings, together: for the select, the ORDER
+     * BY and the keyset comparison.
      *
      * @param  array{lat: float, lng: float}  $near
      * @return array{string, array{float, float}}
      */
-    public static function distanceFrom(array $near): array
+    private static function distanceFrom(array $near): array
     {
         return [self::DISTANCE_SQL, [$near['lng'], $near['lat']]];
     }
@@ -544,16 +543,9 @@ class PlaceQueryBuilder extends Builder
     }
 
     /**
-     * Places with a discount for this card, bank or wallet (T-079), by the same
-     * label they are shown with. Case-insensitive; blank is a no-op.
-     */
-    public function withPaymentCard(string $card): self
-    {
-        return $this->withAnyPaymentCard([$card]);
-    }
-
-    /**
-     * Places with a discount for at least one of these cards; none is a no-op.
+     * Places with a discount for at least one of these cards, banks or wallets
+     * (T-079), by the same label they are shown with. Case-insensitive; blank ones
+     * do not count, and none is a no-op.
      *
      * @param  list<string>  $cards
      */

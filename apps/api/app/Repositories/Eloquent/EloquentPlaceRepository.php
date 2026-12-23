@@ -18,7 +18,7 @@ final class EloquentPlaceRepository implements PlaceRepository
 {
     public function browse(PlaceFilters $filters, ?Nearby $nearby, PlaceOrder $order, int $take): Collection
     {
-        $query = Place::query()->within(PlaceScope::everybody())->selectSummary();
+        $query = Place::query()->publiclyVisible()->selectSummary();
 
         if ($nearby !== null) {
             $query->withDistanceFrom($nearby->point)->withinRadiusOf($nearby->point, $nearby->metres);

@@ -6,7 +6,6 @@ use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Place;
 use App\Repositories\Contracts\PlaceMapRepository;
 use App\Support\Places\MapArea;
-use App\Support\Places\PlaceScope;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -51,17 +50,17 @@ final class EloquentPlaceMapRepository implements PlaceMapRepository
 
     public function pins(array $ids, ?array $near): Collection
     {
-        return $this->drawn(Place::query()->within(PlaceScope::everybody())->whereIn('id', $ids), $near)->get();
+        return $this->drawn(Place::query()->publiclyVisible()->whereIn('id', $ids), $near)->get();
     }
 
     private function inside(MapArea $area): PlaceQueryBuilder
     {
         // On the sphere a box too wide is an invalid polygon: PostGIS fails, or answers
-        // nothing. A list's own rows already bound the answer, so there the box is
-        // compared flat, where any width is a plain rectangle and the index is not needed.
-        $box = $area->scope->list === null
-            ? 'location && ST_MakeEnvelope(?, ?, ?, ?, 4326)::geography'
-            : 'location::geometry && ST_MakeEnvelope(?, ?, ?, ?, 4326)';
+        // nothing. So where any width is allowed the box is compared flat, as a plain
+        // rectangle; that cannot use the index, and few rows are left to need it.
+        $box = $area->scope->boundsItself()
+            ? 'location::geometry && ST_MakeEnvelope(?, ?, ?, ?, 4326)'
+            : 'location && ST_MakeEnvelope(?, ?, ?, ?, 4326)::geography';
 
         return Place::query()
             ->within($area->scope)
@@ -86,7 +85,7 @@ final class EloquentPlaceMapRepository implements PlaceMapRepository
         }
 
         return $places
-            ->withPoster(['influencer'])
+            ->withPoster(['influencer:id,handle,display_name'])
             ->with([
                 'tags' => fn ($q) => $q->select(['tags.id', 'tags.slug'])->orderByDesc('place_tag.confidence')->orderBy('slug'),
             ])

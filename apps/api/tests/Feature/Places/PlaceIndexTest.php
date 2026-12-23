@@ -194,7 +194,7 @@ it('walks every distance page without repeating or skipping a row', function () 
     // 14), and it is unreachable on this stack — PostGIS geography distances
     // read back through this driver need at most 14 significant digits, measured
     // over 500 of them. So this is a property test, not a guard for that bug;
-    // see the note in `PlaceController::applySort()`.
+    // see the note in `PlaceQueryBuilder::nearestFirst()`.
     $names = ['A', 'B', 'C', 'D', 'E'];
     foreach ($names as $i => $name) {
         Place::factory()->active()
@@ -244,7 +244,7 @@ it('computes distance in SQL across a MULTI-PAGE result, not in PHP per row', fu
         return collect($queries)->filter(fn ($q) => str_contains($q['query'], 'ST_Distance'))->count();
     };
 
-    // NO `sort=distance`, deliberately. With it, `applySort()` puts ST_Distance
+    // NO `sort=distance`, deliberately. With it, `PlaceQueryBuilder::nearestFirst()` puts ST_Distance
     // in the ORDER BY (and in the keyset WHERE on a cursor page) of the SAME
     // statement — so "one statement mentions ST_Distance" is true whether or not
     // the SELECT column exists, and deleting the column entirely leaves this

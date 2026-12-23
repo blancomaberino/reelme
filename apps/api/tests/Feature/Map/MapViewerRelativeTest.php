@@ -203,7 +203,7 @@ it('keeps the pair on a singleton pin in the CLUSTERED response too', function (
     // The VALUE, not `not->toBeNull()`. `pin()` casts a missing `distance`
     // attribute through `(float) null` to 0 — which is not null, so a
     // presence-only assertion is satisfied by exactly the regression this test
-    // is named for: passing `null` to `selectPinFields` on the clustered path
+    // is named for: passing `null` to `PlaceMapRepository::pins()` on the clustered path
     // while still passing `$near` to `pin()`. The place is ~1.1 km away.
     expect($low->json('data.pins.0.distance_m'))->toBeGreaterThan(900)->toBeLessThan(1300)
         ->and(array_key_exists('open_state', $low->json('data.pins.0')))->toBeTrue();

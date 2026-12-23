@@ -52,25 +52,24 @@ class MapViewport
             $request->filters($at),
         );
 
-        // Keeps one request from reading the whole table. A list's own rows bound it,
-        // and its places can be oceans apart.
-        if ($scope->list === null && $area->span() > self::MAX_SPAN) {
+        // Keeps one request from reading the whole table. The places of one list can be
+        // oceans apart.
+        if (! $scope->boundsItself() && $area->span() > self::MAX_SPAN) {
             throw ValidationException::withMessages(['bbox' => 'The viewport is too large; zoom in.']);
         }
 
         $zoom = (int) $request->validated('zoom');
         $near = $request->nearPoint();
-        $total = $this->places->countIn($area);
 
         return $zoom >= self::CLUSTER_ZOOM_CUTOFF
-            ? $this->pinsResponse($area, $near, $zoom, $total, $at)
-            : $this->clusteredResponse($area, $near, $zoom, $total, $at);
+            ? $this->pinsResponse($area, $near, $zoom, $at)
+            : $this->clusteredResponse($area, $near, $zoom, $at);
     }
 
     /**
      * @param  array{lat: float, lng: float}|null  $near
      */
-    private function pinsResponse(MapArea $area, ?array $near, int $zoom, int $total, CarbonInterface $at): JsonResponse
+    private function pinsResponse(MapArea $area, ?array $near, int $zoom, CarbonInterface $at): JsonResponse
     {
         $places = $this->places->pinsIn($area, $near, self::PIN_CAP + 1);
 
@@ -79,7 +78,8 @@ class MapViewport
 
         return ApiResponse::item(['pins' => $pins, 'clusters' => []], array_filter([
             'zoom' => $zoom,
-            'total_in_bbox' => $total,
+            // Counted apart only when they did not all fit.
+            'total_in_bbox' => $truncated ? $this->places->countIn($area) : $places->count(),
             'clustered' => false,
             'truncated' => $truncated ?: null,
         ], fn ($v) => $v !== null));
@@ -88,12 +88,13 @@ class MapViewport
     /**
      * @param  array{lat: float, lng: float}|null  $near
      */
-    private function clusteredResponse(MapArea $area, ?array $near, int $zoom, int $total, CarbonInterface $at): JsonResponse
+    private function clusteredResponse(MapArea $area, ?array $near, int $zoom, CarbonInterface $at): JsonResponse
     {
         $cell = 360.0 / ((2 ** $zoom) * self::GRID_K);
         $rows = $this->places->cellsIn($area, $cell, self::CELL_CAP + 1);
 
         $truncated = count($rows) > self::CELL_CAP;
+        $total = $truncated ? $this->places->countIn($area) : (int) array_sum(array_column($rows, 'count'));
         $rows = array_slice($rows, 0, self::CELL_CAP);
 
         // Singleton cells become real pins (fetch their attributes); multi-place

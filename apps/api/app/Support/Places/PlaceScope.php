@@ -50,6 +50,12 @@ final readonly class PlaceScope
         return new self(promotedBy: $influencer);
     }
 
+    /** Its own rows keep the answer small, so a map of it may be any width. */
+    public function boundsItself(): bool
+    {
+        return $this->list !== null;
+    }
+
     /** Only those of them in this list, which the caller has been let open. */
     public function inList(PlaceList $list): self
     {

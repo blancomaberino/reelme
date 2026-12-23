@@ -7,6 +7,7 @@ use App\Models\Dish;
 use App\Repositories\Contracts\PaymentCardRepository;
 use App\Support\Places\Nearby;
 use App\Support\Places\PlaceFilters;
+use App\Support\Places\PlaceOrder;
 use DateTimeInterface;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -57,9 +58,9 @@ class PlaceIndexRequest extends FormRequest
             // never assumed open — {@see PlaceQueryBuilder::openNow()}.
             'open_now' => ['nullable', 'boolean'],
             ...$this->nearRules(),
-            'radius_m' => ['nullable', 'integer', 'between:1,50000'],
+            'radius_m' => ['nullable', 'integer', 'between:1,'.Nearby::MAX_METRES],
             'influencer_id' => ['nullable', 'integer', 'min:1'],
-            'sort' => ['nullable', Rule::in(['recent', 'popular', 'distance'])],
+            'sort' => ['nullable', Rule::in([PlaceOrder::RECENT, PlaceOrder::POPULAR, PlaceOrder::DISTANCE])],
             'limit' => ['nullable', 'integer', 'between:1,100'],
             'cursor' => ['nullable', 'string', 'max:1024'],
         ];
@@ -76,7 +77,7 @@ class PlaceIndexRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function ($v) {
-            if ($this->input('sort') === 'distance' && ! is_string($this->query('near'))) {
+            if ($this->input('sort') === PlaceOrder::DISTANCE && ! is_string($this->query('near'))) {
                 $v->errors()->add('sort', 'sort=distance requires the near parameter.');
             }
             // `open_now` has to ride a point, for the same reason `sort=distance`
@@ -151,7 +152,7 @@ class PlaceIndexRequest extends FormRequest
 
     public function sort(): string
     {
-        return (string) ($this->validated('sort') ?? 'recent');
+        return (string) ($this->validated('sort') ?? PlaceOrder::RECENT);
     }
 
     public function limit(): int

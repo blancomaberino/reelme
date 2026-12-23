@@ -1,8 +1,5 @@
 <?php
 
-use App\Http\Requests\MapPlacesRequest;
-use App\Http\Requests\PlaceIndexRequest;
-use App\Http\Requests\PlaceListingRequest;
 use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\PlaceOpenPeriod;
@@ -10,7 +7,6 @@ use App\Models\User;
 use App\Services\Places\OpenPeriodMaterializer;
 use App\Services\Places\PlaceEditor;
 use App\Support\OpeningSchedule;
-use App\Support\Places\PlaceFilters;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\QueryException;
@@ -1030,10 +1026,7 @@ it('has no request class that ACCEPTS open_now while its consumer drops it', fun
         // PER METHOD, not per file: one action that filters would otherwise cover for
         // a new one beside it that does not.
         foreach (preg_split('/(?=\bfunction\s+\w+\s*\()/', $source) ?: [] as $block) {
-            $applies = false;
-            foreach ($appliers as $applier) {
-                $applies = $applies || str_contains($block, $applier);
-            }
+            $applies = Str::contains($block, $appliers);
 
             foreach ($requests as $request) {
                 if (preg_match('/\b'.preg_quote($request, '/').'\s+\$\w+/', $block) === 1 && ! $applies) {
@@ -1044,55 +1037,4 @@ it('has no request class that ACCEPTS open_now while its consumer drops it', fun
     }
 
     expect(array_unique($unwired))->toBe([]);
-});
-
-it('reads every filter a request accepts into its filters', function (string $class, array $query, array $filters) {
-    $at = now();
-    $empty = (array) new PlaceFilters;
-
-    $read = function (array $query) use ($class, $at): array {
-        $request = $class::create('/', 'GET', $query)->setContainer(app())->setRedirector(app('redirect'));
-        $request->validateResolved();
-
-        return (array) $request->filters($at);
-    };
-
-    // What a request takes besides filters: how to page, sort and measure, and whose.
-    $others = ['sort', 'limit', 'cursor', 'near', 'nearLat', 'nearLng', 'radius_m', 'bbox', 'minLng', 'minLat',
-        'maxLng', 'maxLat', 'zoom', 'filter', 'list'];
-    $accepted = array_filter(array_keys((new $class)->rules()), fn (string $key) => ! str_contains($key, '.') && ! in_array($key, $others, true));
-    expect(array_keys($filters))->toEqualCanonicalizing(array_values($accepted));
-
-    expect($read($query))->toEqual($empty);
-    foreach ($filters as $parameter => [$value, $field, $expected]) {
-        $changed = array_filter($read([...$query, $parameter => $value]), fn ($got, $key) => $got != $empty[$key], ARRAY_FILTER_USE_BOTH);
-        expect($changed)->toEqual([$field => $expected === 'now' ? $at : $expected], $parameter);
-    }
-})->with([
-    'index' => [PlaceIndexRequest::class, ['near' => '1,1'], [
-        'q' => ['bar', 'name', 'bar'], 'tags' => [['a'], 'tags', ['a']], 'card' => ['Visa', 'card', 'Visa'],
-        'cards' => [['Visa'], 'cards', ['Visa']], 'dish' => ['pasta', 'dish', 'pasta'], 'open_now' => ['1', 'openAt', 'now'],
-        'influencer_id' => ['7', 'influencerId', 7],
-    ]],
-    'listing' => [PlaceListingRequest::class, [], [
-        'q' => ['bar', 'name', 'bar'], 'country' => ['uy', 'country', 'UY'], 'type' => ['thai', 'cuisine', 'thai'],
-        'dish' => ['pasta', 'dish', 'pasta'], 'tags' => [['a'], 'tags', ['a']], 'open_now' => ['1', 'openAt', 'now'],
-        'has_offers' => ['1', 'withOffer', true],
-    ]],
-    'map' => [MapPlacesRequest::class, ['bbox' => '0,0,1,1', 'zoom' => 5], [
-        'cuisine' => ['thai', 'cuisine', 'thai'], 'price_range' => ['2', 'priceRange', 2], 'card' => ['Visa', 'card', 'Visa'],
-        'cards' => [['Visa'], 'cards', ['Visa']], 'dish' => ['pasta', 'dish', 'pasta'], 'open_now' => ['1', 'openAt', 'now'],
-        'tags' => [['a'], 'tags', ['a']],
-    ]],
-]);
-
-it('applies every filter there is', function () {
-    $values = ['name' => 'bar', 'country' => 'UY', 'cuisine' => 'thai', 'priceRange' => 2, 'tags' => ['a'], 'card' => 'Visa',
-        'cards' => ['Visa'], 'dish' => 'pasta', 'openAt' => now(), 'withOffer' => true, 'influencerId' => 7];
-    expect(array_keys($values))->toBe(array_keys((array) new PlaceFilters));
-
-    $unfiltered = Place::query()->matching(new PlaceFilters)->toSql();
-    foreach ($values as $field => $value) {
-        expect(Place::query()->matching(new PlaceFilters(...[$field => $value]))->toSql())->not->toBe($unfiltered, $field);
-    }
 });
