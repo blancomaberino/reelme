@@ -2,14 +2,13 @@
 
 namespace App\Models;
 
-use App\Models\Builders\PlaceQueryBuilder;
-use App\Services\Moderation\BlockUsers;
+use App\Models\Builders\PlaceListQueryBuilder;
 use Database\Factories\PlaceListFactory;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -27,9 +26,9 @@ use Illuminate\Support\Str;
  * @property bool $is_group shared by several people ({@see PlaceListMember}); fixed at creation, never public
  * @property string|null $invite_token
  * @property Carbon|null $invite_expires_at
- * @property-read int|null $items_count withCount('items'), or {@see scopeWithIndexCounts}
- * @property-read int|null $others_count {@see scopeWithIndexCounts}
- * @property-read bool|null $owner_visible {@see scopeWithIndexCounts}
+ * @property-read int|null $items_count withCount('items'), or {@see PlaceListQueryBuilder::withIndexCounts}
+ * @property-read int|null $others_count {@see PlaceListQueryBuilder::withIndexCounts}
+ * @property-read bool|null $owner_visible {@see PlaceListQueryBuilder::withIndexCounts}
  * @property-read bool|null $contains withExists, only on the ?contains index query
  */
 class PlaceList extends Model
@@ -98,46 +97,11 @@ class PlaceList extends Model
     }
 
     /**
-     * Lists this user can open: their own, plus the groups they joined.
-     *
-     * @param  Builder<PlaceList>  $query
+     * @param  QueryBuilder  $query
      */
-    public function scopeAccessibleBy(Builder $query, User $user): void
+    public function newEloquentBuilder($query): PlaceListQueryBuilder
     {
-        // One id set rather than an OR over a correlated EXISTS, which no index can
-        // serve: each half here has its own.
-        $query->whereIn('place_lists.id', self::query()->select('id')->where('user_id', $user->id)
-            ->union(PlaceListMember::query()->select('place_list_id')->where('user_id', $user->id)
-                ->whereHas('list', fn ($q) => $q->where('is_group', true))));
-    }
-
-    /**
-     * The numbers an index row shows. For a group both are what THIS viewer would
-     * count on opening it: only places they can see, only people they can see.
-     *
-     * @param  Builder<PlaceList>  $query
-     */
-    public function scopeWithIndexCounts(Builder $query, User $viewer): void
-    {
-        $invisible = app(BlockUsers::class)->invisibleTo($viewer->id);
-
-        $query
-            ->withCount([
-                'items' => fn ($q) => $q->where(fn ($w) => $w
-                    ->whereRaw('not place_lists.is_group')
-                    ->orWhereHas('place', function ($p): void {
-                        /** @var PlaceQueryBuilder $p */
-                        $p->publiclyVisible();
-                    })),
-                'members as others_count' => fn ($q) => $q->whereNotIn('user_id', $invisible)->whereHas('user'),
-            ])
-            ->withExists(['user as owner_visible' => fn ($q) => $q->whereNotIn('users.id', $invisible)]);
-    }
-
-    /** This list read again, with the counts an index row carries. */
-    public function countedFor(User $viewer): self
-    {
-        return self::query()->withIndexCounts($viewer)->findOrFail($this->id);
+        return new PlaceListQueryBuilder($query);
     }
 
     /** Everyone in the group the viewer can see, themselves and the owner included. */
@@ -149,12 +113,6 @@ class PlaceList extends Model
     public function isOwnedBy(User $user): bool
     {
         return (int) $this->user_id === (int) $user->id;
-    }
-
-    public function isAccessibleBy(User $user): bool
-    {
-        return $this->isOwnedBy($user)
-            || ($this->is_group && $this->members()->where('user_id', $user->id)->exists());
     }
 
     /** What the viewer is to this list; null for a stranger on the public read. */

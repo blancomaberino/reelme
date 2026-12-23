@@ -451,3 +451,12 @@ it('requires auth for the list filter and 404s a list you do not own', function 
     Sanctum::actingAs(User::factory()->create());
     $this->getJson('/api/v1/map/places?bbox='.BBOX."&zoom=16&list={$list->id}")->assertNotFound();
 });
+
+it('does not open a personal list on the map to somebody with a stray membership of it', function () {
+    [$owner, $other] = User::factory()->count(2)->create();
+    $list = PlaceList::factory()->for($owner)->create();
+    $list->members()->create(['user_id' => $other->id]);
+
+    Sanctum::actingAs($other);
+    $this->getJson('/api/v1/map/places?bbox='.BBOX."&zoom=16&list={$list->id}")->assertNotFound();
+});

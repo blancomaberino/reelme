@@ -8,8 +8,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A place list in index form (T-062): metadata + item count. The places
- * themselves are in {@see PlaceListDetailResource}. `items_count` comes from a
- * withCount on the query; a group needs `PlaceList::withIndexCounts`.
+ * themselves are in {@see PlaceListDetailResource}. Expects the
+ * counts that the lists `PlaceListRepository` returns already carry.
  *
  * @mixin PlaceList
  */
@@ -29,7 +29,7 @@ class PlaceListResource extends JsonResource
             'is_group' => (bool) $this->is_group,
             'role' => $this->roleOf($request->user('sanctum')),
             'members_count' => $this->when((bool) $this->is_group, fn () => $this->visiblePeopleCount()),
-            'items_count' => (int) ($this->items_count ?? $this->items()->count()),
+            'items_count' => (int) $this->items_count,
             // Present only when the index was queried with ?contains={placeId}.
             'contains' => $this->when(isset($this->contains), fn () => (bool) $this->contains),
             // Only attribute a public-profile owner (see PlaceListDetailResource).

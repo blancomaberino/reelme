@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\MapPlacesRequest;
-use App\Models\PlaceList;
+use App\Repositories\Contracts\PlaceListRepository;
 use App\Services\Map\MapViewport;
 use Illuminate\Http\JsonResponse;
 
@@ -20,6 +20,8 @@ use Illuminate\Http\JsonResponse;
  */
 class MapController extends Controller
 {
+    public function __construct(private readonly PlaceListRepository $lists) {}
+
     public function places(MapPlacesRequest $request, MapViewport $viewport): JsonResponse
     {
         $user = $request->user('sanctum');
@@ -35,8 +37,7 @@ class MapController extends Controller
         // places (404 otherwise).
         $listConstraint = null;
         if ($listId > 0) {
-            $list = PlaceList::query()->whereKey($listId)->accessibleBy($user)->first();
-            abort_if($list === null, 404);
+            abort_if($this->lists->findOpenTo($listId, $user) === null, 404);
             $listConstraint = fn ($q) => $q->whereIn(
                 'places.id',
                 fn ($sub) => $sub->select('place_id')->from('place_list_items')->where('place_list_id', $listId),

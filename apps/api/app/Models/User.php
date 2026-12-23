@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ClaimStatus;
+use App\Models\Builders\UserQueryBuilder;
 use App\Services\Moderation\BanUser;
 use App\Support\Countries;
 use App\Support\RequestLocale;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
@@ -73,6 +75,14 @@ class User extends Authenticatable implements FilamentUser, HasLocalePreference,
     // We send our own 6-digit code (EmailVerificationService), NOT Laravel's
     // link-based sendEmailVerificationNotification(), which is left unused.
     use MustVerifyEmail;
+
+    /**
+     * @param  QueryBuilder  $query
+     */
+    public function newEloquentBuilder($query): UserQueryBuilder
+    {
+        return new UserQueryBuilder($query);
+    }
 
     /**
      * Keep `deletion_requested_at` honest (T-050, ADR-050).

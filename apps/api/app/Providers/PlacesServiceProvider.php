@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Repositories\Contracts\CardDiscountRepository;
+use App\Repositories\Contracts\GroupRepository;
+use App\Repositories\Contracts\HiddenPlaceRepository;
 use App\Repositories\Contracts\PaymentCardRepository;
 use App\Repositories\Contracts\PlaceEditSuggestionRepository;
 use App\Repositories\Contracts\PlaceListRepository;
@@ -10,6 +12,8 @@ use App\Repositories\Contracts\ReviewRepository;
 use App\Repositories\Contracts\TagRepository;
 use App\Repositories\Contracts\UserPlaceTagRepository;
 use App\Repositories\Eloquent\EloquentCardDiscountRepository;
+use App\Repositories\Eloquent\EloquentGroupRepository;
+use App\Repositories\Eloquent\EloquentHiddenPlaceRepository;
 use App\Repositories\Eloquent\EloquentPaymentCardRepository;
 use App\Repositories\Eloquent\EloquentPlaceEditSuggestionRepository;
 use App\Repositories\Eloquent\EloquentPlaceListRepository;
@@ -39,6 +43,8 @@ class PlacesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(CardDiscountRepository::class, EloquentCardDiscountRepository::class);
+        $this->app->bind(GroupRepository::class, EloquentGroupRepository::class);
+        $this->app->bind(HiddenPlaceRepository::class, EloquentHiddenPlaceRepository::class);
         $this->app->bind(PaymentCardRepository::class, EloquentPaymentCardRepository::class);
         $this->app->bind(PlaceListRepository::class, EloquentPlaceListRepository::class);
         $this->app->bind(PlaceEditSuggestionRepository::class, EloquentPlaceEditSuggestionRepository::class);

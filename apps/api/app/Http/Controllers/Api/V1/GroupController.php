@@ -9,6 +9,7 @@ use App\Http\Resources\GroupInviteResource;
 use App\Http\Resources\PlaceListResource;
 use App\Models\PlaceList;
 use App\Models\User;
+use App\Repositories\Contracts\PlaceListRepository;
 use App\Services\Lists\GroupMembership;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,10 @@ use Illuminate\Http\Request;
  */
 class GroupController extends Controller
 {
-    public function __construct(private readonly GroupMembership $membership) {}
+    public function __construct(
+        private readonly GroupMembership $membership,
+        private readonly PlaceListRepository $lists,
+    ) {}
 
     /** Owner only: the link's token, minted when there is no live one. */
     public function invite(Request $request, PlaceList $list): JsonResponse
@@ -40,16 +44,21 @@ class GroupController extends Controller
 
     public function preview(GroupInviteRequest $request): JsonResponse
     {
-        $group = $this->membership->resolve($request->validated('token'), $this->me($request));
+        $me = $this->me($request);
+        $group = $this->membership->resolve($request->validated('token'), $me);
 
-        return ApiResponse::item(new GroupInviteResource($group->countedFor($this->me($request))->load('user')));
+        return ApiResponse::item(new GroupInviteResource(
+            $this->lists->countedFor($group, $me)->load('user'),
+            joined: $this->lists->isOpenTo($group, $me),
+        ));
     }
 
     public function accept(GroupInviteRequest $request): JsonResponse
     {
-        $group = $this->membership->accept($request->validated('token'), $this->me($request));
+        $me = $this->me($request);
+        $group = $this->membership->accept($request->validated('token'), $me);
 
-        return ApiResponse::item(new PlaceListResource($group->countedFor($this->me($request))->load('user')));
+        return ApiResponse::item(new PlaceListResource($this->lists->countedFor($group, $me)->load('user')));
     }
 
     /**
@@ -59,7 +68,7 @@ class GroupController extends Controller
     public function removeMember(Request $request, PlaceList $list, int $userId): JsonResponse
     {
         $me = $this->me($request);
-        abort_unless($list->is_group && $list->isAccessibleBy($me), 404);
+        abort_unless($list->is_group && $this->lists->isOpenTo($list, $me), 404);
 
         if ($userId === $me->id) {
             $this->membership->leave($list, $me);

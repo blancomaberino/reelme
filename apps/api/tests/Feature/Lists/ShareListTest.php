@@ -156,3 +156,32 @@ it('requires auth to save a copy', function () {
 
     $this->postJson("/api/v1/me/lists/{$slug}/copy")->assertUnauthorized();
 });
+
+it('copies the places in the order they are shown, numbered from zero', function () {
+    $list = PlaceList::factory()->public()->create();
+    // Neither the order they were added in nor its reverse; two share a position.
+    $positions = ['tercero' => 7, 'primero' => 2, 'segundo' => 2, 'cuarto' => 9];
+    foreach ($positions as $note => $position) {
+        $place = Place::factory()->active()->atPoint(0, 0)->create();
+        $list->items()->create(['place_id' => $place->id, 'note' => $note, 'position' => $position]);
+    }
+    Sanctum::actingAs(User::factory()->create());
+    expect($this->getJson("/api/v1/lists/{$list->public_slug}")->json('data.items.*.note'))
+        ->toBe(['primero', 'segundo', 'tercero', 'cuarto']);
+
+    $items = $this->postJson("/api/v1/me/lists/{$list->public_slug}/copy")->assertCreated()->json('data.items');
+
+    expect(array_column($items, 'position', 'note'))
+        ->toBe(['primero' => 0, 'segundo' => 1, 'tercero' => 2, 'cuarto' => 3])
+        ->and($list->items()->count())->toBe(4);
+});
+
+it('does not show the owner on the public read a place hidden from everybody', function () {
+    $owner = User::factory()->create();
+    $list = PlaceList::factory()->public()->for($owner)->create();
+    $hidden = Place::factory()->atPoint(0, 0)->create(['status' => PlaceStatus::Hidden]);
+    $list->items()->create(['place_id' => $hidden->id]);
+    Sanctum::actingAs($owner);
+
+    $this->getJson("/api/v1/lists/{$list->public_slug}")->assertOk()->assertJsonCount(0, 'data.items');
+});

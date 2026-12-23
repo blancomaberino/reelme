@@ -6,6 +6,8 @@ use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\PlaceMerge;
 use App\Models\User;
+use App\Models\UserBlock;
+use App\Repositories\Contracts\PlaceListRepository;
 use App\Services\Gdpr\AccountDeletion;
 use App\Services\Gdpr\UserDataExporter;
 use App\Services\Gdpr\UserDataPurger;
@@ -38,6 +40,20 @@ function liveToken(PlaceList $group): string
 function spot(string $name = 'Clara'): Place
 {
     return Place::factory()->active()->atPoint(-34.9, -56.16)->create(['name' => $name]);
+}
+
+/** @return list<int> the lists whose rows `$work` locks, in the order it locks them */
+function listsLockedBy(Closure $work): array
+{
+    $locked = [];
+    DB::listen(function ($query) use (&$locked): void {
+        if (str_starts_with($query->sql, 'select * from "place_lists"') && str_ends_with($query->sql, ' for update')) {
+            array_push($locked, ...DB::select(substr($query->sql, 0, -strlen(' for update')), $query->bindings));
+        }
+    });
+    $work();
+
+    return array_column($locked, 'id');
 }
 
 beforeEach(function () {
@@ -175,8 +191,16 @@ it('never lets a membership row open a personal list', function () {
     $personal->members()->create(['user_id' => $this->beto->id]);
     Sanctum::actingAs($this->beto);
 
-    $this->getJson("/api/v1/me/lists/{$personal->id}")->assertNotFound();
+    $place = spot();
+    $personal->items()->create(['place_id' => $place->id]);
+
+    $base = "/api/v1/me/lists/{$personal->id}";
+    $this->getJson($base)->assertNotFound();
+    $this->postJson("{$base}/places/".spot('Otro')->id)->assertNotFound();
+    $this->deleteJson("{$base}/places/{$place->id}")->assertNotFound();
+    $this->deleteJson("{$base}/members/{$this->beto->id}")->assertNotFound();
     $this->getJson('/api/v1/me/lists')->assertJsonCount(0, 'data');
+    expect($personal->items()->pluck('place_id')->all())->toBe([$place->id]);
 });
 
 it('cannot be public, nor stop or start being a group', function () {
@@ -709,17 +733,10 @@ it('refuses an owner’s change when they are banned while it is on its way', fu
 it('waits for a group that is changing hands before separating two of its members', function () {
     $group = groupOf($this->eva, [$this->ana, $this->beto]);
     // One connection cannot race itself, so: which groups does the block lock?
-    $locked = [];
-    DB::listen(function ($query) use (&$locked): void {
-        if (str_ends_with($query->sql, ' for update')) {
-            array_push($locked, ...DB::select(substr($query->sql, 0, -strlen(' for update')), $query->bindings));
-        }
-    });
-
-    app(BlockUsers::class)->block($this->ana, $this->beto);
+    $locked = listsLockedBy(fn () => app(BlockUsers::class)->block($this->ana, $this->beto));
 
     // Eva's group is locked although neither owns it, and both stay in it.
-    expect(array_column($locked, 'id'))->toBe([$group->id])->and($group->members()->count())->toBe(2);
+    expect($locked)->toBe([$group->id])->and($group->members()->count())->toBe(2);
 });
 
 it('undoes a merge although a group in it was deleted meanwhile', function () {
@@ -766,4 +783,114 @@ it('bans although search is down, and only once however often it is asked', func
         ->and($this->ana->fresh()->trashed())->toBeTrue()
         ->and($this->ana->tokens()->count())->toBe(0)
         ->and($group->fresh()->user_id)->toBe($this->beto->id);
+});
+
+it('locks the group before anything that depends on who is in it', function (string $who, string $verb, string $path, array $body) {
+    $group = groupOf($this->ana, [$this->beto, $this->eva]);
+    $token = liveToken($group);
+    $place = spot();
+    Sanctum::actingAs($this->{$who});
+    $path = strtr($path, [
+        '{group}' => "/me/lists/{$group->id}", '{place}' => (string) $place->id,
+        '{beto}' => (string) $this->beto->id, '{eva}' => (string) $this->eva->id,
+    ]);
+    $body = array_map(fn (string $value) => str_replace('{token}', $token, $value), $body);
+
+    expect(listsLockedBy(fn () => $this->json($verb, "/api/v1{$path}", $body)->assertSuccessful()))->toBe([$group->id]);
+})->with([
+    'join' => ['beto', 'POST', '/group-invites/accept', ['token' => '{token}']],
+    'add a place' => ['beto', 'POST', '{group}/places/{place}', []],
+    'take one out' => ['beto', 'DELETE', '{group}/places/{place}', []],
+    'leave' => ['beto', 'DELETE', '{group}/members/{beto}', []],
+    'put someone out' => ['ana', 'DELETE', '{group}/members/{eva}', []],
+    'invite' => ['ana', 'POST', '{group}/invite', []],
+    'turn the link off' => ['ana', 'DELETE', '{group}/invite', []],
+    'rename' => ['ana', 'PATCH', '{group}', ['name' => 'Otro']],
+    'delete' => ['ana', 'DELETE', '{group}', []],
+]);
+
+it('locks several groups in id order, whoever asks', function (Closure $work) {
+    $groups = array_map(fn (string $name) => groupOf($this->ana, [$this->beto], $name), ['Uno', 'Dos', 'Tres']);
+    // Written last, so read last when nothing sorts them.
+    DB::table('place_lists')->where('id', $groups[0]->id)->update(['updated_at' => now()->addMinute()]);
+    $ids = array_map(fn (PlaceList $group) => $group->id, $groups);
+
+    expect(listsLockedBy(fn () => $work($this->ana, $this->beto)))->toBe($ids);
+})->with([
+    'a block' => [fn (User $ana, User $beto) => app(BlockUsers::class)->block($ana, $beto)],
+    'a hand-over' => [fn (User $ana) => app(GroupMembership::class)->handOver($ana)],
+]);
+
+it('hands a group to whoever joined it first, not to the oldest account', function () {
+    $group = groupOf($this->ana, [$this->eva, $this->beto]);
+
+    app(GroupMembership::class)->handOver($this->ana);
+
+    expect($group->fresh()->user_id)->toBe($this->eva->id)
+        ->and($group->members()->orderBy('id')->pluck('user_id')->all())->toBe([$this->beto->id, $this->ana->id]);
+});
+
+it('lists the owner first and then people as they joined', function () {
+    $group = groupOf($this->eva, [$this->beto, $this->ana]);
+    // Written last, so read last when nothing sorts them.
+    $group->members()->where('user_id', $this->beto->id)->update(['updated_at' => now()->addMinute()]);
+    Sanctum::actingAs($this->ana);
+
+    expect($this->getJson("/api/v1/me/lists/{$group->id}")->assertOk()->json('data.members.*.username'))
+        ->toBe([$this->eva->username, $this->beto->username, $this->ana->username]);
+});
+
+it('takes an erased account out of every group it joined, and nobody else', function () {
+    $groups = [groupOf($this->ana, [$this->beto, $this->eva]), groupOf($this->eva, [$this->beto], 'Otro')];
+
+    expect(app(GroupMembership::class)->withdraw($this->beto))->toBe(2)
+        ->and($groups[0]->members()->pluck('user_id')->all())->toBe([$this->eva->id])
+        ->and($groups[1]->members()->count())->toBe(0);
+});
+
+it('takes somebody out of the group they leave or are put out of, and of no other', function (string $who) {
+    $left = groupOf($this->ana, [$this->beto, $this->eva]);
+    $other = groupOf($this->ana, [$this->beto], 'Otro');
+    Sanctum::actingAs($this->{$who});
+
+    $this->deleteJson("/api/v1/me/lists/{$left->id}/members/{$this->beto->id}")->assertOk();
+
+    expect($left->members()->pluck('user_id')->all())->toBe([$this->eva->id])
+        ->and($other->members()->pluck('user_id')->all())->toBe([$this->beto->id]);
+})->with(['they leave' => 'beto', 'they are put out' => 'ana']);
+
+it('never hands over a personal list, nor locks one', function () {
+    $personal = PlaceList::factory()->for($this->ana)->create();
+    $personal->members()->create(['user_id' => $this->beto->id]);
+
+    $locked = listsLockedBy(function (): void {
+        app(BlockUsers::class)->block($this->ana, $this->eva);
+        app(GroupMembership::class)->handOver($this->ana);
+    });
+
+    expect($locked)->toBe([])->and($personal->fresh()->user_id)->toBe($this->ana->id);
+});
+
+it('does not hand a group to an account that was erased', function () {
+    $group = groupOf($this->ana, [$this->beto]);
+    $this->beto->delete();
+    // Erased without having asked, so only this tells it from a ban.
+    DB::table('users')->where('id', $this->beto->id)->update(['purged_at' => now()]);
+
+    app(UserDataPurger::class)->purge($this->ana);
+
+    expect(PlaceList::query()->whereKey($group->id)->exists())->toBeFalse();
+});
+
+it('counts in the index only the people the viewer would find inside', function () {
+    $group = groupOf($this->ana, [$this->beto, $this->eva]);
+    $count = fn (): int => app(PlaceListRepository::class)->countedFor($group, $this->beto)->visiblePeopleCount();
+    expect($count())->toBe(3);
+
+    $this->eva->delete();
+    expect($count())->toBe(2);
+
+    // Written by hand: blocking would have taken Beto out of her group.
+    UserBlock::query()->forceCreate(['blocker_id' => $this->ana->id, 'blocked_id' => $this->beto->id]);
+    expect($count())->toBe(1);
 });
