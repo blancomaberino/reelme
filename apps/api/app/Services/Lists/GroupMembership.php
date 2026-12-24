@@ -3,12 +3,11 @@
 namespace App\Services\Lists;
 
 use App\Models\PlaceList;
-use App\Models\PlaceListMember;
 use App\Models\User;
-use App\Services\Gdpr\AccountDeletion;
-use App\Services\Moderation\BlockUsers;
+use App\Repositories\Contracts\GroupRepository;
+use App\Repositories\Contracts\PlaceListRepository;
+use App\Repositories\Contracts\UserBlockRepository;
 use Closure;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -22,16 +21,17 @@ use Illuminate\Support\Str;
  */
 class GroupMembership
 {
-    // BlockUsers and AccountDeletion are resolved where they are used: both need this
-    // class to be built.
-
     /** Owner included. */
     public const MAX_PEOPLE = 50;
 
     public const INVITE_DAYS = 7;
 
-    /** Any number no other advisory lock uses. */
-    private const DEPARTURE_LOCK = 20_261_222;
+    // The block rows directly, not through BlockUsers: that service needs this one.
+    public function __construct(
+        private readonly GroupRepository $groups,
+        private readonly PlaceListRepository $lists,
+        private readonly UserBlockRepository $blocks,
+    ) {}
 
     /**
      * The group's invite token. A live one is reused and extended, so a second
@@ -41,20 +41,17 @@ class GroupMembership
     public function invite(PlaceList $group, User $owner): string
     {
         return $this->administer($group, $owner, function (PlaceList $group): string {
-            if (! $group->hasLiveInvite()) {
-                $group->invite_token = Str::random(40);
-            }
-            $group->invite_expires_at = now()->addDays(self::INVITE_DAYS);
-            $group->save();
+            $token = $group->hasLiveInvite() ? (string) $group->invite_token : Str::random(40);
+            $this->groups->openInvite($group, $token, now()->addDays(self::INVITE_DAYS));
 
-            return (string) $group->invite_token;
+            return $token;
         });
     }
 
     public function revokeInvite(PlaceList $group, User $owner): void
     {
         $this->administer($group, $owner, function (PlaceList $group): void {
-            $this->dropInvite($group);
+            $this->groups->dropInvite($group);
         });
     }
 
@@ -64,7 +61,7 @@ class GroupMembership
      */
     public function resolve(string $token, User $user): PlaceList
     {
-        $group = PlaceList::query()->where('is_group', true)->where('invite_token', $token)->first();
+        $group = $this->groups->findByInvite($token);
         abort_unless($group !== null && $this->admits($group, $user), 404);
 
         return $group;
@@ -77,20 +74,31 @@ class GroupMembership
             // Everything resolve() saw may have changed while waiting for the lock.
             abort_unless($group->invite_token === $token && $this->admits($group, $user), 404);
 
-            if ($group->isAccessibleBy($user)) {
+            if ($this->lists->isOpenTo($group, $user)) {
                 return $group;
             }
 
             abort_if(
-                $group->members()->whereHas('user')->count() + 1 >= self::MAX_PEOPLE,
+                $this->groups->countActiveMembers($group) + 1 >= self::MAX_PEOPLE,
                 422,
                 'This group is full.',
             );
 
-            $group->members()->create(['user_id' => $user->id]);
+            $this->groups->join($group, $user);
 
             return $group;
         });
+    }
+
+    /** The group's people as this one of them may see them. */
+    public function rosterFor(PlaceList $group, User $viewer): GroupRoster
+    {
+        return GroupRoster::seenBy(
+            $this->groups->people($group),
+            $group->user_id,
+            $this->blocks->idsBlockedEitherWay($viewer->id),
+            $this->groups->departedContributors($group),
+        );
     }
 
     /**
@@ -106,7 +114,7 @@ class GroupMembership
     public function contribute(PlaceList $group, User $user, Closure $work): mixed
     {
         return $this->locked($group, function (PlaceList $group) use ($user, $work): mixed {
-            abort_unless($group->isAccessibleBy($user), 404);
+            abort_unless($this->lists->isOpenTo($group, $user), 404);
 
             return $work($group);
         });
@@ -125,8 +133,7 @@ class GroupMembership
     public function administer(PlaceList $group, User $owner, Closure $work): mixed
     {
         return $this->locked($group, function (PlaceList $group) use ($owner, $work): mixed {
-            // `user()` leaves out soft-deleted accounts, which is what a ban makes.
-            abort_unless($group->isOwnedBy($owner) && $group->user()->exists(), 404);
+            abort_unless($group->isOwnedBy($owner) && $this->groups->hasActiveOwner($group), 404);
 
             return $work($group);
         });
@@ -140,7 +147,7 @@ class GroupMembership
     {
         $this->locked($group, function (PlaceList $group) use ($user): void {
             abort_if($group->isOwnedBy($user), 422, 'The owner cannot leave the group. Delete it instead.');
-            $group->members()->where('user_id', $user->id)->delete();
+            $this->groups->takeOut($group, [$user->id]);
         });
     }
 
@@ -162,25 +169,13 @@ class GroupMembership
             // Groups either is only a member of are locked too: one may be passing
             // to them right now ({@see handOver}), which only its lock can tell.
             $pair = [$a->id, $b->id];
-            $groups = PlaceList::query()
-                ->where('is_group', true)
-                ->where(fn ($q) => $q->whereIn('user_id', $pair)
-                    ->orWhereHas('members', fn ($m) => $m->whereIn('user_id', $pair)))
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get()
-                ->whereIn('user_id', $pair);
+            $owned = $this->groups->lockThoseOf($pair)->whereIn('user_id', $pair)->keyBy('id');
 
             $record();
 
             // Almost always none: ask once instead of deleting group by group.
-            $shared = PlaceListMember::query()
-                ->whereIn('place_list_id', $groups->modelKeys())
-                ->whereIn('user_id', [$a->id, $b->id])
-                ->pluck('user_id', 'place_list_id');
-
-            foreach ($groups->only($shared->keys()->all()) as $group) {
-                $this->expel($group, [(int) $shared[$group->id]]);
+            foreach ($this->groups->membersAmong($owned->keys()->all(), $pair) as $groupId => $userIds) {
+                $this->expel($owned[$groupId], $userIds);
             }
         });
     }
@@ -189,7 +184,7 @@ class GroupMembership
      * Hand every group this user owns to its longest-standing member, before the
      * account is banned or erased: nobody else could invite, rename or remove
      * anybody again. They stay on as a member, unseen while their account is
-     * gone. A group with nobody to take it ({@see heirOf}) is left as it is, which
+     * gone. A group with nobody to take it ({@see passOn}) is left as it is, which
      * for an account being erased means deleted with it.
      *
      * Call it inside the transaction that then removes the account: its turn
@@ -200,16 +195,10 @@ class GroupMembership
         return DB::transaction(function () use ($leaving, $erasing): int {
             $this->awaitTurn();
 
-            // Read and locked at once, so a group its owner is deleting right now
-            // is simply not among them.
-            $groups = PlaceList::query()
-                ->where('is_group', true)
-                ->where('user_id', $leaving->id)
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
-
-            return $groups->filter(fn (PlaceList $group): bool => $this->passOn($group, $leaving, $erasing))->count();
+            // A group its owner is deleting right now is simply not among them.
+            return $this->groups->lockOwnedBy($leaving)
+                ->filter(fn (PlaceList $group): bool => $this->passOn($group, $erasing))
+                ->count();
         });
     }
 
@@ -223,27 +212,29 @@ class GroupMembership
      */
     public function awaitTurn(): void
     {
-        DB::select('SELECT pg_advisory_xact_lock(?)', [self::DEPARTURE_LOCK]);
+        $this->groups->lockDepartures();
     }
 
-    private function passOn(PlaceList $group, User $leaving, bool $erasing): bool
+    /**
+     * Give the group to its oldest member still here or, failing that, the oldest who
+     * can still take back their own deletion. False when nobody can have it: an
+     * erasure then deletes the group, so only there may a banned member take it. It
+     * waits, with nobody in charge, for the ban to be lifted.
+     */
+    private function passOn(PlaceList $group, bool $erasing): bool
     {
-        $heir = $this->heirOf($group, $erasing);
+        $heir = $this->groups->oldestActiveMember($group)
+            ?? $this->groups->oldestReturningMember($group)
+            ?? ($erasing ? $this->groups->oldestBannedMember($group) : null);
         if ($heir === null) {
             return false;
         }
 
-        $group->user_id = $heir->user_id;
-        // Unique per owner, so the old one may already be taken by the heir. Blank
-        // makes the model derive a free one.
-        $group->slug = null;
-        $this->dropInvite($group);
-        $heir->delete();
-        $group->members()->create(['user_id' => $leaving->id]);
+        $this->groups->passTo($group, $heir);
 
         // The heir now owns a group that may hold somebody they blocked, whom they
         // could not see and so could never remove.
-        $this->expel($group, app(BlockUsers::class)->invisibleTo($heir->user_id));
+        $this->expel($group, $this->blocks->idsBlockedEitherWay($heir->user_id));
 
         return true;
     }
@@ -252,32 +243,14 @@ class GroupMembership
      *  gone from every roster, and nothing is decided on its rows. */
     public function withdraw(User $user): int
     {
-        return PlaceListMember::query()->where('user_id', $user->id)->delete();
-    }
-
-    /**
-     * Its oldest member still here or, failing that, the oldest who can still take
-     * back their own deletion. With no heir an erasure deletes the group, so there
-     * a banned member comes last: it waits, with nobody in charge, for the ban to
-     * be lifted. In a ban it simply stays with the owner it has.
-     */
-    private function heirOf(PlaceList $group, bool $erasing): ?PlaceListMember
-    {
-        $accounts = app(AccountDeletion::class);
-        $oldest = fn (Builder $among): ?PlaceListMember => $group->members()
-            ->whereIn('user_id', $among->select('id'))->orderBy('id')->first();
-
-        return $oldest(User::query())
-            ?? $oldest($accounts->cancellable())
-            ?? ($erasing ? $oldest($accounts->banned()) : null);
+        return $this->groups->takeOutOfAll($user);
     }
 
     private function admits(PlaceList $group, User $user): bool
     {
         return $group->hasLiveInvite()
-            // Null while the owner's account is on its way out (soft-deleted).
-            && $group->user()->exists()
-            && ! app(BlockUsers::class)->betweenExists($user->id, (int) $group->user_id);
+            && $this->groups->hasActiveOwner($group)
+            && ! $this->blocks->existsBetween($user->id, $group->user_id);
     }
 
     /**
@@ -288,23 +261,12 @@ class GroupMembership
      */
     private function expel(PlaceList $group, array $userIds): bool
     {
-        $gone = PlaceListMember::query()
-            ->where('place_list_id', $group->id)
-            ->whereIn('user_id', $userIds)
-            ->delete();
-
-        if ($gone > 0) {
-            $this->dropInvite($group);
+        $gone = $this->groups->takeOut($group, $userIds) > 0;
+        if ($gone) {
+            $this->groups->dropInvite($group);
         }
 
-        return $gone > 0;
-    }
-
-    private function dropInvite(PlaceList $group): void
-    {
-        $group->invite_token = null;
-        $group->invite_expires_at = null;
-        $group->save();
+        return $gone;
     }
 
     /**
@@ -319,7 +281,7 @@ class GroupMembership
     private function locked(PlaceList $group, Closure $work): mixed
     {
         return DB::transaction(function () use ($group, $work): mixed {
-            $now = PlaceList::query()->where('is_group', true)->lockForUpdate()->find($group->id);
+            $now = $this->groups->lock($group);
             abort_if($now === null, 404);
 
             return $work($group->setRawAttributes($now->getAttributes(), sync: true));

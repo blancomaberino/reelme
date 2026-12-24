@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PlaceStatus;
+use App\Models\HiddenPlace;
 use App\Models\Place;
 use App\Models\PlaceList;
 use App\Models\User;
@@ -141,4 +142,94 @@ it('flags which lists contain a place via ?contains', function () {
 
 it('requires authentication', function () {
     $this->postJson('/api/v1/me/lists', ['name' => 'x'])->assertUnauthorized();
+});
+
+it('404s taking a place out of somebody else’s list, and leaves it there', function () {
+    $list = PlaceList::factory()->create();
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    $list->items()->create(['place_id' => $place->id]);
+    Sanctum::actingAs(User::factory()->create());
+
+    $this->deleteJson("/api/v1/me/lists/{$list->id}/places/{$place->id}")->assertNotFound();
+    expect($list->items()->count())->toBe(1);
+});
+
+it('lists the last changed first, and changing its places counts', function (string $verb) {
+    $user = User::factory()->create();
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    [$old, $new] = array_map(
+        fn (string $name, int $days) => PlaceList::factory()->for($user)->create(['name' => $name, 'updated_at' => now()->subDays($days)]),
+        ['Vieja', 'Nueva'],
+        [2, 1],
+    );
+    $verb === 'DELETE' && $old->items()->create(['place_id' => $place->id]);
+    Sanctum::actingAs($user);
+    expect($this->getJson('/api/v1/me/lists')->json('data.*.name'))->toBe(['Nueva', 'Vieja']);
+
+    $this->json($verb, "/api/v1/me/lists/{$old->id}/places/{$place->id}")->assertSuccessful();
+
+    expect($this->getJson('/api/v1/me/lists')->json('data.*.name'))->toBe(['Vieja', 'Nueva']);
+})->with(['POST', 'DELETE']);
+
+it('keeps the first note and place in the order when a place is added again', function () {
+    $user = User::factory()->create();
+    $list = PlaceList::factory()->for($user)->create();
+    [$first, $second] = Place::factory()->active()->atPoint(0, 0)->count(2)->create();
+    Sanctum::actingAs($user);
+    $this->postJson("/api/v1/me/lists/{$list->id}/places/{$first->id}", ['note' => 'la primera'])->assertCreated();
+    $this->postJson("/api/v1/me/lists/{$list->id}/places/{$second->id}", ['note' => '  '])->assertCreated();
+
+    $items = $this->postJson("/api/v1/me/lists/{$list->id}/places/{$first->id}", ['note' => 'otra'])
+        ->assertOk()->json('data.items');
+
+    expect(array_column($items, 'note'))->toBe(['la primera', null])
+        ->and(array_column($items, 'position'))->toBe([1, 2]);
+});
+
+it('un-hides a place I save again: that one, for me', function () {
+    [$me, $other] = User::factory()->count(2)->create();
+    [$saved, $kept] = Place::factory()->active()->atPoint(0, 0)->count(2)->create();
+    foreach ([[$me, $saved], [$me, $kept], [$other, $saved]] as [$user, $place]) {
+        HiddenPlace::create(['user_id' => $user->id, 'place_id' => $place->id]);
+    }
+    $list = PlaceList::factory()->for($me)->create();
+    Sanctum::actingAs($me);
+
+    $this->postJson("/api/v1/me/lists/{$list->id}/places/{$saved->id}")->assertCreated();
+
+    expect(HiddenPlace::query()->orderBy('id')->get()->map->only('user_id', 'place_id')->all())->toBe([
+        ['user_id' => $me->id, 'place_id' => $kept->id],
+        ['user_id' => $other->id, 'place_id' => $saved->id],
+    ]);
+});
+
+it('shows the owner a saved place that is hidden from everybody else', function () {
+    $user = User::factory()->create();
+    $list = PlaceList::factory()->for($user)->create();
+    $hidden = Place::factory()->atPoint(0, 0)->create(['status' => PlaceStatus::Hidden]);
+    $list->items()->create(['place_id' => $hidden->id]);
+    Sanctum::actingAs($user);
+
+    $this->getJson("/api/v1/me/lists/{$list->id}")->assertOk()->assertJsonPath('data.items.*.place.id', [(string) $hidden->id]);
+    $this->getJson('/api/v1/me/lists')->assertJsonPath('data.0.items_count', 1);
+});
+
+it('creates a list that is public from the start', function () {
+    Sanctum::actingAs(User::factory()->create());
+
+    $slug = $this->postJson('/api/v1/me/lists', ['name' => 'Para todos', 'is_public' => true])
+        ->assertCreated()->assertJsonPath('data.is_public', true)->json('data.public_slug');
+
+    $this->getJson("/api/v1/lists/{$slug}")->assertOk()->assertJsonPath('data.name', 'Para todos');
+});
+
+it('does not write down who added a place to a personal list', function () {
+    $user = User::factory()->create();
+    $list = PlaceList::factory()->for($user)->create();
+    $place = Place::factory()->active()->atPoint(0, 0)->create();
+    Sanctum::actingAs($user);
+
+    $this->postJson("/api/v1/me/lists/{$list->id}/places/{$place->id}")->assertCreated();
+
+    expect($list->items()->pluck('added_by_user_id')->all())->toBe([null]);
 });

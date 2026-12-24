@@ -2,10 +2,8 @@
 
 namespace App\Services\Lists;
 
-use App\Models\PlaceList;
 use App\Models\PlaceListItem;
 use App\Models\User;
-use App\Services\Moderation\BlockUsers;
 
 /**
  * The people of one group as ONE viewer may see them, owner first.
@@ -26,24 +24,22 @@ final class GroupRoster
         private readonly array $silenced,
     ) {}
 
-    public static function for(PlaceList $group, User $viewer): self
+    /**
+     * @param  iterable<User>  $people  everyone in the group, owner first
+     * @param  list<int>  $invisible  who this viewer must not see
+     * @param  list<int>  $departed  who has no account now: their words are not shown,
+     *                               while those of somebody who merely left are
+     */
+    public static function seenBy(iterable $people, int $ownerId, array $invisible, array $departed): self
     {
-        $invisible = app(BlockUsers::class)->invisibleTo($viewer->id);
-
-        $group->loadMissing(['user', 'members' => fn ($q) => $q->orderBy('id'), 'members.user']);
-
-        $people = [];
-        foreach ([$group->user, ...$group->members->pluck('user')] as $person) {
-            if ($person !== null && ! in_array($person->id, $invisible, true)) {
-                $people[$person->id] = $person;
+        $seen = [];
+        foreach ($people as $person) {
+            if (! in_array($person->id, $invisible, true)) {
+                $seen[$person->id] = $person;
             }
         }
 
-        // Somebody who merely left keeps their words here; a banned or departing
-        // account does not.
-        $gone = User::onlyTrashed()->whereIn('id', $group->items()->select('added_by_user_id'))->pluck('id')->all();
-
-        return new self((int) $group->user_id, $people, [...$invisible, ...$gone]);
+        return new self($ownerId, $seen, [...$invisible, ...$departed]);
     }
 
     /** @return list<array<string, mixed>> */

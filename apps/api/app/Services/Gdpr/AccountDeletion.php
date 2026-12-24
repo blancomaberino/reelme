@@ -3,9 +3,10 @@
 namespace App\Services\Gdpr;
 
 use App\Jobs\Gdpr\PurgeUserData;
+use App\Models\Builders\UserQueryBuilder;
 use App\Models\User;
 use App\Services\Lists\GroupMembership;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\DeletionGrace;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -142,52 +143,15 @@ class AccountDeletion
         return $this->isPending($user) && $this->isWithinGrace($user);
     }
 
-    /**
-     * The same answer as {@see isCancellable()}, for a query.
-     *
-     * @return Builder<User>
-     */
-    public function cancellable(): Builder
+    /** Every account whose time to change their mind is up, purged yet or not. */
+    public function lapsed(): UserQueryBuilder
     {
-        return User::onlyTrashed()->where('deletion_requested_at', '>', $this->graceCutoff());
-    }
-
-    /**
-     * The rest of those who asked: their time is up, whether purged yet or not.
-     *
-     * @return Builder<User>
-     */
-    public function lapsed(): Builder
-    {
-        return User::onlyTrashed()->where('deletion_requested_at', '<=', $this->graceCutoff());
-    }
-
-    /**
-     * Accounts an admin banned: gone, but not at their own request ({@see isPending()}),
-     * and back as they were if the ban is lifted.
-     *
-     * @return Builder<User>
-     */
-    public function banned(): Builder
-    {
-        return User::onlyTrashed()->whereNull('deletion_requested_at')->whereNull('purged_at');
+        return User::query()->deletionLapsed();
     }
 
     /** When the purge for this account becomes due. */
     public function purgeAt(User $user): Carbon
     {
-        // Rebuilt through Carbon::parse rather than ->copy(): the model's
-        // timestamps are typed as the base Carbon\Carbon, and returning that
-        // where callers expect Illuminate's subclass is exactly the kind of
-        // near-miss PHPStan is for.
-        $from = Carbon::parse($user->deletion_requested_at ?? now());
-
-        return $from->addDays((int) config('gdpr.purge_grace_days'));
-    }
-
-    /** Asked for before this, a deletion can no longer be cancelled. */
-    private function graceCutoff(): Carbon
-    {
-        return now()->subDays((int) config('gdpr.purge_grace_days'));
+        return DeletionGrace::endsAt($user->deletion_requested_at ?? now());
     }
 }
