@@ -443,6 +443,26 @@ it('refuses a join from somebody blocked while it waits for the group', function
     expect($blocked)->toBeTrue()->and($group->members()->count())->toBe(0);
 });
 
+it('tells a member who is handed the group while opening its invite where to go', function () {
+    $group = groupOf($this->ana, [$this->beto]);
+    $token = liveToken($group);
+    // Handed over right after the invite was found, before the group is counted.
+    $handed = false;
+    DB::listen(function ($query) use (&$handed, $token): void {
+        if (! $handed && in_array($token, $query->bindings, true)) {
+            $handed = true;
+            app(GroupMembership::class)->handOver($this->ana);
+        }
+    });
+    Sanctum::actingAs($this->beto);
+
+    $preview = $this->postJson('/api/v1/group-invites/preview', ['token' => $token])->assertOk();
+
+    expect($handed)->toBeTrue()
+        ->and($preview->json('data.owner_username'))->toBe($this->beto->username)
+        ->and($preview->json('data.list_id'))->toBe((string) $group->id);
+});
+
 it('has no invites to a personal list', function () {
     $personal = PlaceList::factory()->for($this->ana)->create();
     Sanctum::actingAs($this->ana);

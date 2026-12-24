@@ -41,7 +41,7 @@ describe('the custom query builder', function () {
     });
 
     it('treats a blank payment-card token as a no-op', function () {
-        expect(Place::query()->withPaymentCard('  ')->toSql())
+        expect(Place::query()->withAnyPaymentCard(['  '])->toSql())
             ->toBe(Place::query()->toSql());
     });
 

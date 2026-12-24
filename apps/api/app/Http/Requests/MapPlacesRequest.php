@@ -6,6 +6,8 @@ use App\Http\Requests\Concerns\ParsesNearPoint;
 use App\Models\Dish;
 use App\Repositories\Contracts\PaymentCardRepository;
 use App\Services\Map\MapViewport;
+use App\Support\Places\PlaceFilters;
+use DateTimeInterface;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -32,14 +34,13 @@ class MapPlacesRequest extends FormRequest
         // reject it, and the warning surfaces as a 500 rather than a 422.
         $bbox = $this->query('bbox');
         $parts = is_string($bbox) ? array_map('trim', explode(',', $bbox)) : [];
-        if (count($parts) === 4) {
-            $this->merge([
-                'minLng' => $parts[0],
-                'minLat' => $parts[1],
-                'maxLng' => $parts[2],
-                'maxLat' => $parts[3],
-            ]);
-        }
+        // As numbers, and before any rule: `gt` and `lt` write a text number out in
+        // full, and `1e1000000000` is a gigabyte of zeros. Always merged, so the edges
+        // cannot come in by their own names either; a missing one fails `required`.
+        $edge = fn (int $i): ?float => count($parts) === 4 && is_numeric($parts[$i]) && is_finite((float) $parts[$i])
+            ? (float) $parts[$i]
+            : null;
+        $this->merge(['minLng' => $edge(0), 'minLat' => $edge(1), 'maxLng' => $edge(2), 'maxLat' => $edge(3)]);
 
         $this->mergeNearPoint();
     }
@@ -83,6 +84,20 @@ class MapPlacesRequest extends FormRequest
             // Restrict the map to a single owned place list (T-062 → map filter).
             'list' => ['nullable', 'integer'],
         ];
+    }
+
+    /** `$at` is the response's one clock, for "open now". */
+    public function filters(DateTimeInterface $at): PlaceFilters
+    {
+        return new PlaceFilters(
+            cuisine: $this->validated('cuisine') ?: null,
+            priceRange: $this->validated('price_range') === null ? null : (int) $this->validated('price_range'),
+            tags: array_values($this->validated('tags') ?? []),
+            card: (string) $this->validated('card'),
+            cards: array_values($this->validated('cards') ?? []),
+            dish: (string) $this->validated('dish'),
+            openAt: $this->validated('open_now') ? $at : null,
+        );
     }
 
     /**

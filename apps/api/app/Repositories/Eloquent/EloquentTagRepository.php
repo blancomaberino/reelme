@@ -4,9 +4,11 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\Place;
 use App\Models\Tag;
+use App\Models\User;
 use App\Repositories\Contracts\TagRepository;
 use App\Support\AfterSlug;
 use App\Support\BelowCount;
+use App\Support\Places\PlaceScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -46,6 +48,24 @@ final class EloquentTagRepository implements TagRepository
             ->orderByDesc('places_count')
             ->orderByDesc('tags.id')
             ->limit($take)
+            ->get();
+    }
+
+    public function inCollectionOf(User $user): Collection
+    {
+        return Tag::query()
+            ->join('place_tag', 'place_tag.tag_id', '=', 'tags.id')
+            ->whereIn('place_tag.place_id', Place::query()->within(PlaceScope::mine($user))->select('places.id'))
+            ->groupBy('tags.slug')
+            ->select('tags.slug')
+            // Any one of the twins will do, but always the same one.
+            ->selectRaw('min(tags.id) as id')
+            ->selectRaw('min(tags.name) as name')
+            ->selectRaw('min(tags.name_i18n::text) as name_i18n')
+            ->selectRaw('min(tags.kind) as kind')
+            ->selectRaw('count(distinct place_tag.place_id) as places_count')
+            ->orderByDesc('places_count')
+            ->orderBy('tags.slug')
             ->get();
     }
 

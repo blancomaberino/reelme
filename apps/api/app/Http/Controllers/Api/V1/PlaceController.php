@@ -4,26 +4,25 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\PlaceStatus;
 use App\Http\ApiResponse;
+use App\Http\Controllers\Api\V1\Concerns\PaginatesPlaces;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PlaceIndexRequest;
 use App\Http\Requests\PlaceShowRequest;
 use App\Http\Requests\PlaceSourcesRequest;
 use App\Http\Resources\PlaceResource;
 use App\Http\Resources\PlaceSourceResource;
-use App\Http\Resources\PlaceSummaryResource;
-use App\Models\Builders\PlaceQueryBuilder;
 use App\Models\Place;
 use App\Models\PlaceSource;
 use App\Repositories\Contracts\CardDiscountRepository;
+use App\Repositories\Contracts\PlaceRepository;
 use App\Repositories\Contracts\UserPlaceTagRepository;
 use App\Services\Moderation\BlockUsers;
 use App\Support\KeysetCursor;
 use App\Support\KeysetPage;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\Places\PlaceOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use LogicException;
 
 /**
  * Public places surface (T-030, 03 §2.6): browse index with filters, place
@@ -37,6 +36,8 @@ use LogicException;
  */
 class PlaceController extends Controller
 {
+    use PaginatesPlaces;
+
     /** Cap the embedded/aggregated sources so a very popular place stays bounded. */
     private const SOURCE_CAP = 24;
 
@@ -46,82 +47,18 @@ class PlaceController extends Controller
     /** Embedded live offers on ?include=offers; page the rest via /offers (T-042). */
     private const OFFER_CAP = 10;
 
-    public function index(PlaceIndexRequest $request): JsonResponse
+    public function index(PlaceIndexRequest $request, PlaceRepository $places): JsonResponse
     {
-        $sort = $request->sort();
-        $limit = $request->limit();
-        $near = $request->nearPoint();
+        $filters = $request->filters(now());
+        $nearby = $request->nearby();
 
-        // Normalised ONCE, here, because FOUR things read `$sort`: the cursor
-        // decoder, `applySort`, `KeysetPage` and `cursorKeys`. An earlier fix
-        // degraded only the ORDER BY, which left the other three still believing
-        // the page was distance-sorted — so `cursorKeys` read an unselected
-        // `distance` attribute, minted `[0.0, lastId]`, and the branch it paired
-        // with had no keyset WHERE at all: page 2 came back identical to page 1,
-        // forever, with no error anywhere. That is worse than the TypeError it
-        // replaced, which at least failed loudly.
-        //
-        // Unreachable through HTTP today — `PlaceIndexRequest` 422s
-        // `sort=distance` without `near` — so this is a guard for the next
-        // caller, and it is deliberately not covered by a test: there is no way
-        // to reach it without disabling the validation that makes it moot.
-        if ($sort === 'distance' && $near === null) {
-            $sort = 'recent';
-        }
-
-        $query = $this->visible()
-            ->selectSummary();
-
-        if ($near !== null) {
-            $query->withDistanceFrom($near)->withinRadiusOf($near, $request->radiusM());
-        }
-
-        if (($q = (string) ($request->validated('q') ?? '')) !== '') {
-            $normalized = Place::normalizeName($q);
-            if ($normalized !== '') {
-                // Prefix match rides the trigram GIN via LIKE; `%` (pg_trgm
-                // similarity) catches near-misses. Full-text search is T-031.
-                $query->where(fn (Builder $w) => $w
-                    ->where('normalized_name', 'like', $normalized.'%')
-                    ->orWhereRaw('normalized_name % ?', [$normalized]));
-            }
-        }
-
-        $tags = $request->validated('tags');
-        if (is_array($tags)) {
-            $query->allTagSlugs($tags);
-        }
-
-        // Filter to places offering a discount for a given card/bank/wallet (T-079).
-        if (($card = (string) ($request->validated('card') ?? '')) !== '') {
-            $query->withPaymentCard($card);
-        }
-        $query->withAnyPaymentCard(array_values($request->validated('cards') ?? []));
-
-        // Filter to places serving a matching dish (T-157).
-        if (($dish = (string) ($request->validated('dish') ?? '')) !== '') {
-            $query->servingDish($dish);
-        }
-
-        // "…and open right now" (T-158). Applied on all three place surfaces;
-        // the reasoning lives once, on PlaceQueryBuilder::openNow().
-        if ($request->validated('open_now')) {
-            $query->openNow(now());
-        }
-
-        if (($influencerId = $request->validated('influencer_id')) !== null) {
-            $query->whereExists(fn ($sub) => $sub->from('place_sources')
-                ->join('source_posts', 'source_posts.id', '=', 'place_sources.source_post_id')
-                ->whereColumn('place_sources.place_id', 'places.id')
-                ->where('source_posts.influencer_id', (int) $influencerId));
-        }
-
-        $cursor = KeysetCursor::decode($request->validated('cursor'), $sort, 2);
-        $this->applySort($query, $sort, $cursor, $near);
-
-        $page = KeysetPage::query($query, $limit, $sort, fn (Place $last) => $this->cursorKeys($last, $sort));
-
-        return ApiResponse::page(PlaceSummaryResource::collection($page->items), $page);
+        return $this->placesPage(
+            PlaceOrder::by($request->sort(), $nearby),
+            '',
+            $request->validated('cursor'),
+            $request->limit(),
+            fn (PlaceOrder $order, int $take) => $places->browse($filters, $nearby, $order, $take),
+        );
     }
 
     /**
@@ -273,137 +210,5 @@ class PlaceController extends Controller
             'sourcePost.mediaAssets' => fn ($q) => $q->thumbnails(),
             'share.user',
         ];
-    }
-
-    private function visible(): PlaceQueryBuilder
-    {
-        return Place::query()->publiclyVisible();
-    }
-
-    /**
-     * Apply ORDER BY + the keyset WHERE for the requested sort. Row-value
-     * comparisons keep pagination gap- and duplicate-free under concurrent
-     * inserts; `id` is always the tiebreaker.
-     *
-     * @param  Builder<Place>  $query
-     * @param  list<int|float|string>|null  $cursor
-     * @param  array{lat: float, lng: float}|null  $near
-     */
-    private function applySort(Builder $query, string $sort, ?array $cursor, ?array $near): void
-    {
-        switch ($sort) {
-            case 'popular':
-                $query->orderByDesc('shares_count')->orderByDesc('id');
-                if ($cursor !== null) {
-                    $query->whereRaw('(shares_count, id) < (?, ?)', [KeysetCursor::intKey($cursor[0]), KeysetCursor::intKey($cursor[1])]);
-                }
-                break;
-
-            case 'distance':
-                // `$near` is non-null here because `index()` normalised the sort
-                // away when it was not — NOT because of an `assert()`, which is
-                // compiled out under `zend.assertions=-1` (the production
-                // setting), making the one environment that matters the one with
-                // no check.
-                //
-                // THROWS rather than degrading here. A second fallback in this
-                // arm would be a second copy of the degradation policy, in code
-                // that cannot execute — so the next person to change the policy
-                // edits `index()`, this arm keeps the old answer, and no test
-                // can go red because nothing reaches it. One policy, one place;
-                // this is the assertion that the invariant held, and it is a
-                // real `throw` because `assert()` is compiled out in production.
-                if ($near === null) {
-                    throw new LogicException('applySort(distance) needs a point; index() normalises the sort when there is none.');
-                }
-
-                // SQL and bindings together, from the one place that knows the
-                // `[lng, lat]` order — retyping the pair here is how a mirrored
-                // point gets measured with no error and no red test.
-                [$dist, $point] = PlaceQueryBuilder::distanceFrom($near);
-                $query->orderByRaw("{$dist} ASC, id ASC", $point);
-                if ($cursor !== null) {
-                    // A float binding, deliberately, and the reasoning is worth
-                    // keeping because review raised the opposite and it took
-                    // measurement to settle. PHP renders a float binding as
-                    // `PDO::PARAM_STR` at `precision=14` while `json_encode`
-                    // wrote the cursor at `serialize_precision=-1` (up to 17), so
-                    // a distance needing 15+ significant digits WOULD come back
-                    // smaller than the row it came from, and that row would
-                    // repeat at the top of the next page.
-                    //
-                    // It cannot happen HERE, and the reason is a validation rule
-                    // rather than anything about floats. Significant digits scale
-                    // with magnitude — roughly 8 fractional digits plus the
-                    // integer ones — and `radius_m` is capped at 50_000 by
-                    // `PlaceIndexRequest`. Five integer digits means at most 13
-                    // significant, comfortably inside PHP's `precision=14`:
-                    // measured over 3000 geodesics inside 50 km, max 13, zero
-                    // round-trip mismatches, and a `%.17G` + `?::double
-                    // precision` version of this line could not be made to differ
-                    // on any of them. A guard nothing can make bite is not a
-                    // guard, so it was not kept.
-                    //
-                    // THE RADIUS CAP IS THE LOAD-BEARING INVARIANT, and an
-                    // earlier version of this note missed that — it credited
-                    // `ST_Distance` itself, which is wrong: at 6983 km the same
-                    // expression returns 15 significant digits through this same
-                    // driver, and the boundary row demonstrably repeats. So what
-                    // reopens this is raising the `radius_m` ceiling, or adding a
-                    // distance-sorted surface that does not go through
-                    // `withinRadiusOf()` — not some subtlety of the driver.
-                    //
-                    // Also reopens it: php.ini `precision` dropping below 14, or
-                    // the ordering expression changing (the `<->` follow-up in
-                    // the index migration is such a change). The fix, if any of
-                    // that happens, is `%.17G` into a `?::double precision`
-                    // binding, and it is in this branch's history.
-                    $query->whereRaw("({$dist}, id) > (?, ?)", [...$point, (float) $cursor[0], KeysetCursor::intKey($cursor[1])]);
-                }
-                break;
-
-            default: // recent
-                $this->applyRecentSort($query, $cursor);
-        }
-    }
-
-    /**
-     * Newest first, id-keyed.
-     *
-     * Its own method so that ordering and keyset clause travel together. They
-     * did not once: a `distance` request with no point degraded by writing the
-     * ORDER BY inline and leaving the keyset clause out, so a cursor paged the
-     * same rows forever with no error anywhere. The degradation itself now
-     * happens in `index()` — ONE place, before all four readers of `$sort` — and
-     * `applySort` throws rather than carrying a second copy of that policy.
-     *
-     * @param  Builder<Place>  $query
-     * @param  list<string>|null  $cursor
-     */
-    private function applyRecentSort(Builder $query, ?array $cursor): void
-    {
-        $query->orderByDesc('created_at')->orderByDesc('id');
-
-        if ($cursor !== null) {
-            // The key binds into a ?::timestamp cast; timestampKey() does the
-            // strict round-trip (rejecting month-13 / year-0) so an unparseable
-            // value 422s instead of 500-ing.
-            $ts = KeysetCursor::timestampKey($cursor[0]);
-            $query->whereRaw('(created_at, id) < (?::timestamp, ?)', [$ts, KeysetCursor::intKey($cursor[1])]);
-        }
-    }
-
-    /**
-     * The keyset values for the last row of a page, in sort order.
-     *
-     * @return list<int|float|string>
-     */
-    private function cursorKeys(Place $place, string $sort): array
-    {
-        return match ($sort) {
-            'popular' => [(int) $place->shares_count, $place->id],
-            'distance' => [(float) $place->getAttribute('distance'), $place->id],
-            default => [$place->created_at->format('Y-m-d H:i:s.u'), $place->id],
-        };
     }
 }

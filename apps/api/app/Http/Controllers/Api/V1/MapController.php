@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\MapPlacesRequest;
 use App\Repositories\Contracts\PlaceListRepository;
 use App\Services\Map\MapViewport;
+use App\Support\Places\PlaceScope;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -33,40 +34,20 @@ class MapController extends Controller
             abort(401, 'Authentication is required for this filter.');
         }
 
-        // A list the caller can open, a group included, restricts the map to its
-        // places (404 otherwise).
-        $listConstraint = null;
-        if ($listId > 0) {
-            abort_if($this->lists->findOpenTo($listId, $user) === null, 404);
-            $listConstraint = fn ($q) => $q->whereIn(
-                'places.id',
-                fn ($sub) => $sub->select('place_id')->from('place_list_items')->where('place_list_id', $listId),
-            );
-        }
-
-        $filterConstraint = match ($filter) {
-            // Places traceable to followed users/influencers (T-037). $user is
-            // non-null here — guarded by the 401 above.
-            'following' => fn ($q) => $q->followedBy($user),
-            // The personal collection (T-071): shared ∪ saved, minus soft-hidden.
-            // $user is non-null here — guarded by the 401 above.
-            'mine' => fn ($q) => $q->mine($user),
-            default => null,
+        // $user is there for the two that need it: guarded by the 401 above.
+        $scope = match ($filter) {
+            'following' => PlaceScope::followedBy($user),
+            'mine' => PlaceScope::mine($user),
+            default => PlaceScope::everybody(),
         };
 
-        // Compose the list + filter constraints (both are ANDed onto the base).
-        $constrain = null;
-        if ($listConstraint !== null || $filterConstraint !== null) {
-            $constrain = function ($q) use ($listConstraint, $filterConstraint): void {
-                if ($listConstraint !== null) {
-                    $listConstraint($q);
-                }
-                if ($filterConstraint !== null) {
-                    $filterConstraint($q);
-                }
-            };
+        // A list the caller can open, a group included, keeps only its places.
+        if ($listId > 0) {
+            $list = $this->lists->findOpenTo($listId, $user);
+            abort_if($list === null, 404);
+            $scope = $scope->inList($list);
         }
 
-        return $viewport->respond($request, $constrain, ofList: $listConstraint !== null);
+        return $viewport->respond($request, $scope);
     }
 }

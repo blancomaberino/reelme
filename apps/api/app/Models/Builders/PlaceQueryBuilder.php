@@ -12,6 +12,10 @@ use App\Models\Offer;
 use App\Models\Place;
 use App\Models\PlaceOpenPeriod;
 use App\Models\User;
+use App\Support\Places\Nearby;
+use App\Support\Places\PlaceFilters;
+use App\Support\Places\PlaceOrder;
+use App\Support\Places\PlaceScope;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
@@ -54,6 +58,125 @@ class PlaceQueryBuilder extends Builder
             ->whereNull('merged_into_place_id');
 
         return $this;
+    }
+
+    /** The visible places of a scope. */
+    public function within(PlaceScope $scope): self
+    {
+        $this->publiclyVisible();
+
+        if ($scope->mine !== null) {
+            $this->mine($scope->mine);
+        }
+        if ($scope->publishedBy !== null) {
+            $this->publishedBy($scope->publishedBy);
+        }
+        if ($scope->followedBy !== null) {
+            $this->followedBy($scope->followedBy);
+        }
+        if ($scope->promotedBy !== null) {
+            $this->promotedBy($scope->promotedBy);
+        }
+        if ($scope->list !== null) {
+            $this->whereIn('places.id', DB::table('place_list_items')->select('place_id')->where('place_list_id', $scope->list->id));
+        }
+
+        return $this;
+    }
+
+    /** Every filter that is set, all at once. A new one is applied here and nowhere else. */
+    public function matching(PlaceFilters $filters): self
+    {
+        if ($filters->country !== null) {
+            $this->where('places.country_code', $filters->country);
+        }
+        if ($filters->cuisine !== null) {
+            $this->where('places.cuisine_primary', $filters->cuisine);
+        }
+        if ($filters->priceRange !== null) {
+            $this->where('places.price_range', $filters->priceRange);
+        }
+        if ($filters->dish !== '') {
+            $this->servingDish($filters->dish);
+        }
+        if ($filters->withOffer) {
+            $this->havingActiveOffer();
+        }
+        if ($filters->openAt !== null) {
+            $this->openNow($filters->openAt);
+        }
+        if ($filters->influencerId !== null) {
+            $this->fromInfluencer($filters->influencerId);
+        }
+
+        return $this->named($filters->name)
+            ->allTagSlugs($filters->tags)
+            ->withAnyPaymentCard([$filters->card])
+            ->withAnyPaymentCard($filters->cards);
+    }
+
+    /** Sorted, and starting after the last place seen. */
+    public function inOrder(PlaceOrder $order): self
+    {
+        if ($order->from !== null) {
+            return $this->nearestFirst($order->from, $order->after);
+        }
+
+        // Row-value comparisons, so rows inserted meanwhile leave no gap or repeat.
+        [$column, $value] = $order->name === PlaceOrder::POPULAR
+            // The column is 32 bits and a crafted cursor may not be.
+            ? ['shares_count', '?::bigint']
+            : ['created_at', '?::timestamp'];
+
+        if ($order->after !== null) {
+            $this->whereRaw("({$column}, id) < ({$value}, ?)", $order->after);
+        }
+
+        return $this->orderByDesc($column)->orderByDesc('id');
+    }
+
+    /**
+     * The cursor's distance is bound as a float, which PHP writes with 14 significant
+     * digits. That is exact only up to {@see Nearby::MAX_METRES}: five digits of
+     * metres and eight decimals, measured over 3000 distances. At 6983 km one comes back shorter than the row it came from, and
+     * that row repeats on the next page. So before raising that cap, or changing the
+     * expression, bind it as `%.17G` into a `?::double precision`.
+     *
+     * @param  array{int|float|string, int}|null  $after
+     */
+    private function nearestFirst(Nearby $from, ?array $after): self
+    {
+        [$distance, $point] = self::distanceFrom($from->point);
+
+        if ($after !== null) {
+            $this->whereRaw("({$distance}, id) > (?, ?)", [...$point, ...$after]);
+        }
+
+        return $this->orderByRaw("{$distance} ASC, id ASC", $point);
+    }
+
+    /** By how the name starts, or something close to it. Nothing left of it to look for matches everything. */
+    private function named(string $name): self
+    {
+        $normalized = Place::normalizeName($name);
+        if ($normalized === '') {
+            return $this;
+        }
+
+        // The prefix rides the trigram index; `%` (pg_trgm) catches near misses.
+        return $this->where(function (self $either) use ($normalized): void {
+            $either->where('normalized_name', 'like', $normalized.'%')
+                ->orWhereRaw('normalized_name % ?', [$normalized]);
+        });
+    }
+
+    /** With a video of theirs, published or not: {@see promotedBy()} is the published ones. */
+    private function fromInfluencer(int $influencerId): self
+    {
+        return $this->whereExists(fn ($sub) => $sub->from('place_sources')
+            ->join('source_posts', 'source_posts.id', '=', 'place_sources.source_post_id')
+            ->whereColumn('place_sources.place_id', 'places.id')
+            ->where('source_posts.influencer_id', $influencerId));
     }
 
     /** The point as `lat` and `lng`, read in the same query instead of one more per place. */
@@ -225,13 +348,13 @@ class PlaceQueryBuilder extends Builder
     private const DISTANCE_SQL = 'ST_Distance(location, ST_MakePoint(?, ?)::geography)';
 
     /**
-     * The distance expression and its bindings, together, for a caller that
-     * needs to place it itself (an ORDER BY, a keyset comparison).
+     * The distance expression and its bindings, together: for the select, the ORDER
+     * BY and the keyset comparison.
      *
      * @param  array{lat: float, lng: float}  $near
      * @return array{string, array{float, float}}
      */
-    public static function distanceFrom(array $near): array
+    private static function distanceFrom(array $near): array
     {
         return [self::DISTANCE_SQL, [$near['lng'], $near['lat']]];
     }
@@ -421,16 +544,9 @@ class PlaceQueryBuilder extends Builder
     }
 
     /**
-     * Places with a discount for this card, bank or wallet (T-079), by the same
-     * label they are shown with. Case-insensitive; blank is a no-op.
-     */
-    public function withPaymentCard(string $card): self
-    {
-        return $this->withAnyPaymentCard([$card]);
-    }
-
-    /**
-     * Places with a discount for at least one of these cards; none is a no-op.
+     * Places with a discount for at least one of these cards, banks or wallets
+     * (T-079), by the same label they are shown with. Case-insensitive; blank ones
+     * do not count, and none is a no-op.
      *
      * @param  list<string>  $cards
      */

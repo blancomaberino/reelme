@@ -11,6 +11,7 @@ use App\Models\Tag;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
@@ -24,30 +25,14 @@ function activePlace(float $lat, float $lng, array $attrs = []): Place
 }
 
 it('answers the whole map response from ONE instant', function () {
-    // Found by CodeRabbit after the local pass had seen the same shape and let
-    // it go. `respond()` built `baseQuery()` twice — once for the count, once
-    // for the rows — and each response path minted its own `now()` on top, so a
-    // request straddling a minute boundary could report a `total_in_bbox` that
-    // counted a place the rows omitted, or a pin whose `open_state` read
-    // "Abierto" while `?open_now=1` had just stopped selecting it.
+    // The filter picks the places open at one instant and the pin says whether it is
+    // open: with a clock each, "open now" can answer with a closed place, or leave out
+    // the one it calls open.
     //
-    // Two earlier versions of this test did not bite, and both failures are
-    // worth naming because they are the usual ones:
-    //
-    //  1. `travelTo` FREEZES Carbon. Under a frozen clock four `now()` calls are
-    //     indistinguishable from one, so the test guarded the `open_now` filter
-    //     rather than the instant (caught in review).
-    //  2. A clock that advanced once, at a chosen call number, depends on how
-    //     many `now()` calls the middleware happens to make first — so the
-    //     boundary landed before the handler and everything read "closed",
-    //     which is self-consistent and green.
-    //
-    // So the fixture alternates instead: one-minute open windows every other
-    // minute, and a clock that advances one minute per call. CONSECUTIVE reads
-    // therefore always disagree about this place — and in the broken version the
-    // count's `now()` and the rows' `now()` are consecutive, with nothing
-    // between them that touches the clock, so the starting offset does not
-    // matter. (Readers an even number of calls apart would agree; none are.)
+    // A frozen clock cannot tell one read from four, so this one moves a minute on
+    // every read, over a place that opens every other minute: two reads in a row never
+    // agree about it. Started on an even minute and then on an odd one, the answer's one
+    // instant finds the place open in one of the two and closed in the other.
     //
     // Fourteen windows, not more: `OpeningSchedule::salvage()` slices to
     // MAX_PERIODS = 14, so a longer list would be silently truncated and the
@@ -70,43 +55,30 @@ it('answers the whole map response from ONE instant', function () {
         'opening_hours_periods_json' => $periods,
     ]);
 
-    // Installed after the fixture: creating it reads the clock too, and those
-    // reads would otherwise eat the ticks this test is counting on.
-    // A real closure, not an arrow fn: `fn ()` captures by VALUE, so `$calls++`
-    // incremented a copy and the clock never moved — which the counter check at
-    // the end caught, doing its job on its first outing.
-    $calls = 0;
-    Carbon::setTestNow(function () use (&$calls) {
-        return Carbon::instance(
-            new DateTimeImmutable('2026-09-08 19:00:30', new DateTimeZone('America/Montevideo'))
-        )->addMinutes($calls++);
-    });
+    // Installed after the fixture, which reads the clock too. Not an arrow function:
+    // it would count in a copy.
+    // Without the throttle, whose counter runs out as this clock runs and is read a
+    // different number of times on each request.
+    $this->withoutMiddleware(ThrottleRequests::class);
+    $totals = [];
+    foreach ([0, 1] as $start) {
+        $calls = 0;
+        Carbon::setTestNow(function () use (&$calls, $start) {
+            return Carbon::instance(
+                new DateTimeImmutable('2026-09-08 19:00:30', new DateTimeZone('America/Montevideo'))
+            )->addMinutes($start + $calls++);
+        });
 
-    $res = $this->getJson('/api/v1/map/places?bbox='.BBOX.'&zoom=16&open_now=1')->assertOk();
-
-    $total = $res->json('meta.total_in_bbox');
-    $pins = $res->json('data.pins');
-
-    // The AGREEMENT is the property, not any particular verdict: whichever
-    // minute the one instant landed in, the count, the rows and the pin's own
-    // open/closed answer must describe the same world. With three — `baseQuery()`
-    // built twice plus the response path's own read — they describe two.
-    expect($pins)->toHaveCount($total);
-
-    if ($total === 1) {
-        expect($pins[0]['open_state']['open_now'])->toBeTrue();
+        $res = $this->getJson('/api/v1/map/places?bbox='.BBOX.'&zoom=16&open_now=1')->assertOk();
+        $totals[] = $res->json('meta.total_in_bbox');
+        // Whatever it answers with is open.
+        expect(array_unique($res->json('data.pins.*.open_state.open_now')))->toBe($res->json('data.pins') === [] ? [] : [true])
+            // Past the last window everything is closed and the test would say nothing.
+            ->and($calls)->toBeGreaterThan(1)
+            ->and($start + $calls)->toBeLessThan(26);
     }
 
-    // The clock really did move — otherwise this is the frozen version again,
-    // passing for the reason review already rejected.
-    expect($calls)->toBeGreaterThan(1)
-        // ...and it stayed inside the alternating window. The last one opens at
-        // 19:26, so past tick 26 every reader says "closed", all three agree,
-        // and this test would go quietly green against any implementation. That
-        // is the third way a version of this test has managed to stop biting, so
-        // the horizon is asserted rather than assumed: if something upstream
-        // starts reading the clock more, this fails loudly instead.
-        ->and($calls)->toBeLessThan(26);
+    expect($totals)->toEqualCanonicalizing([0, 1]);
 
     Carbon::setTestNow();
 });
@@ -324,6 +296,20 @@ it('rejects a bad bbox with a validation_failed envelope', function () {
     $this->getJson('/api/v1/map/places?bbox=-180,-90,180,90&zoom=3')
         ->assertStatus(422)
         ->assertJsonPath('error.code', 'validation_failed');
+});
+
+it('refuses an edge too big to write out, without writing it out', function (int $edge) {
+    // `gt` and `lt` compare digit by digit: a billion zeros of memory for ten bytes of address.
+    $edges = ['-0.20', '51.45', '-0.05', '51.55'];
+    $edges[$edge] = '1e1000000000';
+
+    $this->getJson('/api/v1/map/places?bbox='.implode(',', $edges).'&zoom=16')
+        ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+})->with([0, 1, 2, 3]);
+
+it('takes the edges from bbox alone', function () {
+    $this->getJson('/api/v1/map/places?bbox=x&minLng=-0.20&minLat=51.45&maxLng=-0.05&maxLat=51.55&zoom=16')
+        ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
 });
 
 it('exposes rate-limit headers', function () {

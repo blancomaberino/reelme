@@ -8,11 +8,13 @@ use App\Http\Requests\MapPlacesRequest;
 use App\Http\Requests\PlaceListingRequest;
 use App\Http\Resources\InfluencerResource;
 use App\Models\Influencer;
-use App\Models\Place;
 use App\Repositories\Contracts\FollowRepository;
+use App\Repositories\Contracts\PlaceRepository;
 use App\Services\Map\MapViewport;
+use App\Support\Places\PlaceFilters;
+use App\Support\Places\PlaceOrder;
+use App\Support\Places\PlaceScope;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Public influencer profiles (T-036, 03 §2.9). Influencer identities exist
@@ -42,25 +44,15 @@ class InfluencerController extends Controller
      */
     public const PLACES_CAP = 200;
 
+    public function __construct(private readonly PlaceRepository $places) {}
+
     public function show(Influencer $influencer, FollowRepository $follows): JsonResponse
     {
         $influencer->load('claimedBy');
 
-        // ONE definition of "this influencer's places", shared with map() and
-        // places() below — see PlaceQueryBuilder::promotedBy(). This was a
-        // hand-rolled join that agreed with map()'s hand-rolled join only by
-        // coincidence, and the profile ended up claiming "2 Lugares" one tap
-        // above a map that said there were none.
-        // Counted through a capped subquery so the DB stops at the ceiling
-        // instead of scanning a prolific creator's whole back catalogue to
-        // produce a number no view will ever show.
-        $count = DB::query()
-            ->fromSub(
-                Place::query()->publiclyVisible()->promotedBy($influencer)
-                    ->select('places.id')->limit(self::PLACES_CAP + 1),
-                'capped',
-            )
-            ->count();
+        // The same scope as the map and the list below, so the three always agree.
+        // One more than the cap is enough to know that it was passed.
+        $count = $this->places->countUpTo(PlaceScope::promotedBy($influencer), self::PLACES_CAP + 1);
 
         $capped = $count > self::PLACES_CAP;
         $influencer->setAttribute('promoted_places_count', min($count, self::PLACES_CAP));
@@ -90,7 +82,7 @@ class InfluencerController extends Controller
      */
     public function map(MapPlacesRequest $request, Influencer $influencer, MapViewport $viewport): JsonResponse
     {
-        return $viewport->respond($request, fn ($q) => $q->promotedBy($influencer));
+        return $viewport->respond($request, PlaceScope::promotedBy($influencer));
     }
 
     /**
@@ -108,8 +100,8 @@ class InfluencerController extends Controller
     public function places(PlaceListingRequest $request, Influencer $influencer): JsonResponse
     {
         return $this->placeListResponse(
-            Place::query()->publiclyVisible()->promotedBy($influencer),
             $request,
+            fn (PlaceFilters $filters, PlaceOrder $order, int $take) => $this->places->listed(PlaceScope::promotedBy($influencer), $filters, $order, $take),
         );
     }
 }

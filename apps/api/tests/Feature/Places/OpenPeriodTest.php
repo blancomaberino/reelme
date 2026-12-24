@@ -1009,23 +1009,10 @@ it('has no request class that ACCEPTS open_now while its consumer drops it', fun
     // non-empty and the guard green.
     expect($requests)->toEqualCanonicalizing(['MapPlacesRequest', 'PlaceIndexRequest', 'PlaceListingRequest']);
 
-    // Delegation targets a consumer may hand the request to instead of
-    // filtering itself. `$viewport->respond(` is a CALL — an earlier version
-    // also accepted the bare `MapViewport $viewport` type-hint, which meant any
-    // file injecting the viewport for an unrelated reason marked itself as
-    // filtering. The companion test below proves each of these really applies.
-    // `$viewport->respond(`, not a bare `->respond(`: two unrelated responders
-    // exist (InfluencerClaimController, UserPlaceTagController), and the loose
-    // form would mark one of them the day its own `respond()` met a place
-    // request in the same method.
-    $appliers = ['placeListResponse(', '$viewport->respond('];
-
-    // The applier files themselves are checked WHOLE, by the companion test
-    // below, and skipped here: they legitimately split the work across their own
-    // methods (MapViewport takes the request in `respond()` and filters in
-    // `baseQuery()`), so per-method scoping would flag the very seams that do
-    // the filtering.
-    $applierFiles = ['Http/Controllers/Api/V1/Concerns/PaginatesPlaces.php', 'Services/Map/MapViewport.php'];
+    // Reading the filters off the request, or handing the request to one of the
+    // two that do. `$viewport->respond(` is the CALL: the bare type-hint, or
+    // another `->respond(`, would mark a file that filters nothing.
+    $appliers = ['$request->filters(', '$this->placeListResponse(', '$viewport->respond('];
 
     $unwired = [];
     foreach (File::allFiles(app_path()) as $file) {
@@ -1033,23 +1020,13 @@ it('has no request class that ACCEPTS open_now while its consumer drops it', fun
             continue;
         }
 
-        if (in_array(str_replace(app_path().'/', '', $file->getPathname()), $applierFiles, true)) {
-            continue;
-        }
-
         $source = stripPhpComments((string) file_get_contents($file->getPathname()));
         $relative = str_replace(base_path().'/', '', $file->getPathname());
 
-        // PER METHOD, not per file. File scope was a hole with the same shape as
-        // the bug this guards: `PlaceController` already contains `openNow(`, so
-        // a NEW action added to it that built its own query and forgot the
-        // filter was pre-covered for free — and that is precisely how `?dish=`
-        // came to be missing on the map.
+        // PER METHOD, not per file: one action that filters would otherwise cover for
+        // a new one beside it that does not.
         foreach (preg_split('/(?=\bfunction\s+\w+\s*\()/', $source) ?: [] as $block) {
-            $applies = str_contains($block, 'openNow(');
-            foreach ($appliers as $applier) {
-                $applies = $applies || str_contains($block, $applier);
-            }
+            $applies = Str::contains($block, $appliers);
 
             foreach ($requests as $request) {
                 if (preg_match('/\b'.preg_quote($request, '/').'\s+\$\w+/', $block) === 1 && ! $applies) {
@@ -1061,25 +1038,3 @@ it('has no request class that ACCEPTS open_now while its consumer drops it', fun
 
     expect(array_unique($unwired))->toBe([]);
 });
-
-it('the appliers a surface may delegate to apply the filter, in every action they expose', function (string $file, array $expected) {
-    // Two assertions, because "the file contains openNow( somewhere" is not
-    // enough. The surface guard skips these files whole — they legitimately
-    // split the work across their own methods — so a NEW action added to either
-    // one that built its own query and forgot the filter would stay green,
-    // which is the identical shape to the `?dish=` bug the guard exists to stop.
-    //
-    // Pinning the SET of request-consuming methods is what closes that: adding
-    // `respondCompact(MapPlacesRequest $request)` here fails until someone lists
-    // it, and listing it is where they are asked whether it filters.
-    $source = stripPhpComments((string) file_get_contents(app_path($file)));
-
-    expect($source)->toContain('openNow(');
-
-    preg_match_all('/function\s+(\w+)\s*\([^)]*\b(MapPlacesRequest|PlaceIndexRequest|PlaceListingRequest)\s+\$/s', $source, $m);
-
-    expect($m[1])->toEqualCanonicalizing($expected);
-})->with([
-    ['Http/Controllers/Api/V1/Concerns/PaginatesPlaces.php', ['placeListResponse']],
-    ['Services/Map/MapViewport.php', ['respond', 'baseQuery', 'pinsResponse', 'clusteredResponse']],
-]);

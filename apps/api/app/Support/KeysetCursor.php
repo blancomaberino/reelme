@@ -84,6 +84,16 @@ final class KeysetCursor
         self::reject('The cursor is malformed.');
     }
 
+    /** A decoded key that must be a finite number, such as a distance. */
+    public static function floatKey(mixed $key): float
+    {
+        if ((is_int($key) || is_float($key)) && is_finite((float) $key)) {
+            return (float) $key;
+        }
+
+        self::reject('The cursor is malformed.');
+    }
+
     /**
      * Coerce a decoded key that must be a `Y-m-d H:i:s.u` timestamp (the
      * `recent` sort). The value binds into a `?::timestamp` cast, so anything
